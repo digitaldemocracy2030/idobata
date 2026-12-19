@@ -38,20 +38,13 @@ const adminUserSchema = new mongoose.Schema(
   }
 );
 
-adminUserSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+adminUserSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
 
-  try {
-    const pepperPassword = this.password + process.env.PASSWORD_PEPPER;
+  const pepperPassword = this.password + process.env.PASSWORD_PEPPER;
 
-    const salt = await bcrypt.genSalt(10);
-    const hash = await bcrypt.hash(pepperPassword, salt);
-
-    this.password = hash;
-    next();
-  } catch (error) {
-    next(error);
-  }
+  const salt = await bcrypt.genSalt(10);
+  this.password = await bcrypt.hash(pepperPassword, salt);
 });
 
 adminUserSchema.methods.comparePassword = async function (candidatePassword) {

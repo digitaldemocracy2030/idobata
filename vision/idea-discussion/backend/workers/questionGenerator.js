@@ -97,7 +97,7 @@ Generate 6 question objects in total within the "questions" array.
           }, // Add themeId and createdAt on insert
           {
             upsert: true,
-            new: true,
+            returnDocument: "after",
             setDefaultsOnInsert: true,
             runValidators: true,
           } // Create if not exists, return the new doc

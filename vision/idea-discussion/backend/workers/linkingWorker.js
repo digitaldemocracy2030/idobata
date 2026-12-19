@@ -106,7 +106,7 @@ Analyze the relationship and provide the JSON output.`,
               relevanceScore: llmResponse.relevanceScore || 0.8, // Default score if missing
               rationale: llmResponse.rationale || "N/A",
             },
-            { upsert: true, new: true, setDefaultsOnInsert: true }
+            { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
           );
         } else {
           // Optional: Log if not relevant or if response format is wrong
@@ -218,7 +218,7 @@ Analyze the relationship and provide the JSON output.`,
             relevanceScore: llmResponse.relevanceScore || 0.8, // Default score if missing
             rationale: llmResponse.rationale || "N/A",
           },
-          { upsert: true, new: true, setDefaultsOnInsert: true }
+          { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
         );
       } else {
         // Optional: Log if not relevant or if response format is wrong

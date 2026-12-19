@@ -383,7 +383,7 @@ async function processExtraction(job) {
         const result = await Model.findOneAndUpdate(
           { _id: item.id, version: existingItem.version },
           { $set: updateData, $inc: { version: 1 } },
-          { new: true }
+          { returnDocument: "after" }
         );
         if (result) {
           console.log(
@@ -630,7 +630,7 @@ async function processExtraction_OLD(threadId) {
             const result = await Model.findOneAndUpdate(
                 { _id: item.id, version: existingItem.version },
                 { $set: updateData, $inc: { version: 1 } },
-                { new: true }
+                { returnDocument: "after" }
             );
             if (result) {
                 console.log(`[ExtractionWorker] Updated ${item.type}: ${item.id} to version ${result.version} (thread ${threadId})`);

@@ -160,7 +160,7 @@ export const updateTheme = async (req, res) => {
             ? disableNewComment
             : theme.disableNewComment,
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     return res.status(200).json(updatedTheme);
