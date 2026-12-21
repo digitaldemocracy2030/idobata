@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
+import { parseTrustProxy } from "./middleware/rateLimit.js";
 import { serveUploads } from "./middleware/serveUploads.js";
 import themeRoutes from "./routes/themeRoutes.js"; // Import theme routes
 
@@ -14,6 +15,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+
+// リバースプロキシの後ろで動かすときに、利用者の IP を X-Forwarded-For から取る（回数制限で使う）
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 
 // --- Middleware ---
 // CORS: Allow requests from the frontend development server

@@ -65,9 +65,11 @@ cp .env.template .env
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
 | `OPENAI_API_KEY` | `python-service` を動かすときだけ |
 | `OPENAI_BASE_URL`・`EMBEDDING_MODEL` | `python-service` の埋め込みを OpenAI 以外の OpenAI 互換の API に送るときだけ。送り先の URL と、その送り先でのモデル名（Azure OpenAI ならデプロイ名） |
+| `RATE_LIMIT_CHAT_PER_USER_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_DAY` | AI のチャットの回数制限（既定は 1 人 1 分 10 回、1 つの IP から 1 分 600 回、1 日の上限なし）。0 で外れます（任意。後の「研修や授業で使うとき」を参照） |
+| `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、管理者のログインの失敗の上限（既定は 15 分に 10 回）（任意） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
 
-`NODE_ENV` と `MONGODB_URI` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。
+`NODE_ENV`・`MONGODB_URI`・`TRUST_PROXY` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。`TRUST_PROXY` は、回数制限で利用者の IP を取るために、前段の web（nginx）を 1 段だけ信じる設定（`1`）です。web の前にもう 1 段（クラウドのロードバランサーなど）を置くなら、`compose.yml` で `2` にしてください。
 
 ### 2. ビルドして起動する
 
@@ -164,6 +166,26 @@ MongoDB は、たとえば次のように書き出せます。
 ```bash
 docker compose -f deploy/vision/compose.yml exec mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
 ```
+
+## 研修や授業で使うとき
+
+AI のチャットには回数制限があります。研修や授業では大勢が同じネットワーク（同じグローバル IP）から使うので、1 人ずつは細かく、IP ごとは大きく数えています。
+
+- 1 人（IP と userId の組）は 1 分に 10 回まで。AI の返事を待ってから次を送る使い方なら、まず届きません
+- 1 つの IP からは 1 分に 600 回まで。300 人が 1 分に 2 回ずつ送っても届かない値です。それより大きな会で使うなら、`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE` を大きくするか `0` にしてください
+- 1 つの IP からの 1 日の上限は、既定ではありません。公開して誰でも使える形で運用していて、LLM の費用を抑えたいときは `RATE_LIMIT_CHAT_PER_IP_PER_DAY` を設定します
+
+上限に当たると、利用者の画面には「メッセージの送信が多すぎます。しばらく待ってから送ってください。」と出て、backend のログには `[RateLimit] RATE_LIMIT_CHAT_PER_IP_PER_MINUTE の上限（600）に達しました` のように、どの上限かが出ます。値を変えたら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。
+
+### 回数制限と、LLM の費用の上限
+
+回数制限は、1 人がループで送り続けるような事故と、管理者のパスワードの総当たりを防ぐためのものです。**LLM の費用の上限にはなりません。**
+
+- 参加者の 1 回の送信で、LLM は 1 回ではなく、何回も呼ばれます。チャットの返事に 1 回、意見の抽出に 1 回、さらに抽出した意見ごとに、すべての重要論点と 1 回ずつ結び付けを判定します。重要論点が 6 つ、抽出が 2 件なら、1 回の送信で約 14 回です
+- IP ごとの上限は研修を止めないために緩くしてあり、IP を変えれば逃れることもできます
+- `compose.yml` を使わず、前段に別のプロキシ（自前の nginx、クラウドのロードバランサーなど）を置くときは、`.env` の `TRUST_PROXY` にその段数を設定してください。設定しないと全員が同じ IP に見え、IP ごとの上限がサイト全体の上限になります
+
+費用の上限は、OpenRouter の API キーに付けてください。OpenRouter はキーごとに使える額の上限（Credit limit）と、日・週・月ごとのリセットを設定できます（[OpenRouter の API キーの説明](https://openrouter.ai/docs/guides/overview/auth/api-keys)）。上限に達すると、そのキーのリクエストは断られ、その間は全員の AI のチャットが止まります。研修の日に当たらない額にしておき、利用量は OpenRouter の画面で見てください。埋め込み（`python-service`）を使うなら、OpenAI のキーにも予算の上限を付けます。 `LLM_BASE_URL` で OpenRouter 以外に送っているときは、その送り先の予算や使用量の上限の仕組み（クラウドの予算のアラート、LLM ゲートウェイの上限など）で付けてください。
 
 ## うまく動かないとき
 
