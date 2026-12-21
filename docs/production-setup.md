@@ -1,0 +1,150 @@
+# いどばたビジョンを本番環境で動かす
+
+## 重要なドキュメント
+
+- [プロジェクト概要](../README.md)
+- [プロジェクト状況](./project_status.md) (開発者向け)
+- [開発環境構築ガイド](./development-setup.md) (開発者向け)
+- [本番環境で動かす](./production-setup.md) (ホスティングする人向け、本ドキュメント)
+- [コントリビューションガイド](./CONTRIBUTING.md) (開発者向け)
+
+このドキュメントは、いどばたビジョン（`vision/`）を自分の組織でホスティングする人向けに、1 台のサーバーで docker compose を使って本番の形で動かす手順を説明します。いどばた政策（`policy/`）は対象外です。
+
+[開発環境構築ガイド](./development-setup.md)の `docker-compose.yml` は開発用です。フロントと管理画面を vite の開発サーバーで動かし、ソースをマウントしてホットリロードします。そのまま本番に出すと、開発サーバーのプロセスが落ちることがあるので、本番では次の構成を使ってください。
+
+## 構成
+
+設定ファイルは [`deploy/vision/`](../deploy/vision/) にあります。
+
+```
+ブラウザ ── (HTTPS: 前段のロードバランサやリバースプロキシ) ──┐
+                                                               ▼
+  web（nginx）  :8080 利用者画面の静的ファイル ─┬─ /api, /uploads, /socket.io ─▶ idea-backend :3000 ─▶ mongo
+                :8081 管理画面の静的ファイル   ─┘                                      │
+                                                                                       └─▶ python-service :8000（任意）
+```
+
+| サービス | 中身 |
+|---|---|
+| `web` | `vision/frontend`（利用者画面）と `vision/admin`（管理画面）を静的ファイルにビルドし、nginx で配信します（[`web.Dockerfile`](../deploy/vision/web.Dockerfile)、[`nginx.conf`](../deploy/vision/nginx.conf)）。`/api`・`/uploads`・`/socket.io` は backend に渡すので、ブラウザから見ると API はページと同じオリジンにあります |
+| `idea-backend` | `vision/idea-discussion/backend` の Dockerfile の `production` ステージ。外には公開しません |
+| `mongo` | MongoDB 7。データはボリューム `mongo_data` に残ります |
+| `python-service` | 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かします（`embedding` プロファイル、`OPENAI_API_KEY` が要ります） |
+
+利用者画面と管理画面は、別のポート（既定で 8080 と 8081）で配信します。前段で、それぞれに別のホスト名を割り当ててください（例: 利用者画面は `https://idobata.example.org`、管理画面は `https://admin.idobata.example.org`）。管理画面のホスト名には、組織の IP 制限やアクセス制御をかけておくと安全です。
+
+HTTPS は、この構成の前段（クラウドのロードバランサ、Caddy、別の nginx など）で終端する想定です。WebSocket（`/socket.io`）を通せるように設定してください。
+
+## 前提
+
+- Docker と Docker Compose が入った Linux のサーバー
+- [OpenRouter](https://openrouter.ai/) の API キー（LLM の呼び出しに使います）
+- 「埋め込み」「クラスタリング」を使うなら、OpenAI の API キー
+
+## 手順
+
+### 1. ソースを取得し、`.env` を作る
+
+```bash
+git clone https://github.com/digitaldemocracy2030/idobata.git
+cd idobata
+cp .env.template .env
+```
+
+`.env` のうち、いどばたビジョンの本番で使うのは次の変数です。GitHub やいどばた政策の変数は、空のままで構いません。
+
+| 変数 | 設定する値 |
+|---|---|
+| `OPENROUTER_API_KEY` | OpenRouter の API キー（必須） |
+| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID。コードの既定のモデルは OpenRouter で提供が終わっていることがあるので、[OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて、3 つとも設定してください（[#517](https://github.com/digitaldemocracy2030/idobata/issues/517)） |
+| `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
+| `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
+| `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
+| `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
+| `OPENAI_API_KEY` | `python-service` を動かすときだけ |
+
+`NODE_ENV` と `MONGODB_URI` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。
+
+### 2. ビルドして起動する
+
+リポジトリの root で実行します。
+
+```bash
+docker compose -f deploy/vision/compose.yml up -d --build
+```
+
+「埋め込み」「クラスタリング」も使うなら、`--profile embedding` を付けます。
+
+```bash
+docker compose -f deploy/vision/compose.yml --profile embedding up -d --build
+```
+
+公開するポートを変えるときは、`IDOBATA_FRONTEND_PORT`・`IDOBATA_ADMIN_PORT` を指定します（例: `IDOBATA_FRONTEND_PORT=80 docker compose -f deploy/vision/compose.yml up -d`）。
+
+起動したことは、次で確かめられます。
+
+```bash
+docker compose -f deploy/vision/compose.yml ps
+docker compose -f deploy/vision/compose.yml logs idea-backend   # "Backend server listening on port 3000" が出ていれば OK
+curl http://localhost:8080/api/themes                           # [] が返れば、nginx から backend まで通っている
+```
+
+### 3. 最初の管理者を作る（公開する前に）
+
+最初の管理者は、管理者が 1 人もいないときだけ API で作れます。**サーバーを外に公開する前に**作ってください。公開した後に作ると、先に他の人に作られるおそれがあります。
+
+```bash
+curl -X POST http://localhost:8081/api/auth/initialize \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.org","password":"十分に長いパスワード","name":"管理者"}'
+```
+
+`201` と「初期管理者ユーザーが正常に作成されました」が返れば成功です。「管理者ユーザーは既に初期化されています」（`403`）が返ったときは、すでに誰かが作っています。心当たりがなければ、データを消して作り直してください。2 人目からの管理者を追加する画面は、今はありません。ログインした管理者のトークンを付けて、API（`POST /api/auth/users`）で作ります。
+
+```bash
+# 管理画面と同じ API で、1 人目の管理者としてログインしてトークンを得る
+TOKEN=$(curl -s -X POST http://localhost:8081/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.org","password":"十分に長いパスワード"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
+
+curl -X POST http://localhost:8081/api/auth/users \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"email":"editor@example.org","password":"別の長いパスワード","name":"2 人目","role":"admin"}'
+```
+
+### 4. 管理画面でテーマを作る
+
+1. 管理画面（既定で `http://サーバー:8081`）に、3. で作ったアカウントでログインする
+2. 「サイト設定」で、サイトの名前や説明を自分の組織のものにする
+3. テーマを作り、アクティブにする
+4. 利用者画面（既定で `http://サーバー:8080`）でテーマに意見を投稿する
+5. 意見が集まったら、管理画面で「重要論点生成」を押す。利用者画面のトップに出るのは、テーマではなく重要論点です
+
+## 更新
+
+```bash
+git pull
+docker compose -f deploy/vision/compose.yml up -d --build
+```
+
+利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。
+
+## バックアップ
+
+残す必要があるのは、次の 2 つのボリュームです。
+
+- `mongo_data`: テーマ・意見・論点・管理者など、すべてのデータ
+- `uploads`: 利用者のプロフィール画像
+
+MongoDB は、たとえば次のように書き出せます。
+
+```bash
+docker compose -f deploy/vision/compose.yml exec mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
+```
+
+## うまく動かないとき
+
+- **AI チャットで「エラーが発生しました」になる**: `docker compose -f deploy/vision/compose.yml logs idea-backend` を見てください。OpenRouter の `404` なら、`LLM_MODEL` などのモデルが提供終了しています。`401` なら `OPENROUTER_API_KEY` が違います。`.env` を直したら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直します
+- **管理画面にログインできない**: `JWT_SECRET` と `JWT_EXPIRES_IN` が設定されているかを確かめてください
+- **チャットの応答が画面に出ない**: 前段のプロキシが WebSocket（`/socket.io`）を通しているかを確かめてください
+- **プロフィール画像が表示されない**: `API_BASE_URL` が利用者画面の公開 URL になっているかを確かめてください
