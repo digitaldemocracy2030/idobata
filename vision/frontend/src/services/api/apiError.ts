@@ -6,6 +6,7 @@ export enum ApiErrorType {
   VALIDATION_ERROR = "VALIDATION_ERROR",
   UNAUTHORIZED = "UNAUTHORIZED",
   FORBIDDEN = "FORBIDDEN",
+  RATE_LIMITED = "RATE_LIMITED",
   UNKNOWN_ERROR = "UNKNOWN_ERROR",
 }
 
@@ -56,6 +57,16 @@ export class ApiError extends Error {
         type = ApiErrorType.NOT_FOUND;
         message = "Resource not found";
         break;
+      case 429: {
+        // 回数制限。サーバーが返す日本語のメッセージをそのまま利用者に見せる
+        type = ApiErrorType.RATE_LIMITED;
+        const serverMessage = (data as { error?: unknown } | undefined)?.error;
+        message =
+          typeof serverMessage === "string"
+            ? serverMessage
+            : "送信が多すぎます。少し待ってから送ってください。";
+        break;
+      }
       case 500:
       case 502:
       case 503:
@@ -89,3 +100,12 @@ export class ApiError extends Error {
     });
   }
 }
+
+/**
+ * チャットの送信に失敗したときに利用者に見せる文。
+ * 回数制限のときは、待てば送れることが分かるようにサーバーのメッセージを見せる。
+ */
+export const chatSendErrorText = (error?: ApiError): string =>
+  error?.type === ApiErrorType.RATE_LIMITED
+    ? error.message
+    : "メッセージの送信中にエラーが発生しました。";

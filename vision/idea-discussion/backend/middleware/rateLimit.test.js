@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createChatLimiters,
   createLoginLimiter,
@@ -83,6 +83,35 @@ describe("chat limiters", () => {
       expect((await send(app, "b", ip)).status).toBe(200);
     }
     expect((await send(app, "c", "203.0.113.1")).status).toBe(429);
+  });
+});
+
+describe("defaults do not stop a training session", () => {
+  it("lets 250 participants on one IP send twice in a minute", async () => {
+    const app = chatApp({});
+    for (let i = 0; i < 250; i++) {
+      expect((await send(app, `p-${i}`)).status).toBe(200);
+      expect((await send(app, `p-${i}`)).status).toBe(200);
+    }
+  });
+
+  it("still stops one participant sending in a loop", async () => {
+    const app = chatApp({});
+    for (let i = 0; i < 10; i++) {
+      expect((await send(app, "loop")).status).toBe(200);
+    }
+    expect((await send(app, "loop")).status).toBe(429);
+  });
+
+  it("logs which limit was hit", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = chatApp({ RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "1" });
+    await send(app, "a");
+    await send(app, "a");
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("RATE_LIMIT_CHAT_PER_USER_PER_MINUTE")
+    );
+    warn.mockRestore();
   });
 });
 

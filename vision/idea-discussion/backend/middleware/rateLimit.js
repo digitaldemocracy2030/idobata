@@ -3,6 +3,8 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 // 回数制限。参加者はログインせずに AI と話せるので、制限が無いと運営者の LLM の費用を際限なく使われる。
 // 研修や授業では大勢が同じグローバル IP から来るので、AI のチャットは
 // 「IP と userId の組」で細かく、「IP」で大きく数える。
+// IP ごとの上限は大教室と攻撃を区別できないので、本番の研修を止めないことを優先して既定を緩くしている
+// （1 分 600 回、1 日の上限は既定では無し）。上限に当たったらログに警告を出す。
 // どの値も環境変数で変えられ、0 にするとその制限を外す。
 // 記録はプロセスのメモリに持つ（backend を複数動かすと、それぞれで数える）。
 
@@ -27,7 +29,14 @@ const userKey = (req) => {
   return `${ipKey(req)}:${userId}`;
 };
 
-const createLimiter = ({ windowMs, limit, keyGenerator, message, ...rest }) =>
+const createLimiter = ({
+  name,
+  windowMs,
+  limit,
+  keyGenerator,
+  message,
+  ...rest
+}) =>
   limit === 0
     ? passThrough
     : rateLimit({
@@ -36,7 +45,11 @@ const createLimiter = ({ windowMs, limit, keyGenerator, message, ...rest }) =>
         keyGenerator,
         standardHeaders: "draft-8",
         legacyHeaders: false,
-        handler: (_req, res) => res.status(429).json({ error: message }),
+        handler: (_req, res) => {
+          // 運営者が気づけるように、どの上限に当たったかを残す（IP は残さない）
+          console.warn(`[RateLimit] ${name} の上限（${limit}）に達しました`);
+          res.status(429).json({ error: message });
+        },
         ...rest,
       });
 
@@ -49,20 +62,23 @@ const CHAT_MESSAGE =
  */
 export const createChatLimiters = (env = process.env) => [
   createLimiter({
+    name: "RATE_LIMIT_CHAT_PER_USER_PER_MINUTE",
     windowMs: MINUTE,
     limit: readLimit(env.RATE_LIMIT_CHAT_PER_USER_PER_MINUTE, 10),
     keyGenerator: userKey,
     message: CHAT_MESSAGE,
   }),
   createLimiter({
+    name: "RATE_LIMIT_CHAT_PER_IP_PER_MINUTE",
     windowMs: MINUTE,
-    limit: readLimit(env.RATE_LIMIT_CHAT_PER_IP_PER_MINUTE, 120),
+    limit: readLimit(env.RATE_LIMIT_CHAT_PER_IP_PER_MINUTE, 600),
     keyGenerator: ipKey,
     message: CHAT_MESSAGE,
   }),
   createLimiter({
+    name: "RATE_LIMIT_CHAT_PER_IP_PER_DAY",
     windowMs: DAY,
-    limit: readLimit(env.RATE_LIMIT_CHAT_PER_IP_PER_DAY, 3000),
+    limit: readLimit(env.RATE_LIMIT_CHAT_PER_IP_PER_DAY, 0),
     keyGenerator: ipKey,
     message: CHAT_MESSAGE,
   }),
@@ -73,6 +89,7 @@ export const createChatLimiters = (env = process.env) => [
  */
 export const createLoginLimiter = (env = process.env) =>
   createLimiter({
+    name: "RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES",
     windowMs: 15 * MINUTE,
     limit: readLimit(env.RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES, 10),
     keyGenerator: ipKey,
