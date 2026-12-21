@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { hideSourceOrigin } from "./publicFields.js";
 
 const problemSchema = new mongoose.Schema(
   {
@@ -49,7 +50,10 @@ const problemSchema = new mongoose.Schema(
       index: true,
     },
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON: { transform: hideSourceOrigin },
+  }
 ); // createdAt, updatedAt を自動追加
 
 const Problem = mongoose.model("Problem", problemSchema);

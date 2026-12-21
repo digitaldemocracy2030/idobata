@@ -57,12 +57,16 @@ app.use(express.json());
 
 app.use(express.urlencoded({ extended: true }));
 
+// "$" で始まるキーを断る（NoSQL インジェクション対策）
+app.use(rejectMongoOperators);
+
 // --- API Routes ---
 // Health Check Endpoint
 app.get("/api/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date() });
 });
 
+import { rejectMongoOperators } from "./middleware/rejectMongoOperators.js";
 import authRoutes from "./routes/authRoutes.js"; // 追加: 認証ルート
 import likeRoutes from "./routes/likeRoutes.js"; // Import like routes
 import questionEmbeddingRoutes from "./routes/questionEmbeddingRoutes.js";
