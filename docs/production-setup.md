@@ -29,7 +29,7 @@
 | `web` | `vision/frontend`（利用者画面）と `vision/admin`（管理画面）を静的ファイルにビルドし、nginx で配信します（[`web.Dockerfile`](../deploy/vision/web.Dockerfile)、[`nginx.conf`](../deploy/vision/nginx.conf)）。`/api`・`/uploads`・`/socket.io` は backend に渡すので、ブラウザから見ると API はページと同じオリジンにあります |
 | `idea-backend` | `vision/idea-discussion/backend` の Dockerfile の `production` ステージ。外には公開しません |
 | `mongo` | MongoDB 7。データはボリューム `mongo_data` に残ります |
-| `python-service` | 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かします（`embedding` プロファイル、`OPENAI_API_KEY` が要ります） |
+| `python-service` | 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かします（`embedding` プロファイル、`OPENAI_API_KEY` と `PYTHON_SERVICE_API_KEY` が要ります）。外には公開しません。idea-backend だけが呼びます |
 
 利用者画面と管理画面は、別のポート（既定で 8080 と 8081）で配信します。前段で、それぞれに別のホスト名を割り当ててください（例: 利用者画面は `https://idobata.example.org`、管理画面は `https://admin.idobata.example.org`）。管理画面のホスト名には、組織の IP 制限やアクセス制御をかけておくと安全です。
 
@@ -62,6 +62,7 @@ cp .env.template .env
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
 | `OPENAI_API_KEY` | `python-service` を動かすときだけ |
+| `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
 
 `NODE_ENV` と `MONGODB_URI` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。
 
@@ -148,3 +149,4 @@ docker compose -f deploy/vision/compose.yml exec mongo mongodump --archive --gzi
 - **管理画面にログインできない**: `JWT_SECRET` と `JWT_EXPIRES_IN` が設定されているかを確かめてください
 - **チャットの応答が画面に出ない**: 前段のプロキシが WebSocket（`/socket.io`）を通しているかを確かめてください
 - **プロフィール画像が表示されない**: `API_BASE_URL` が利用者画面の公開 URL になっているかを確かめてください
+- **「埋め込み」「クラスタリング」が失敗する**: `docker compose -f deploy/vision/compose.yml --profile embedding logs python-service` を見てください。`PYTHON_SERVICE_API_KEY is not set` なら、`.env` に `PYTHON_SERVICE_API_KEY` を設定していません。`401` なら、idea-backend と python-service で値が違います（`.env` を直した後に、コンテナを作り直していないときも起きます）
