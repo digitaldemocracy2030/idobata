@@ -105,20 +105,6 @@ app.use("/api/users", userRoutes);
 app.use("/api/likes", likeRoutes);
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
-// --- Serve static files in production ---
-// This section will be useful when deploying to production
-// For development, we'll handle this with a fallback route
-if (process.env.NODE_ENV === "production") {
-  // Serve static files from the React app build directory
-  const frontendBuildPath = path.join(__dirname, "../frontend/dist");
-  app.use(express.static(frontendBuildPath));
-
-  // For any request that doesn't match an API route, serve the React app
-  app.get("*", (req, res) => {
-    res.sendFile(path.join(frontendBuildPath, "index.html"));
-  });
-}
-
 // For development, add a fallback route to handle non-API requests
 app.use((req, res, next) => {
   // If this is an API request, continue to the API routes

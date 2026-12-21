@@ -12,8 +12,7 @@ RUN npm install --workspace=idobata-idea-discussion-backend
 WORKDIR /app/vision/idea-discussion/backend
 # Copy the backend source code
 COPY ./vision/idea-discussion/backend ./
-# Build backend if needed (uncomment if you have a build step)
-# RUN npm run build
+# No build step: the backend runs its JavaScript sources directly (`npm start` = `node server.js`)
 
 # Stage 2: Final Production/Development Image
 FROM node:20-alpine AS production
