@@ -1,0 +1,57 @@
+# いどばたビジョンを本番の形で動かす docker compose の設定
+# 手順は docs/production-setup.md を参照。リポジトリの root で次のように使う:
+#   docker compose -f deploy/vision/compose.yml up -d --build
+
+name: idobata-vision
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo_data:/data/db
+
+  idea-backend:
+    build:
+      context: ../..
+      dockerfile: vision/idea-discussion/backend/Dockerfile
+      target: production
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongo:27017/idea_discussion_db
+    volumes:
+      # プロフィール画像のアップロード先
+      - uploads:/app/vision/idea-discussion/backend/uploads
+    depends_on:
+      - mongo
+
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/vision/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${IDOBATA_FRONTEND_PORT:-8080}:8080"
+      - "${IDOBATA_ADMIN_PORT:-8081}:8081"
+    depends_on:
+      - idea-backend
+
+  # 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かす（OPENAI_API_KEY が要る）
+  #   docker compose -f deploy/vision/compose.yml --profile embedding up -d --build
+  python-service:
+    profiles: ["embedding"]
+    build:
+      context: ../../vision/python-service
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    volumes:
+      - chroma_data:/data/chroma
+
+volumes:
+  mongo_data:
+  uploads:
+  chroma_data:
