@@ -16,6 +16,12 @@ export const TEST_ENV = {
   JWT_EXPIRES_IN: "1h",
   ADMIN_BOOTSTRAP_TOKEN: "test-bootstrap-token",
   PASSWORD_PEPPER: "test-pepper",
+  // 回数制限は外す（0 で無効）。結合テストはログインの失敗やチャットを短い間に繰り返すので、
+  // 制限が効くと後のテストが 429 で落ちる。回数制限そのものは middleware/rateLimit.test.js が確かめる
+  RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES: "0",
+  RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "0",
+  RATE_LIMIT_CHAT_PER_IP_PER_MINUTE: "0",
+  RATE_LIMIT_CHAT_PER_IP_PER_DAY: "0",
 };
 
 export function setTestEnv() {
