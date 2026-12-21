@@ -22,6 +22,9 @@ services:
     environment:
       NODE_ENV: production
       MONGODB_URI: mongodb://mongo:27017/idea_discussion_db
+      # 利用者の IP を、前段の web（nginx）が付ける X-Forwarded-For から取る（回数制限で使う）。
+      # web の前にもう 1 段（クラウドのロードバランサーなど）を置くなら 2 にする
+      TRUST_PROXY: "1"
     volumes:
       # プロフィール画像のアップロード先
       - uploads:/app/vision/idea-discussion/backend/uploads

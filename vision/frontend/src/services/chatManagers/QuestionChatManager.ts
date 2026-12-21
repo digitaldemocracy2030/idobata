@@ -1,4 +1,5 @@
 import { apiClient } from "../../services/api/apiClient";
+import { chatSendErrorText } from "../../services/api/apiError";
 import { socketClient } from "../../services/socket/socketClient";
 import type { NewExtractionEvent } from "../../services/socket/socketClient";
 import {
@@ -100,9 +101,7 @@ export class QuestionChatManager {
     );
 
     if (!result.isOk()) {
-      const errorMessage = new SystemMessage(
-        "メッセージの送信中にエラーが発生しました。"
-      );
+      const errorMessage = new SystemMessage(chatSendErrorText(result.error));
       this.messages.push(errorMessage);
       this.onNewMessage?.(errorMessage);
       console.error("Error sending message:", result.error);
