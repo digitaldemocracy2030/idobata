@@ -4,13 +4,14 @@ import {
   generateThemeEmbeddings,
   searchTheme,
 } from "../controllers/embeddingController.js";
+import { admin, protect } from "../middleware/authMiddleware.js";
 
 const router = express.Router({ mergeParams: true });
 
-router.post("/embeddings/generate", generateThemeEmbeddings);
+router.post("/embeddings/generate", protect, admin, generateThemeEmbeddings);
 
-router.get("/search", searchTheme);
+router.get("/search", protect, admin, searchTheme);
 
-router.post("/cluster", clusterTheme);
+router.post("/cluster", protect, admin, clusterTheme);
 
 export default router;
