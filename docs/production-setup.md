@@ -161,6 +161,16 @@ AI のチャットには回数制限があります。研修や授業では大�
 
 上限に当たると、利用者の画面には「メッセージの送信が多すぎます。しばらく待ってから送ってください。」と出て、backend のログには `[RateLimit] RATE_LIMIT_CHAT_PER_IP_PER_MINUTE の上限（600）に達しました` のように、どの上限かが出ます。値を変えたら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。
 
+### 回数制限と、LLM の費用の上限
+
+回数制限は、1 人がループで送り続けるような事故と、管理者のパスワードの総当たりを防ぐためのものです。**LLM の費用の上限にはなりません。**
+
+- 参加者の 1 回の送信で、LLM は 1 回ではなく、何回も呼ばれます。チャットの返事に 1 回、意見の抽出に 1 回、さらに抽出した意見ごとに、すべての重要論点と 1 回ずつ結び付けを判定します。重要論点が 6 つ、抽出が 2 件なら、1 回の送信で約 14 回です
+- IP ごとの上限は研修を止めないために緩くしてあり、IP を変えれば逃れることもできます
+- `compose.yml` を使わず、前段に別のプロキシ（自前の nginx、クラウドのロードバランサーなど）を置くときは、`.env` の `TRUST_PROXY` にその段数を設定してください。設定しないと全員が同じ IP に見え、IP ごとの上限がサイト全体の上限になります
+
+費用の上限は、OpenRouter の API キーに付けてください。OpenRouter はキーごとに使える額の上限（Credit limit）と、日・週・月ごとのリセットを設定できます（[OpenRouter の API キーの説明](https://openrouter.ai/docs/guides/overview/auth/api-keys)）。上限に達すると、そのキーのリクエストは断られ、その間は全員の AI のチャットが止まります。研修の日に当たらない額にしておき、利用量は OpenRouter の画面で見てください。埋め込み（`python-service`）を使うなら、OpenAI のキーにも予算の上限を付けます。
+
 ## うまく動かないとき
 
 - **AI チャットで「エラーが発生しました」になる**: `docker compose -f deploy/vision/compose.yml logs idea-backend` を見てください。OpenRouter の `404` なら、`LLM_MODEL` などのモデルが提供終了しています。`401` なら `OPENROUTER_API_KEY` が違います。`.env` を直したら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直します
