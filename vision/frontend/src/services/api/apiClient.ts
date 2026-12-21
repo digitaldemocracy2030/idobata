@@ -9,6 +9,7 @@ import type {
   Solution,
   Theme,
 } from "../../types";
+import { userIdManager } from "../../utils/userIdManager";
 
 // テーマ詳細データのレスポンス型
 export interface ThemeDetailResponse {
@@ -200,7 +201,7 @@ export class ApiClient {
   ): Promise<HttpResult<{ problems: Problem[]; solutions: Solution[] }>> {
     return this.withRetry(() =>
       this.httpClient.get<{ problems: Problem[]; solutions: Solution[] }>(
-        `/themes/${themeId}/chat/threads/${threadId}/extractions`
+        `/themes/${themeId}/chat/threads/${threadId}/extractions?userId=${encodeURIComponent(userIdManager.getUserId())}`
       )
     );
   }
@@ -211,7 +212,7 @@ export class ApiClient {
   ): Promise<HttpResult<{ messages: unknown[] }>> {
     return this.withRetry(() =>
       this.httpClient.get<{ messages: unknown[] }>(
-        `/themes/${themeId}/chat/threads/${threadId}/messages`
+        `/themes/${themeId}/chat/threads/${threadId}/messages?userId=${encodeURIComponent(userIdManager.getUserId())}`
       )
     );
   }
