@@ -59,6 +59,7 @@ cp .env.template .env
 | `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID。コードの既定のモデルは OpenRouter で提供が終わっていることがあるので、[OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて、3 つとも設定してください（[#517](https://github.com/digitaldemocracy2030/idobata/issues/517)） |
 | `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
 | `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
+| `ADMIN_BOOTSTRAP_TOKEN` | 最初の管理者を作るときだけ使うトークン。`openssl rand -hex 32` などで作った長いランダムな文字列。作り終えたら空に戻します（後の「3. 最初の管理者を作る」を参照） |
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
 | `OPENAI_API_KEY` | `python-service` を動かすときだけ |
@@ -91,15 +92,20 @@ curl http://localhost:8080/api/themes                           # [] が返れ�
 
 ### 3. 最初の管理者を作る（公開する前に）
 
-最初の管理者は、管理者が 1 人もいないときだけ API で作れます。**サーバーを外に公開する前に**作ってください。公開した後に作ると、先に他の人に作られるおそれがあります。
+最初の管理者は、管理者が 1 人もいないときだけ API で作れます。作るには、`.env` の `ADMIN_BOOTSTRAP_TOKEN` を設定し、同じ値を `x-admin-bootstrap-token` ヘッダーで送ります。トークンを知らない人は作れませんが、念のため**サーバーを外に公開する前に**作ってください。
+
+`.env` に `ADMIN_BOOTSTRAP_TOKEN` を書いていなかったときは、書いてから `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直します。
 
 ```bash
 curl -X POST http://localhost:8081/api/auth/initialize \
   -H "Content-Type: application/json" \
+  -H "x-admin-bootstrap-token: .env の ADMIN_BOOTSTRAP_TOKEN の値" \
   -d '{"email":"admin@example.org","password":"十分に長いパスワード","name":"管理者"}'
 ```
 
-`201` と「初期管理者ユーザーが正常に作成されました」が返れば成功です。「管理者ユーザーは既に初期化されています」（`403`）が返ったときは、すでに誰かが作っています。心当たりがなければ、データを消して作り直してください。2 人目からの管理者を追加する画面は、今はありません。ログインした管理者のトークンを付けて、API（`POST /api/auth/users`）で作ります。
+`201` と「初期管理者ユーザーが正常に作成されました」が返れば成功です。`ADMIN_BOOTSTRAP_TOKEN` が空のときは `403`、ヘッダーの値が違うときは `401` が返ります。「管理者ユーザーは既に初期化されています」（`403`）が返ったときは、すでに誰かが作っています。心当たりがなければ、データを消して作り直してください。
+
+作り終えたら、`.env` の `ADMIN_BOOTSTRAP_TOKEN` を空に戻し、`docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。2 人目からの管理者を追加する画面は、今はありません。ログインした管理者のトークンを付けて、API（`POST /api/auth/users`）で作ります。
 
 ```bash
 # 管理画面と同じ API で、1 人目の管理者としてログインしてトークンを得る

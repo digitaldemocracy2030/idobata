@@ -45,11 +45,13 @@ npm run dev
 
 ## 初期管理ユーザーの作成方法
 
-初期管理ユーザーを作成するには、以下のコマンドを実行してください。これは過渡期的な措置であり、本番環境では別の方法でユーザー管理を行うことを推奨します。
+初期管理ユーザーを作成するには、まずバックエンドの環境変数 `ADMIN_BOOTSTRAP_TOKEN` に長いランダムな文字列（例: `openssl rand -hex 32` の出力）を設定します。そのうえで、同じ値を `x-admin-bootstrap-token` ヘッダーに付けて、以下のコマンドを実行してください。`ADMIN_BOOTSTRAP_TOKEN` が空のときや、ヘッダーの値が違うときは作れません。これは過渡期的な措置であり、本番環境では別の方法でユーザー管理を行うことを推奨します。
 
 ```bash
-curl -X POST http://localhost:3000/api/auth/initialize -H "Content-Type: application/json" -d '{"email":"admin@example.com","password":"SecurePassword123","name":"Admin User"}'
+curl -X POST http://localhost:3000/api/auth/initialize -H "Content-Type: application/json" -H "x-admin-bootstrap-token: ADMIN_BOOTSTRAP_TOKEN の値" -d '{"email":"admin@example.com","password":"SecurePassword123","name":"Admin User"}'
 ```
+
+作り終えたら、`ADMIN_BOOTSTRAP_TOKEN` を空に戻してください。
 
 このコマンドは、以下の情報を持つ管理者ユーザーを作成します：
 
