@@ -16,13 +16,13 @@ export default class LocalStorageService extends StorageServiceInterface {
    * ファイルを保存する
    * @param {Object} file - Multerのファイルオブジェクト
    * @param {string} destination - 保存先ディレクトリ
+   * @param {string} extension - 付ける拡張子（例: ".png"）。クライアントが送ったファイル名からは取らない
    * @returns {Promise<string>} 保存されたファイルのパス
    */
-  async saveFile(file, destination) {
+  async saveFile(file, destination, extension) {
     await fs.mkdir(destination, { recursive: true });
 
-    const fileExt = path.extname(file.originalname);
-    const fileName = `${uuidv4()}${fileExt}`;
+    const fileName = `${uuidv4()}${extension}`;
     const filePath = path.join(destination, fileName);
 
     await fs.copyFile(file.path, filePath);

@@ -6,9 +6,10 @@ export default class StorageServiceInterface {
    * ファイルを保存する
    * @param {Object} file - Multerのファイルオブジェクト
    * @param {string} destination - 保存先ディレクトリ
+   * @param {string} extension - 付ける拡張子（例: ".png"）
    * @returns {Promise<string>} 保存されたファイルのパス
    */
-  async saveFile(file, destination) {
+  async saveFile(file, destination, extension) {
     throw new Error("Method 'saveFile' must be implemented");
   }
 

@@ -4,7 +4,10 @@ import {
   updateUserDisplayName,
   uploadProfileImage,
 } from "../controllers/userController.js";
-import { logRequest, upload } from "../middleware/uploadMiddleware.js";
+import {
+  uploadSingle,
+  verifyImageFile,
+} from "../middleware/uploadMiddleware.js";
 
 const router = express.Router();
 
@@ -14,8 +17,8 @@ router.put("/:userId", updateUserDisplayName);
 
 router.post(
   "/:userId/profile-image",
-  logRequest,
-  upload.single("profileImage"),
+  uploadSingle("profileImage"),
+  verifyImageFile,
   uploadProfileImage
 );
 
