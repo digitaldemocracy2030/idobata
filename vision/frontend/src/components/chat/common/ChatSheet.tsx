@@ -2,6 +2,7 @@ import { Bot, Loader2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
+import { isImeComposing } from "../../../lib/imeComposition";
 import { Button } from "../../ui/button";
 import {
   ChatSheet as BaseChatSheet,
@@ -82,19 +83,8 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
   };
 
-  const handleKeyDown = (
-    e: React.KeyboardEvent & {
-      isComposing?: boolean;
-      nativeEvent: { isComposing?: boolean };
-    }
-  ) => {
-    if (
-      e.key === "Enter" &&
-      !e.shiftKey &&
-      !isSending &&
-      !e.isComposing &&
-      !e.nativeEvent.isComposing
-    ) {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey && !isSending && !isImeComposing(e)) {
       e.preventDefault();
       handleSendMessage();
     }

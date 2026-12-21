@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isImeComposing } from "../lib/imeComposition";
 
 interface ChatInputProps {
   onSendMessage: (message: string) => void;
@@ -24,18 +25,12 @@ function ChatInput({ onSendMessage }: ChatInputProps) {
         }
         placeholder="メッセージを入力..."
         className="w-full bg-white border-t border-b border-l border-neutral-300 focus:border-t-neutral-400 focus:border-b-neutral-400 focus:border-l-neutral-400 focus:ring-1 focus:ring-neutral-400 rounded-xl text-neutral-800 placeholder:text-neutral-400 py-2 md:py-3 px-3 md:px-4 pr-12 md:pr-16 min-h-[50px] md:min-h-[60px] text-sm md:text-base resize-none"
-        onKeyDown={(
-          e: React.KeyboardEvent<HTMLTextAreaElement> & {
-            isComposing?: boolean;
-            nativeEvent: { isComposing?: boolean };
-          }
-        ) => {
-          // Only handle Enter key press when not in IME composition
+        onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+          // IME 変換中（Safari の確定 Enter を含む）は送信しない
           if (
             e.key === "Enter" &&
             !e.shiftKey &&
-            !e.isComposing &&
-            !e.nativeEvent.isComposing &&
+            !isImeComposing(e) &&
             message.trim()
           ) {
             e.preventDefault();
