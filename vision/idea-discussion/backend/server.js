@@ -5,6 +5,7 @@ import cors from "cors";
 import express from "express";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
+import { serveUploads } from "./middleware/serveUploads.js";
 import themeRoutes from "./routes/themeRoutes.js"; // Import theme routes
 import { callLLM } from "./services/llmService.js"; // Import LLM service
 
@@ -103,7 +104,7 @@ app.use("/api/site-config", siteConfigRoutes);
 app.use("/api/top-page-data", topPageRoutes); // Add top page routes
 app.use("/api/users", userRoutes);
 app.use("/api/likes", likeRoutes);
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", serveUploads(path.join(__dirname, "uploads")));
 
 // For development, add a fallback route to handle non-API requests
 app.use((req, res, next) => {

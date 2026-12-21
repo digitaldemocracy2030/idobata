@@ -125,11 +125,6 @@ export const uploadProfileImage = async (req, res) => {
   try {
     const { userId } = req.params;
     const file = req.file;
-    console.log("Upload request:", {
-      params: req.params,
-      file: req.file,
-      body: req.body,
-    });
 
     if (!file) {
       return res.status(400).json({
@@ -144,7 +139,12 @@ export const uploadProfileImage = async (req, res) => {
     }
 
     const uploadDir = path.join(process.cwd(), "uploads/profile-images");
-    const filePath = await storageService.saveFile(file, uploadDir);
+    // 拡張子は verifyImageFile が中身から判定したものを使う
+    const filePath = await storageService.saveFile(
+      file,
+      uploadDir,
+      file.detectedType.ext
+    );
 
     user.profileImagePath = filePath;
     await saveUser(user);
