@@ -1,8 +1,44 @@
+import crypto from "node:crypto";
 import AdminUser from "../models/AdminUser.js";
 import authService from "../services/auth/authService.js";
 
+// 送られてきたトークンが ADMIN_BOOTSTRAP_TOKEN と一致するかを、かかる時間で中身が漏れないように比べる
+const isValidBootstrapToken = (provided, expected) => {
+  if (typeof provided !== "string") {
+    return false;
+  }
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+};
+
 const initializeAdminUser = async (req, res) => {
   try {
+    // 公開したサーバーで、運営者より先に誰かが管理者を作れないように、
+    // 最初の管理者の作成には ADMIN_BOOTSTRAP_TOKEN を求める
+    const bootstrapToken = process.env.ADMIN_BOOTSTRAP_TOKEN;
+    if (!bootstrapToken) {
+      return res.status(403).json({
+        message:
+          "最初の管理者を作るには、サーバーの環境変数 ADMIN_BOOTSTRAP_TOKEN を設定してください",
+      });
+    }
+
+    if (
+      !isValidBootstrapToken(
+        req.headers["x-admin-bootstrap-token"],
+        bootstrapToken
+      )
+    ) {
+      return res.status(401).json({
+        message:
+          "x-admin-bootstrap-token ヘッダーの値が ADMIN_BOOTSTRAP_TOKEN と一致しません",
+      });
+    }
+
     const adminCount = await AdminUser.countDocuments();
 
     if (adminCount > 0) {

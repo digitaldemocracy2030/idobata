@@ -37,17 +37,23 @@
     - `OPENROUTER_API_KEY`: [OpenRouter](https://openrouter.ai/) で取得した API キー
     - `JWT_SECRET`: 任意の強いランダム文字列（例: `openssl rand -hex 32` の出力）
 
+    管理画面にログインする最初の管理者を作るために、もう 1 つ設定します。
+    - `ADMIN_BOOTSTRAP_TOKEN`: 最初の管理者を作るときだけ使うトークン（例: `openssl rand -hex 32` の出力）
+
 2.  いどばたビジョンを起動する:
     ```bash
     docker compose up --build -d frontend idea-backend mongo admin
     ```
 
 3.  管理者ユーザーを作成する（管理画面ログイン用）:
+    `x-admin-bootstrap-token` ヘッダーに、`.env` の `ADMIN_BOOTSTRAP_TOKEN` と同じ値を付けて送ります。
     ```bash
     curl -X POST http://localhost:3000/api/auth/initialize \
       -H "Content-Type: application/json" \
+      -H "x-admin-bootstrap-token: .env の ADMIN_BOOTSTRAP_TOKEN の値" \
       -d '{"email":"admin@example.com","password":"SecurePassword123","name":"Admin User"}'
     ```
+    作り終えたら、`.env` の `ADMIN_BOOTSTRAP_TOKEN` を空に戻し、`docker compose up -d idea-backend` でコンテナを作り直してください。
 
 4.  ブラウザで触ってみる:
     - ユーザー画面: [http://localhost:5173](http://localhost:5173)
