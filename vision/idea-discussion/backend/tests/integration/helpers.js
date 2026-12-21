@@ -27,6 +27,11 @@ export async function startDb() {
   await mongoose.connect(inject("mongoUri"), {
     dbName: `test-${randomUUID()}`,
   });
+  // 一意のインデックス（Theme の title・slug など）は、接続のあと非同期で作られる。
+  // 作られる前のテストでは重複が通ってしまい、結果がタイミングで変わるので、作り終わるまで待つ
+  await Promise.all(
+    Object.values(mongoose.models).map((model) => model.init())
+  );
 }
 
 export async function stopDb() {
@@ -82,7 +87,8 @@ export async function createTheme(app, auth, overrides = {}) {
     .post("/api/themes")
     .set("Authorization", auth)
     .send({
-      title: "駅前の広場をどう使うか",
+      // Theme の title は一意なので、呼ぶたびに変える
+      title: `駅前の広場をどう使うか ${randomUUID().slice(0, 8)}`,
       slug: `plaza-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       description: "テスト用のテーマ",
       isActive: true,

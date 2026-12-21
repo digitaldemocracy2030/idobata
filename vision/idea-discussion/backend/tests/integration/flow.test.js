@@ -122,4 +122,39 @@ describe("いどばたビジョンの通しの流れ", () => {
       new Set(["chat", "extraction", "questions", "linking"])
     );
   });
+
+  it("2 人がチャットしても、抽出結果はそれぞれのスレッドにだけ付く", async () => {
+    const auth = await loginAsAdmin(app);
+    const themeId = await createTheme(app, auth);
+
+    const chatAs = (userId) =>
+      request(app)
+        .post(`/api/themes/${themeId}/chat/messages`)
+        .send({ userId, message: `${userId} の意見です` })
+        .expect(200)
+        .then((res) => res.body.threadId);
+    const threadA = await chatAs("user-a");
+    const threadB = await chatAs("user-b");
+
+    const extractionsOf = (threadId, userId) =>
+      request(app)
+        .get(`/api/themes/${themeId}/chat/threads/${threadId}/extractions`)
+        .query({ userId })
+        .expect(200)
+        .then((res) => res.body);
+
+    // 2 つのスレッドの抽出が両方終わるのを待つ
+    await waitFor(async () => {
+      const [a, b] = await Promise.all([
+        extractionsOf(threadA, "user-a"),
+        extractionsOf(threadB, "user-b"),
+      ]);
+      return a.problems.length > 0 && b.problems.length > 0;
+    });
+    const a = await extractionsOf(threadA, "user-a");
+    const b = await extractionsOf(threadB, "user-b");
+    expect(a.problems).toHaveLength(1);
+    expect(b.problems).toHaveLength(1);
+    expect(a.problems[0]._id).not.toBe(b.problems[0]._id);
+  });
 });

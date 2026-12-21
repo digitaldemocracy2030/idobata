@@ -22,6 +22,7 @@ vi.mock("../../services/socketService.js", () => ({
   emitExtractionUpdate: vi.fn(),
 }));
 
+import mongoose from "mongoose";
 import AdminUser from "../../models/AdminUser.js";
 import {
   DB_STARTUP_TIMEOUT,
@@ -40,6 +41,18 @@ const { default: app } = await import("../../app.js");
 beforeAll(startDb, DB_STARTUP_TIMEOUT);
 afterAll(stopDb);
 beforeEach(clearDb);
+
+// beforeEach で作った管理者で、もう一度ログインしてトークンを得る
+async function loginAsAdminAgain() {
+  const res = await request(app)
+    .post("/api/auth/login")
+    .send({
+      email: "admin@example.com",
+      password: "correct horse battery staple",
+    })
+    .expect(200);
+  return `Bearer ${res.body.token}`;
+}
 
 // 参加者 A がチャットしてスレッドを作る
 async function startThread(themeId, userId) {
@@ -89,6 +102,36 @@ describe("参加者のチャットは本人しか読み書きできない", () =
       .expect(403);
   });
 
+  it("別のテーマのパスからは、スレッドを読めないし書けない", async () => {
+    const auth = await loginAsAdminAgain();
+    const otherThemeId = await createTheme(app, auth);
+    await request(app)
+      .get(`/api/themes/${otherThemeId}/chat/threads/${threadId}/messages`)
+      .query({ userId: "user-a" })
+      .expect(403);
+    await request(app)
+      .get(`/api/themes/${otherThemeId}/chat/threads/${threadId}/extractions`)
+      .query({ userId: "user-a" })
+      .expect(403);
+    await request(app)
+      .post(`/api/themes/${otherThemeId}/chat/messages`)
+      .send({ userId: "user-a", threadId, message: "別のテーマから" })
+      .expect(403);
+  });
+
+  it("本人は同じスレッドに続けて書ける（対照）", async () => {
+    const res = await request(app)
+      .post(`/api/themes/${themeId}/chat/messages`)
+      .send({ userId: "user-a", threadId, message: "続きです" })
+      .expect(200);
+    expect(res.body.threadId).toBe(threadId);
+    const messages = await request(app)
+      .get(`/api/themes/${themeId}/chat/threads/${threadId}/messages`)
+      .query({ userId: "user-a" })
+      .expect(200);
+    expect(messages.body.messages).toHaveLength(4);
+  });
+
   it("本人は読める（対照）", async () => {
     await request(app)
       .get(`/api/themes/${themeId}/chat/threads/${threadId}/messages`)
@@ -107,12 +150,33 @@ describe("管理者だけの操作は、管理者でなければ拒否される"
   });
 
   // [メソッド, パス, 送る本文]
+  // 存在しない ID でも構わない（認証と認可はハンドラより先に断る）
+  const questionId = new mongoose.Types.ObjectId().toString();
   const adminOnly = () => [
     ["post", "/api/themes", { title: "t", slug: "s" }],
     ["put", `/api/themes/${themeId}`, { title: "書き換え" }],
     ["delete", `/api/themes/${themeId}`, undefined],
     ["post", `/api/themes/${themeId}/generate-questions`, undefined],
     ["put", "/api/site-config", { title: "書き換え" }],
+    ["post", "/api/auth/users", { name: "n", email: "e@example.com" }],
+    ["post", `/api/themes/${themeId}/import/generic`, { items: [] }],
+    ["post", `/api/themes/${themeId}/embeddings/generate`, undefined],
+    ["get", `/api/themes/${themeId}/search`, undefined],
+    ["post", `/api/themes/${themeId}/cluster`, undefined],
+    ["post", `/api/questions/${questionId}/embeddings/generate`, undefined],
+    ["get", `/api/questions/${questionId}/search`, undefined],
+    ["post", `/api/questions/${questionId}/cluster`, undefined],
+    ...[
+      "generate-policy",
+      "generate-digest",
+      "generate-visual-report",
+      "generate-report",
+      "generate-debate-analysis",
+    ].map((action) => [
+      "post",
+      `/api/themes/${themeId}/questions/${questionId}/${action}`,
+      undefined,
+    ]),
   ];
 
   it("トークンが無ければ 401", async () => {
@@ -150,6 +214,23 @@ describe("管理者だけの操作は、管理者でなければ拒否される"
         .send(body);
       expect(res.status, `${method} ${path}`).toBe(403);
     }
+  });
+
+  it("削除された管理者のトークンなら 401", async () => {
+    await AdminUser.deleteMany({});
+    const res = await request(app)
+      .post("/api/themes")
+      .set("Authorization", adminAuth)
+      .send({ title: "t", slug: "deleted-admin" });
+    expect(res.status).toBe(401);
+  });
+
+  it("管理者のトークンなら通る（対照）", async () => {
+    await request(app)
+      .post("/api/themes")
+      .set("Authorization", adminAuth)
+      .send({ title: "t", slug: "by-admin" })
+      .expect(201);
   });
 
   it("テーマは拒否された操作で変わっていない（対照）", async () => {
@@ -194,5 +275,38 @@ describe("最初の管理者の作成", () => {
       .post("/api/auth/login")
       .send({ email: "admin@example.com", password: "wrong" })
       .expect(401);
+  });
+});
+
+describe("MongoDB の演算子を含む入力は断る", () => {
+  let themeId;
+
+  beforeEach(async () => {
+    const auth = await loginAsAdmin(app);
+    themeId = await createTheme(app, auth);
+    await startThread(themeId, "user-a");
+  });
+
+  it("クエリの userId に演算子を入れると 400 で、他人のスレッドは返らない", async () => {
+    const res = await request(app)
+      .get(`/api/themes/${themeId}/chat/thread`)
+      .query({ "userId[$ne]": "nobody" });
+    expect(res.status).toBe(400);
+    expect(res.body.messages).toBeUndefined();
+  });
+
+  it("本文に演算子を入れると 400", async () => {
+    await request(app)
+      .post("/api/auth/login")
+      .send({ email: { $ne: null }, password: "x" })
+      .expect(400);
+  });
+
+  it("演算子を含まない入力は通る（対照）", async () => {
+    const res = await request(app)
+      .get(`/api/themes/${themeId}/chat/thread`)
+      .query({ userId: "user-a" })
+      .expect(200);
+    expect(res.body.messages.length).toBeGreaterThan(0);
   });
 });
