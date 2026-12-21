@@ -48,7 +48,7 @@ docker compose up --build -d frontend idea-backend mongo admin
 ## つまずきやすい点
 
 - **2026-06-30 より前のパスは今と違う。** [PR 501](https://github.com/digitaldemocracy2030/idobata/pull/501) で `frontend/`・`idea-discussion/`・`policy-edit/` などを `vision/` と `policy/` の下に移し、[PR 502](https://github.com/digitaldemocracy2030/idobata/pull/502) で政策の MCP サーバーを無くしました。古い Issue・PR・fork の差分は古いパスのまま書かれています
-- **DB に触れるテストは `vision/idea-discussion/backend/tests/integration/` にある。** 本物の Express（`app.js`）と MongoDB（mongodb-memory-server-core が起動する mongod 7.0）を通し、LLM と Socket.IO だけを差し替えて API を外から叩きます。`npm run check` で一緒に走ります。初回は mongod（約 100MB）をダウンロードするので時間がかかります。他のテストはモデルを mock にした単体テストで、DB の破壊的変更は捕まえません。モデルや DB まわり、認可を変えたら、ここにテストを足してください。拒否されるべき操作が拒否されること（他の参加者のスレッド、管理者でない人）も書きます
+- **DB に触れるテストは `vision/idea-discussion/backend/tests/integration/` にある。** 本物の Express（`app.js`）と MongoDB（mongodb-memory-server-core が起動する mongod 7.0。テストの実行全体で 1 つだけ起動し、ファイルごとに別のデータベースを使う。`tests/integration/globalSetup.js`）を通し、LLM と Socket.IO だけを差し替えて API を外から叩きます。`npm run check` で一緒に走ります。初回は mongod（約 80MB）をダウンロードするので時間がかかります。他のテストはモデルを mock にした単体テストで、DB の破壊的変更は捕まえません。モデルや DB まわり、認可を変えたら、ここにテストを足してください。拒否されるべき操作が拒否されること（他の参加者のスレッド、管理者でない人）も書きます
 - **`server.js` は読み込むだけで MongoDB につなぎ、ポートを開く。** Express の組み立ては `app.js` にあり、テストは `app.js` だけを読み込みます。ルートやミドルウェアは `app.js` に足してください
 - **mongoose 9 の `pre` フックは `next` を受け取らない。** async 関数にして、エラーは throw します
 - **lockfile が 2 つある。** `vision/frontend` は workspace ですが、docker compose がこのディレクトリだけをマウントして `npm install` するので、自前の `package-lock.json` を持っています。依存を変えるときは root と `vision/frontend` の両方を更新してください
