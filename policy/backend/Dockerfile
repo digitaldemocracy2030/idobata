@@ -1,5 +1,5 @@
 # Stage 1: Build Backend Server
-FROM node:20-alpine AS backend-builder
+FROM node:24-alpine AS backend-builder
 WORKDIR /app
 # Copy root package files and the backend workspace package.json
 COPY package.json package-lock.json ./
@@ -14,7 +14,7 @@ COPY ./policy/backend ./
 RUN npm run build
 
 # Stage 2: Final Production Image
-FROM node:20-alpine AS production
+FROM node:24-alpine AS production
 WORKDIR /app
 
 # Copy installed node_modules from the builder stage.

@@ -36,7 +36,7 @@ services:
   # --- policy-edit ---
   policy-frontend:
     container_name: policy-frontend-dev
-    image: node:20-alpine # Use a base image, Vite runs on host via volume mount
+    image: node:24-alpine # Use a base image, Vite runs on host via volume mount
     working_dir: /app
     volumes:
       - ./policy/frontend:/app
@@ -116,7 +116,7 @@ services:
   # --- Unified Frontend ---
   frontend:
     container_name: frontend-dev
-    image: node:20-slim
+    image: node:24-slim
     working_dir: /app
     volumes:
       - ./vision/frontend:/app
@@ -144,7 +144,7 @@ services:
   # --- Admin Panel ---
   admin:
     container_name: admin-dev
-    image: node:20-alpine
+    image: node:24-alpine
     working_dir: /app
     volumes:
       - ./vision/admin:/app
