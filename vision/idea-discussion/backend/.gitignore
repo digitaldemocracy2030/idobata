@@ -1,2 +1,5 @@
 node_modules
 .env
+# Stryker（npm run test:mutation）の作業場所とレポート
+.stryker-tmp
+reports

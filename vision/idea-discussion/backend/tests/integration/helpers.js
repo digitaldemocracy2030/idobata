@@ -16,6 +16,12 @@ export const TEST_ENV = {
   JWT_EXPIRES_IN: "1h",
   ADMIN_BOOTSTRAP_TOKEN: "test-bootstrap-token",
   PASSWORD_PEPPER: "test-pepper",
+  // 回数制限は外す（0 で無効）。結合テストはログインの失敗やチャットを短い間に繰り返すので、
+  // 制限が効くと後のテストが 429 で落ちる。回数制限そのものは middleware/rateLimit.test.js が確かめる
+  RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES: "0",
+  RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "0",
+  RATE_LIMIT_CHAT_PER_IP_PER_MINUTE: "0",
+  RATE_LIMIT_CHAT_PER_IP_PER_DAY: "0",
 };
 
 export function setTestEnv() {
@@ -27,6 +33,11 @@ export async function startDb() {
   await mongoose.connect(inject("mongoUri"), {
     dbName: `test-${randomUUID()}`,
   });
+  // 一意のインデックス（Theme の title・slug など）は、接続のあと非同期で作られる。
+  // 作られる前のテストでは重複が通ってしまい、結果がタイミングで変わるので、作り終わるまで待つ
+  await Promise.all(
+    Object.values(mongoose.models).map((model) => model.init())
+  );
 }
 
 export async function stopDb() {
@@ -82,7 +93,8 @@ export async function createTheme(app, auth, overrides = {}) {
     .post("/api/themes")
     .set("Authorization", auth)
     .send({
-      title: "駅前の広場をどう使うか",
+      // Theme の title は一意なので、呼ぶたびに変える
+      title: `駅前の広場をどう使うか ${randomUUID().slice(0, 8)}`,
       slug: `plaza-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       description: "テスト用のテーマ",
       isActive: true,
