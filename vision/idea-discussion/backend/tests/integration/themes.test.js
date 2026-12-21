@@ -82,17 +82,38 @@ describe("テーマの作成の入力", () => {
     expect(await Theme.countDocuments()).toBe(0);
   });
 
-  // title にも一意のインデックスがあるが、作成の API は slug の重複しか確かめていないので、
-  // MongoDB の重複エラーがそのまま 500 になる。本来は slug と同じく 400 にすべき。
-  // 直したら期待を 400 にする
-  it("同じ title のテーマは 2 つ作れない（今は 500 になる）", async () => {
+  it("同じ title のテーマは 2 つ作れず、400 になる", async () => {
     await createTheme(app, auth, { title: "同じ題", slug: "first" });
     const res = await request(app)
       .post("/api/themes")
       .set("Authorization", auth)
-      .send({ title: "同じ題", slug: "second" });
-    expect(res.status).toBe(500);
+      .send({ title: "同じ題", slug: "second" })
+      .expect(400);
+    expect(res.body.message).toMatch(/title/);
     expect(await Theme.countDocuments({ title: "同じ題" })).toBe(1);
+  });
+
+  it("別のテーマと同じ title に変えようとすると 400 で、変わらない", async () => {
+    await createTheme(app, auth, { title: "先にある題" });
+    const id = await createTheme(app, auth, { title: "変える前の題" });
+    const res = await request(app)
+      .put(`/api/themes/${id}`)
+      .set("Authorization", auth)
+      .send({ title: "先にある題" })
+      .expect(400);
+    expect(res.body.message).toMatch(/title/);
+    const theme = await Theme.findById(id);
+    expect(theme.title).toBe("変える前の題");
+  });
+
+  it("title を別の値に変えるのは通る（対照）", async () => {
+    const id = await createTheme(app, auth, { title: "変える前の題" });
+    await request(app)
+      .put(`/api/themes/${id}`)
+      .set("Authorization", auth)
+      .send({ title: "変えた後の題" })
+      .expect(200);
+    expect((await Theme.findById(id)).title).toBe("変えた後の題");
   });
 
   it("同じ slug のテーマは 2 つ作れない", async () => {
