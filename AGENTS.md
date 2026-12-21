@@ -1,0 +1,60 @@
+# AGENTS.md
+
+AI のコーディングエージェント（Claude Code、Codex、Cline など）向けの、このリポジトリで作業するときの約束と注意点です。Claude Code は `CLAUDE.md`（`@AGENTS.md` の 1 行）を経由してこのファイルを読みます。人間向けの説明は [README](./README.md) と [docs/](./docs/) にあります。
+
+## リポジトリの構成
+
+いどばたビジョン（`vision/`）といどばた政策（`policy/`）の 2 つの独立したアプリケーションを持つ monorepo です。npm workspaces で、root の `package.json` に 5 つの workspace が並んでいます。
+
+| ディレクトリ | 中身 |
+|---|---|
+| `vision/frontend` | ビジョンの利用者画面（React + TypeScript、Vite） |
+| `vision/admin` | ビジョンの管理画面（React + TypeScript、Vite） |
+| `vision/idea-discussion/backend` | ビジョンのバックエンド（Node.js、Express、MongoDB／mongoose） |
+| `vision/python-service` | 埋め込みを作る Python のサービス（workspace ではない） |
+| `policy/frontend` `policy/backend` | 政策のフロントとバックエンド（PostgreSQL、GitHub に直接 PR を作る） |
+| `docs/` | 開発者向けの文書（[開発環境の構築](./docs/development-setup.md)、[コントリビューションガイド](./docs/CONTRIBUTING.md)） |
+
+いまの開発の中心はいどばたビジョンです。Issue には、どちらの話かを示すラベル `vision`・`policy-editor`（政策）・`repo-wide`（repo 全体）が付いています。
+
+## よく使うコマンド
+
+root で実行します。
+
+```bash
+npm ci              # 依存を入れる（CI と同じ）
+npm run check       # lint（Biome）+ 型検査 + テスト。CI はこれを走らせる
+npm run format      # Biome で整形
+npm run knip        # 使われていないファイル・依存・export の検出
+```
+
+アプリを動かすのは docker compose です。ビジョンだけなら、ビジョンのサービスに絞って起動します（政策の GitHub App の設定や PostgreSQL は要りません）。
+
+```bash
+cp .env.template .env   # OPENROUTER_API_KEY と JWT_SECRET を設定
+docker compose up --build -d frontend idea-backend mongo admin
+```
+
+詳しい手順と、管理者ユーザーの作り方は [docs/development-setup.md](./docs/development-setup.md) にあります。
+
+## 作業の約束
+
+- 文書・コメント・コミットメッセージ・PR は日本語で書いてください
+- 変更を出す前に `npm run check` を通してください
+- PR は [PR テンプレート](./.github/PULL_REQUEST_TEMPLATE.md) に沿って書いてください。テンプレートの CLA（[CLA.md](./CLA.md)）への同意のチェックは、コントリビュータ本人が読んで付けるものです。エージェントが代わりに付けないでください
+- 新機能や大きな設計の変更は、実装の前に Issue で方針を相談する決まりです（[コントリビューションガイド](./docs/CONTRIBUTING.md)）
+- `.env` や鍵のファイルをコミットしないでください。脆弱性を見つけたら、公開の Issue ではなく、GitHub の非公開の脆弱性報告（リポジトリの Security タブの「Report a vulnerability」）で知らせてください
+
+## つまずきやすい点
+
+- **2026-06-30 より前のパスは今と違う。** [PR 501](https://github.com/digitaldemocracy2030/idobata/pull/501) で `frontend/`・`idea-discussion/`・`policy-edit/` などを `vision/` と `policy/` の下に移し、[PR 502](https://github.com/digitaldemocracy2030/idobata/pull/502) で政策の MCP サーバーを無くしました。古い Issue・PR・fork の差分は古いパスのまま書かれています
+- **単体テストは DB に触れない。** mongoose のメジャー更新のような破壊的変更があっても `npm run check` は通ってしまいます。モデルや DB まわりを変えたら、MongoDB のコンテナに対して実際に保存・取得して確かめてください（[Issue 519](https://github.com/digitaldemocracy2030/idobata/issues/519)）
+- **mongoose 9 の `pre` フックは `next` を受け取らない。** async 関数にして、エラーは throw します
+- **lockfile が 2 つある。** `vision/frontend` は workspace ですが、docker compose がこのディレクトリだけをマウントして `npm install` するので、自前の `package-lock.json` を持っています。依存を変えるときは root と `vision/frontend` の両方を更新してください
+- **lockfile は node 20（npm 10）の形式に揃える。** CI と Docker は node 20 です。新しい npm で書いた lockfile は形式が変わるので、最後に node 20 の環境で `npm install` し直し、もう一度 install しても差分が出ないことを確かめてください
+- **Dockerfile は依存の置き場所を前提にしている。** `vision/idea-discussion/backend` の Dockerfile は root の `node_modules` だけをコピーします。依存の入れ直しで workspace の下の `node_modules` に置かれたパッケージは、コンテナから見えなくなります。依存を変えたら、イメージを実際に起動して確かめてください
+- **既定の LLM モデルは提供終了することがある。** モデルが OpenRouter から消えると、AI チャットは 500 になり、画面には一般的なエラーしか出ません。ビジョンは `.env` の `LLM_MODEL` などで差し替えられます（[Issue 517](https://github.com/digitaldemocracy2030/idobata/issues/517)）
+- **チャットのメッセージの種類を `instanceof` で見分けている箇所がある。** API から取った値をキャストしただけではクラスのインスタンスにならず、表示が崩れます。新しく書くなら role の値で分けてください
+- **プロンプトの文言を一括置換しない。** 用語を変えたとき、プロンプトの別の語まで置き換わったことがあります（[PR 428](https://github.com/digitaldemocracy2030/idobata/pull/428)）。プロンプトの変更は差分を読んで確かめてください
+
+開発で踏んだ落とし穴は、[いどばた開発者Wiki の「つまずきやすい点」](https://nishio.github.io/idobata-developer-wiki/analyses/gotchas)にもまとめています。
