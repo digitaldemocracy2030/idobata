@@ -47,6 +47,9 @@ async def require_service_key(request: Request, call_next):
 
 # Default OpenAI client, reads OPENAI_API_KEY from environment automatically
 client = OpenAI()
+# 埋め込みのモデル。OpenAI 互換の別の送り先（OPENAI_BASE_URL）では、その送り先でのモデル名
+# （Azure OpenAI ならデプロイ名）にする
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
 # If you need to explicitly pass the key:
 # client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
@@ -150,7 +153,7 @@ async def generate_embeddings(texts: List[str]) -> List[List[float]]:
             
             response = client.embeddings.create(
                 input=batch_texts,
-                model="text-embedding-3-small",
+                model=EMBEDDING_MODEL,
                 encoding_format="float" # Recommended for text-embedding-3
             )
             

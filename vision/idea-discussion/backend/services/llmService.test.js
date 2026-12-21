@@ -1,6 +1,11 @@
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callLLM, testLLM } from "./llmService"; // Adjust the path if necessary
+import {
+  DEFAULT_LLM_BASE_URL,
+  callLLM,
+  getLLMClientOptions,
+  testLLM,
+} from "./llmService"; // Adjust the path if necessary
 
 // Mock the OpenAI client
 vi.mock("openai", () => {
@@ -194,7 +199,7 @@ describe("llmService", () => {
       expect(result).toBeUndefined(); // Function should return early
       expect(mockCreate).not.toHaveBeenCalled(); // API should not be called
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "OPENROUTER_API_KEY not found in environment variables. Make sure .env is loaded correctly from the project root."
+        "LLM_API_KEY or OPENROUTER_API_KEY not found in environment variables. Make sure .env is loaded correctly from the project root."
       );
 
       // Clean up spy
@@ -239,6 +244,39 @@ describe("llmService", () => {
       );
 
       consoleSpy.mockRestore();
+    });
+  });
+
+  describe("getLLMClientOptions", () => {
+    it("defaults to OpenRouter with OPENROUTER_API_KEY", () => {
+      expect(getLLMClientOptions({ OPENROUTER_API_KEY: "or-key" })).toEqual({
+        baseURL: DEFAULT_LLM_BASE_URL,
+        apiKey: "or-key",
+      });
+      expect(DEFAULT_LLM_BASE_URL).toBe("https://openrouter.ai/api/v1");
+    });
+
+    it("uses LLM_BASE_URL and LLM_API_KEY for another OpenAI-compatible API", () => {
+      expect(
+        getLLMClientOptions({
+          LLM_BASE_URL: "https://example.openai.azure.com/openai/v1/",
+          LLM_API_KEY: "azure-key",
+        })
+      ).toEqual({
+        baseURL: "https://example.openai.azure.com/openai/v1/",
+        apiKey: "azure-key",
+      });
+    });
+
+    it("prefers LLM_API_KEY over OPENROUTER_API_KEY", () => {
+      expect(
+        getLLMClientOptions({ LLM_API_KEY: "new", OPENROUTER_API_KEY: "old" })
+          .apiKey
+      ).toBe("new");
+    });
+
+    it("returns no key when neither is set", () => {
+      expect(getLLMClientOptions({}).apiKey).toBeUndefined();
     });
   });
 });

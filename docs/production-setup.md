@@ -38,7 +38,7 @@ HTTPS は、この構成の前段（クラウドのロードバランサ、Caddy
 ## 前提
 
 - Docker と Docker Compose が入った Linux のサーバー
-- [OpenRouter](https://openrouter.ai/) の API キー（LLM の呼び出しに使います）
+- LLM の API キー。既定は [OpenRouter](https://openrouter.ai/) です。OpenAI 互換の API（Azure OpenAI の v1 API、組織の LLM ゲートウェイ、LiteLLM など）にも替えられます（後の「外部への送り先」を参照）
 - 「埋め込み」「クラスタリング」を使うなら、OpenAI の API キー
 
 ## 手順
@@ -55,7 +55,8 @@ cp .env.template .env
 
 | 変数 | 設定する値 |
 |---|---|
-| `OPENROUTER_API_KEY` | OpenRouter の API キー（必須） |
+| `OPENROUTER_API_KEY` | OpenRouter の API キー（`LLM_API_KEY` を使わないときは必須） |
+| `LLM_BASE_URL`・`LLM_API_KEY` | LLM を OpenRouter 以外の OpenAI 互換の API に送るときだけ。送り先の URL とキー（後の「外部への送り先」を参照） |
 | `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID。コードの既定のモデルは OpenRouter で提供が終わっていることがあるので、[OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて、3 つとも設定してください（[#517](https://github.com/digitaldemocracy2030/idobata/issues/517)） |
 | `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
 | `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
@@ -63,6 +64,7 @@ cp .env.template .env
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
 | `OPENAI_API_KEY` | `python-service` を動かすときだけ |
+| `OPENAI_BASE_URL`・`EMBEDDING_MODEL` | `python-service` の埋め込みを OpenAI 以外の OpenAI 互換の API に送るときだけ。送り先の URL と、その送り先でのモデル名（Azure OpenAI ならデプロイ名） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
 
 `NODE_ENV` と `MONGODB_URI` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。
@@ -126,6 +128,20 @@ curl -X POST http://localhost:8081/api/auth/users \
 3. テーマを作り、アクティブにする
 4. 利用者画面（既定で `http://サーバー:8080`）でテーマに意見を投稿する
 5. 意見が集まったら、管理画面で「重要論点生成」を押す。利用者画面のトップに出るのは、テーマではなく重要論点です
+
+## 外部への送り先
+
+組織のセキュリティの手続き（情報資産の台帳への登録や、生成 AI の利用の審査など）のために、いどばたビジョンがどこへ何を送るかをまとめます。
+
+| 送り元 | 送り先 | 送るもの | 替え方 |
+|---|---|---|---|
+| `idea-backend` | LLM の API（既定は OpenRouter、`https://openrouter.ai/api/v1`） | 参加者のチャットの発言と AI の応答、抽出した課題・解決策、テーマの説明。重要論点やレポートの生成では、テーマに集まった意見をまとめて送ります | `LLM_BASE_URL`・`LLM_API_KEY`・`LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` |
+| `python-service`（動かすときだけ） | 埋め込みの API（既定は OpenAI） | 課題・解決策の文 | `OPENAI_BASE_URL`・`OPENAI_API_KEY`・`EMBEDDING_MODEL` |
+| 参加者と管理者のブラウザ | Google Fonts（`fonts.googleapis.com`・`fonts.gstatic.com`） | フォントのファイルを読み込むだけで、意見の中身は送りません。利用者画面の `index.html` と、イラストまとめの HTML が読み込みます | 今は設定では替えられません |
+
+LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI の v1 API なら、`LLM_BASE_URL` を `https://<リソース名>.openai.azure.com/openai/v1/` にし、`LLM_MODEL` などの 3 つにはデプロイ名を書きます。
+
+backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
 
 ## 更新
 
