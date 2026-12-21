@@ -1,7 +1,7 @@
 # いどばたビジョンの利用者画面と管理画面を静的ファイルにビルドし、nginx で配信する
 # ビルドの context はリポジトリの root（deploy/vision/compose.yml を参照）
 
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY vision/frontend/package.json vision/frontend/
