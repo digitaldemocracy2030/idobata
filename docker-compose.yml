@@ -31,6 +31,8 @@ services:
       - JWT_EXPIRES_IN=${JWT_EXPIRES_IN:-1d} # Pass expiration, default to 1 day
       - ADMIN_BOOTSTRAP_TOKEN=${ADMIN_BOOTSTRAP_TOKEN} # 最初の管理者を作るときだけ .env で設定する
       - ALLOW_DELETE_THEME=${ALLOW_DELETE_THEME} # Pass theme deletion control
+      # python-service を呼ぶときの共有の鍵。python-service と同じ値にする（.env が空なら開発用の値）
+      - PYTHON_SERVICE_API_KEY=${PYTHON_SERVICE_API_KEY:-local-dev-python-service-key}
     # Use the CMD defined in the Dockerfile's development stage
     command: npm run dev
 
@@ -167,9 +169,12 @@ services:
     build:
       context: ./vision/python-service
     ports:
-      - "8000:8000" # Expose port for debugging
+      # デバッグ用。ホストの外からは届かないように 127.0.0.1 にだけ公開する
+      - "127.0.0.1:8000:8000"
     environment:
       - OPENAI_API_KEY=${OPENAI_API_KEY} # Pass from host environment
+      # /api/* に求める共有の鍵。idea-backend と同じ値にする（.env が空なら開発用の値）
+      - PYTHON_SERVICE_API_KEY=${PYTHON_SERVICE_API_KEY:-local-dev-python-service-key}
     volumes:
       - ./vision/python-service:/app # Mount source code for development
       - chroma_data:/data/chroma # ChromaDB data persistence

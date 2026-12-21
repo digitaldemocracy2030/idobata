@@ -101,7 +101,13 @@
 
     > `.env.template` には `GITHUB_*` などの変数も含まれますが、**いどばたビジョン単体では GitHub 関連の設定は不要**です（docker-compose では渡していますが idea-backend は使用しません）。
 
-2.  **使用する LLM モデルについて:**
+2.  **「埋め込み」「クラスタリング」を使う場合（任意）:**
+    管理画面の「埋め込み」「クラスタリング」は、`python-service` を使います。`.env` に `OPENAI_API_KEY` を設定し、`python-service` も起動してください（`docker compose up --build -d python-service`）。
+    - `python-service` は、idea-backend だけが呼ぶ内部のサービスです。`/api/*` には `x-service-key` ヘッダーで共有の鍵（`PYTHON_SERVICE_API_KEY`）を求めます。
+    - `docker-compose.yml` は、同じ `PYTHON_SERVICE_API_KEY` を idea-backend と python-service の両方に渡します。`.env` で空のままなら、開発用の値が入るので、設定しなくても動きます。
+    - デバッグ用のポート 8000 は、`127.0.0.1` にだけ公開しています。手で `curl` するときは、`-H "x-service-key: local-dev-python-service-key"` を付けてください（`.env` で値を設定したときは、その値）。
+
+3.  **使用する LLM モデルについて:**
     AI チャットや論点抽出に使う LLM モデルは、`.env` の環境変数で上書きできます（省略時は現行の既定モデルを使用）。OpenRouter 側でモデルが提供終了して `404 No endpoints found` になった場合は、[OpenRouter のモデル一覧](https://openrouter.ai/models) で利用可能なモデル ID に差し替えてください。
     - `LLM_MODEL`: チャット・抽出など標準処理のモデル（既定: `google/gemini-2.5-flash`）
     - `LLM_PRO_MODEL`: 論点・レポート・政策ドラフト生成など重い処理のモデル（既定: `google/gemini-2.5-pro`）

@@ -7,6 +7,42 @@ const PYTHON_SERVICE_URL =
   process.env.PYTHON_SERVICE_URL || "http://python-service:8000";
 
 /**
+ * python-service は /api/* に共有の鍵を求める。
+ * idea-backend と python-service に同じ PYTHON_SERVICE_API_KEY を設定する。
+ * @returns {{ headers: Record<string, string> }}
+ */
+function serviceRequestConfig() {
+  const key = process.env.PYTHON_SERVICE_API_KEY;
+  if (!key) {
+    console.error(
+      "PYTHON_SERVICE_API_KEY is not set. python-service will reject this request."
+    );
+    return { headers: {} };
+  }
+  return { headers: { "x-service-key": key } };
+}
+
+/**
+ * axios のエラーは送ったヘッダー（鍵）を含むので、そのままログに出したり投げ直したりしない。
+ * 状態コードとメッセージだけを持つエラーにして返す。
+ * @param {string} context
+ * @param {unknown} error
+ * @returns {Error}
+ */
+function toServiceError(context, error) {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const detail =
+    status !== undefined
+      ? `python-service responded with status ${status}`
+      : error instanceof Error
+        ? error.message
+        : String(error);
+  const message = `${context}: ${detail}`;
+  console.error(message);
+  return new Error(message);
+}
+
+/**
  * Generate embeddings for a list of items
  * @param {Array} items - List of items with id, text, topicId, questionId, and itemType
  * @returns {Promise} - Response from the Python service
@@ -17,12 +53,12 @@ async function generateEmbeddings(items) {
       `${PYTHON_SERVICE_URL}/api/embeddings/generate`,
       {
         items,
-      }
+      },
+      serviceRequestConfig()
     );
     return response.data;
   } catch (error) {
-    console.error("Error calling Python embedding service:", error);
-    throw error;
+    throw toServiceError("Error calling Python embedding service", error);
   }
 }
 
@@ -37,12 +73,12 @@ async function generateTransientEmbedding(text) {
       `${PYTHON_SERVICE_URL}/api/embeddings/transient`,
       {
         text,
-      }
+      },
+      serviceRequestConfig()
     );
     return response.data.embedding;
   } catch (error) {
-    console.error("Error generating transient embedding:", error);
-    throw error;
+    throw toServiceError("Error generating transient embedding", error);
   }
 }
 
@@ -61,12 +97,12 @@ async function searchVectors(queryVector, filter, k = 10) {
         queryVector,
         filter,
         k,
-      }
+      },
+      serviceRequestConfig()
     );
     return response.data;
   } catch (error) {
-    console.error("Error searching vectors:", error);
-    throw error;
+    throw toServiceError("Error searching vectors", error);
   }
 }
 
@@ -89,12 +125,12 @@ async function clusterVectors(
         filter,
         method,
         params,
-      }
+      },
+      serviceRequestConfig()
     );
     return response.data;
   } catch (error) {
-    console.error("Error clustering vectors:", error);
-    throw error;
+    throw toServiceError("Error clustering vectors", error);
   }
 }
 
