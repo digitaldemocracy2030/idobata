@@ -198,7 +198,7 @@ const ThemeDetail = () => {
 
     return (
       <>
-        <div className="md:mr-[50%]">
+        <div className="md:mr-[50%] xl:min-h-[calc(100vh-75px)]">
           <ThemeDetailTemplate
             {...templateProps}
             onSendMessage={handleSendMessage}
