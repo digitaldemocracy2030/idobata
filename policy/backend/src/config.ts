@@ -15,6 +15,9 @@ export const NODE_ENV = process.env.NODE_ENV || "development";
 
 // OpenRouter API configuration
 export const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
+// OpenRouter でモデルが提供終了したときに、コードを変えずに差し替えられるようにする
+export const POLICY_LLM_MODEL =
+  process.env.POLICY_LLM_MODEL || "google/gemini-3.8-flash";
 
 // GitHub repository settings
 export const GITHUB_REPO_OWNER = process.env.GITHUB_REPO_OWNER;
