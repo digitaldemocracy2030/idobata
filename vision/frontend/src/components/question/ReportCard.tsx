@@ -1,10 +1,8 @@
 import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
-import { DownloadButton } from "../ui";
 
 interface ReportCardProps {
   title: string;
-  downloadButtonText: string;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -14,7 +12,6 @@ interface ReportCardProps {
 
 const ReportCard = ({
   title,
-  downloadButtonText,
   children,
   className = "",
   isEmpty = false,
@@ -31,7 +28,6 @@ const ReportCard = ({
     <div className={`bg-gray-100 rounded-xl p-4 md:p-6 mb-6 ${className}`}>
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <h3 className="text-xl md:text-2xl font-bold text-gray-800">{title}</h3>
-        <DownloadButton>{downloadButtonText}</DownloadButton>
       </div>
 
       <div className="bg-white rounded-2xl p-4 md:p-8 relative">

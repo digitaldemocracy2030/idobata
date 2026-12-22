@@ -45,8 +45,9 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
   const [isGeneratingDebateAnalysis, setIsGeneratingDebateAnalysis] = useState<
     Record<string, boolean>
   >({});
-  const [isGeneratingVisualReport, setIsGeneratingVisualReport] =
-    useState(false);
+  const [isGeneratingVisualReport, setIsGeneratingVisualReport] = useState<
+    Record<string, boolean>
+  >({});
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [questionsError, setQuestionsError] = useState<string | null>(null);
 
@@ -113,22 +114,26 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
     setIsGeneratingQuestions(false);
   };
 
-  const handleGenerateVisualReport = async () => {
-    if (!theme?._id || !selectedQuestionId) return;
+  const handleGenerateVisualReport = async (
+    questionId: string,
+    e?: React.MouseEvent
+  ) => {
+    if (e) {
+      e.stopPropagation();
+    }
 
-    setIsGeneratingVisualReport(true);
+    if (!theme?._id) return;
+
+    setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: true }));
     setQuestionsError(null);
     setSuccessMessage(null);
 
-    const result = await apiClient.generateVisualReport(
-      theme._id,
-      selectedQuestionId
-    );
+    const result = await apiClient.generateVisualReport(theme._id, questionId);
 
     if (result.isErr()) {
       console.error("Failed to generate visual report:", result.error);
       setQuestionsError("ビジュアルレポートの生成に失敗しました。");
-      setIsGeneratingVisualReport(false);
+      setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: false }));
       return;
     }
 
@@ -136,7 +141,7 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
       "ビジュアルレポートの生成を開始しました。しばらくすると重要論点の詳細画面で確認できます。"
     );
 
-    setIsGeneratingVisualReport(false);
+    setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: false }));
   };
 
   const handleGenerateReport = async (
@@ -660,15 +665,13 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedQuestionId(question._id);
-                              handleGenerateVisualReport();
+                              handleGenerateVisualReport(question._id, e);
                             }}
-                            disabled={isGeneratingVisualReport}
+                            disabled={isGeneratingVisualReport[question._id]}
                             className="px-3 py-1 bg-primary text-primary-foreground rounded-full text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90"
                             type="button"
                           >
-                            {isGeneratingVisualReport &&
-                            selectedQuestionId === question._id ? (
+                            {isGeneratingVisualReport[question._id] ? (
                               <span className="flex items-center">
                                 <svg
                                   className="animate-spin -ml-1 mr-1 h-3 w-3"

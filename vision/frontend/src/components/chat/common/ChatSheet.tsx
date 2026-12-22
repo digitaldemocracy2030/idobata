@@ -2,6 +2,7 @@ import { Bot, Loader2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
+import { isImeKeyDown } from "../../../lib/ime";
 import { Button } from "../../ui/button";
 import {
   ChatSheet as BaseChatSheet,
@@ -82,18 +83,13 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
   };
 
-  const handleKeyDown = (
-    e: React.KeyboardEvent & {
-      isComposing?: boolean;
-      nativeEvent: { isComposing?: boolean };
-    }
-  ) => {
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    // IME の変換を確定する Enter では送信しない
     if (
       e.key === "Enter" &&
       !e.shiftKey &&
       !isSending &&
-      !e.isComposing &&
-      !e.nativeEvent.isComposing
+      !isImeKeyDown(e.nativeEvent)
     ) {
       e.preventDefault();
       handleSendMessage();
