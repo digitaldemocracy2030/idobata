@@ -21,7 +21,7 @@ docker compose up --build -d frontend idea-backend mongo admin
 
 ## ディレクトリ構成
 
-本リポジトリは **いどばたビジョン**（`vision/`）と **いどばた政策**（`policy/`）の 2 つの独立したモジュールで構成されるモノレポです。
+本リポジトリには **いどばたビジョン**（`vision/`）があります。**いどばた政策**は、2026-12-23 に [idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) へ分けました。[v1.0](https://github.com/digitaldemocracy2030/idobata/releases) には、両方が入っています。
 
 ```
 .
@@ -30,9 +30,7 @@ docker compose up --build -d frontend idea-backend mongo admin
 │   ├── admin/             # 管理画面
 │   ├── idea-discussion/   # バックエンド（Node.js / Express, MongoDB）
 │   └── python-service/    # 埋め込み生成サービス（Python）
-├── policy/   # いどばた政策（施策案の改善提案・PR 化）
-│   ├── frontend/          # フロントエンド
-│   └── backend/           # バックエンド（Node.js, PostgreSQL）。GitHub 連携はバックエンド内で直接実行
+├── deploy/   # 本番で動かすための設定
 └── docs/     # 開発者向けドキュメント
 ```
 
@@ -101,7 +99,7 @@ AI の力を借りて、
   個別テーマに対する「未来像」や「方向性」を広く集め、論点を整理するモジュール。
   （※国家レベルの大方針に限らず、日常的な課題や理想像の整理にも使えます）
 - **いどばた政策**
-  具体的な打ち手や施策案を改善・ブラッシュアップするためのモジュール。
+  具体的な打ち手や施策案を改善・ブラッシュアップするためのモジュール。コードは [idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) にあります。
   政治ユースケースに限らず、幅広いコミュニティや組織で活用できます。
 
 これらは**それぞれ単体でも利用可能**ですが、あわせて使うことで、以下のような一連のプロセスが実現できます：

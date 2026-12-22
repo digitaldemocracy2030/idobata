@@ -8,8 +8,6 @@
     "knip": "^6.57.0"
   },
   "workspaces": [
-    "policy/backend",
-    "policy/frontend",
     "vision/idea-discussion/backend",
     "vision/frontend",
     "vision/admin"
@@ -26,12 +24,6 @@
   "overrides": {
     "@tailwindcss/typography": {
       "postcss-selector-parser": "^6.1.6"
-    },
-    "@esbuild-kit/core-utils": {
-      "esbuild": "^0.25.12"
-    },
-    "node-html-parser": {
-      "css-select": "^7.0.0"
     },
     "nodemon": {
       "minimatch": "^11.0.8"

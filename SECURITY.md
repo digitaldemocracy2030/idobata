@@ -9,7 +9,7 @@
 
 報告には、分かる範囲で次のことを書いてください。
 
-- 対象（いどばたビジョン `vision/` か、いどばた政策 `policy/` か。どのコンポーネント・ファイルか）
+- 対象（どのコンポーネント・ファイルか）
 - 確かめた版か commit
 - 再現の手順
 - 想定される影響（誰が、何をできてしまうか）
@@ -18,6 +18,7 @@
 
 - `main` ブランチの最新のコードと、[v1.0 の最新の版](https://github.com/digitaldemocracy2030/idobata/releases)が対象です。v1.0 への修正は、次の版が出るまで続けます。それより古い版や commit は修正の対象にしません
 - いどばたは、各組織がそれぞれホスティングして運営しています。特定の組織が運営している環境の設定や運用の問題は、その運営者に知らせてください。コードに原因がある場合は、ここに報告してください
+- いどばた政策は [idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) に分けました。その脆弱性は、[idobata-policy の報告先](https://github.com/digitaldemocracy2030/idobata-policy/security/advisories/new)に知らせてください
 - fork のコードの問題は、その fork の作者に知らせてください
 
 ## 報告を受けたあと
