@@ -10,13 +10,13 @@
 報告には、分かる範囲で次のことを書いてください。
 
 - 対象（いどばたビジョン `vision/` か、いどばた政策 `policy/` か。どのコンポーネント・ファイルか）
-- 確かめた commit
+- 確かめた版か commit
 - 再現の手順
 - 想定される影響（誰が、何をできてしまうか）
 
 ## 対象
 
-- このリポジトリの `main` ブランチの最新のコードが対象です。リリースの版は切っていないので、古い commit は修正の対象にしません
+- `main` ブランチの最新のコードと、[v1.0 の最新の版](https://github.com/digitaldemocracy2030/idobata/releases)が対象です。v1.0 への修正は、次の版が出るまで続けます。それより古い版や commit は修正の対象にしません
 - いどばたは、各組織がそれぞれホスティングして運営しています。特定の組織が運営している環境の設定や運用の問題は、その運営者に知らせてください。コードに原因がある場合は、ここに報告してください
 - fork のコードの問題は、その fork の作者に知らせてください
 
@@ -28,4 +28,4 @@
 
 ## Reporting a vulnerability (English)
 
-Please do not report security vulnerabilities through public issues, pull requests or Slack. Use GitHub's private vulnerability reporting instead: [Report a vulnerability](https://github.com/digitaldemocracy2030/idobata/security/advisories/new). Only the latest `main` branch is supported. Reports in English are welcome.
+Please do not report security vulnerabilities through public issues, pull requests or Slack. Use GitHub's private vulnerability reporting instead: [Report a vulnerability](https://github.com/digitaldemocracy2030/idobata/security/advisories/new). Only the latest `main` branch and the latest v1.0.x release are supported (v1.0.x until the next version is released). Reports in English are welcome.
