@@ -59,7 +59,7 @@ cp .env.template .env
 |---|---|
 | `OPENROUTER_API_KEY` | OpenRouter の API キー（`LLM_API_KEY` を使わないときは必須） |
 | `LLM_BASE_URL`・`LLM_API_KEY` | LLM を OpenRouter 以外の OpenAI 互換の API に送るときだけ。送り先の URL とキー（後の「外部への送り先」を参照） |
-| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID（任意）。空なら既定の `google/gemini-3.8-flash` を使います。モデルは提供が終わることがあるので、そのときは [OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて設定してください。`LLM_BASE_URL` で送り先を替えるときは、3 つとも設定してください |
+| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID（任意）。空なら既定の `google/gemini-3.8-flash` を使います。モデルは提供が終わることがあるので、そのときは [OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて設定してください。`LLM_BASE_URL` で送り先を替えるときは、3 つとも設定してください。`LLM_API_KEY` も必ず設定してください（空だと、`OPENROUTER_API_KEY` の値がその送り先に送られます） |
 | `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
 | `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
 | `ADMIN_BOOTSTRAP_TOKEN` | 最初の管理者を作るときだけ使うトークン。`openssl rand -hex 32` などで作った長いランダムな文字列。作り終えたら空に戻します（後の「3. 最初の管理者を作る」を参照） |
@@ -143,7 +143,7 @@ curl -X POST http://localhost:8081/api/auth/users \
 | `python-service`（動かすときだけ） | 埋め込みの API（既定は OpenAI） | 課題・解決策の文 | `OPENAI_BASE_URL`・`OPENAI_API_KEY`・`EMBEDDING_MODEL` |
 | 参加者と管理者のブラウザ | Google Fonts（`fonts.googleapis.com`・`fonts.gstatic.com`） | フォントのファイルを読み込むだけで、意見の中身は送りません。利用者画面の `index.html` と、イラストまとめの HTML が読み込みます | 今は設定では替えられません |
 
-LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI の v1 API なら、`LLM_BASE_URL` を `https://<リソース名>.openai.azure.com/openai/v1/` にし、`LLM_MODEL` などの 3 つにはデプロイ名を書きます。
+LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI の v1 API なら、`LLM_BASE_URL` を `https://<リソース名>.openai.azure.com/openai/v1/` にし、`LLM_API_KEY` にはそのリソースのキー、`LLM_MODEL` などの 3 つにはデプロイ名を書きます。
 
 backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
 
@@ -155,6 +155,13 @@ docker compose -f deploy/vision/compose.yml up -d --build
 ```
 
 利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。
+
+v1.0 のリリースより前に clone した環境は、`main` を追いかけたままです。次のように `v1.0` ブランチに切り替えてから、上の手順で更新してください（どのブランチかは `git branch --show-current` で分かります）。切り替えの前に、後の「バックアップ」の手順でデータを保存しておくと安全です。
+
+```bash
+git fetch origin
+git switch v1.0
+```
 
 ## バックアップ
 
