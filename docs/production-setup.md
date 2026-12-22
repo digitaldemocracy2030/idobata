@@ -46,10 +46,12 @@ HTTPS は、この構成の前段（クラウドのロードバランサ、Caddy
 ### 1. ソースを取得し、`.env` を作る
 
 ```bash
-git clone https://github.com/digitaldemocracy2030/idobata.git
+git clone --branch v1.0 https://github.com/digitaldemocracy2030/idobata.git
 cd idobata
 cp .env.template .env
 ```
+
+`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
 
 `.env` のうち、いどばたビジョンの本番で使うのは次の変数です。GitHub やいどばた政策の変数は、空のままで構いません。
 
@@ -57,7 +59,7 @@ cp .env.template .env
 |---|---|
 | `OPENROUTER_API_KEY` | OpenRouter の API キー（`LLM_API_KEY` を使わないときは必須） |
 | `LLM_BASE_URL`・`LLM_API_KEY` | LLM を OpenRouter 以外の OpenAI 互換の API に送るときだけ。送り先の URL とキー（後の「外部への送り先」を参照） |
-| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID。コードの既定のモデルは OpenRouter で提供が終わっていることがあるので、[OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて、3 つとも設定してください（[#517](https://github.com/digitaldemocracy2030/idobata/issues/517)） |
+| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID（任意）。空なら既定の `google/gemini-3.8-flash` を使います。モデルは提供が終わることがあるので、そのときは [OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて設定してください。`LLM_BASE_URL` で送り先を替えるときは、3 つとも設定してください |
 | `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
 | `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
 | `ADMIN_BOOTSTRAP_TOKEN` | 最初の管理者を作るときだけ使うトークン。`openssl rand -hex 32` などで作った長いランダムな文字列。作り終えたら空に戻します（後の「3. 最初の管理者を作る」を参照） |
