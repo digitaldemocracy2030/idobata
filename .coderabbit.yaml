@@ -3,3 +3,15 @@ language: ja-JP
 reviews:
   auto_review:
     drafts: false
+  pre_merge_checks:
+    custom_checks:
+      - name: "CLAへの同意"
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          PR の本文（description）だけを見て判定する。
+          Pass: 「CLAの内容を読み、同意しました」の行が "- [x]" または "- [X]" になっている。
+          Fail: その行が "- [ ]" のまま、または行自体がない。
+          Fail のときは、CLA.md（https://github.com/digitaldemocracy2030/idobata/blob/main/CLA.md）を読み、
+          同意する場合は PR 作成者本人が本文のチェックボックスにチェックを入れるよう、日本語で丁寧に案内する。
+          作成者以外が代わりにチェックするようには案内しない。
