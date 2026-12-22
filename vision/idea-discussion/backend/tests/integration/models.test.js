@@ -118,45 +118,19 @@ describe("QuestionLink の型", () => {
         questionId: question._id,
         linkedItemId: problem._id,
         linkedItemType: "opinion",
-        linkedItemTypeModel: "Problem",
         linkType: "prompts_question",
       })
     ).rejects.toThrow(mongoose.Error.ValidationError);
   });
 
-  // Issue 514 の不具合を、今の振る舞いのまま書いておく。
-  // pre("save") で linkedItemTypeModel を埋める作りだが、検証（required）が先に走るので、
-  // linkedItemTypeModel を渡さないと保存できない。linkingWorker は findOneAndUpdate の upsert で
-  // 作るので pre("save") も検証も走らず、linkedItemTypeModel の無い文書ができる。
-  // it.fails にしないのは、別の理由（準備の失敗など）で落ちても「期待どおりに落ちた」と通ってしまうから。
-  // 直したら、下の 2 件の期待を反転する
-  describe("Issue 514（今の誤った振る舞い）", () => {
-    it("linkedItemTypeModel を渡さないと、linkedItemTypeModel の required で保存できない", async () => {
-      const { question, problem } = await newLinkTargets();
-      const error = await QuestionLink.create({
-        questionId: question._id,
-        linkedItemId: problem._id,
-        linkedItemType: "problem",
-        linkType: "prompts_question",
-      }).catch((e) => e);
-      expect(error).toBeInstanceOf(mongoose.Error.ValidationError);
-      expect(Object.keys(error.errors)).toEqual(["linkedItemTypeModel"]);
+  it("linkedItemType があれば、参照先のモデル名を渡さなくても保存できる", async () => {
+    const { question, problem } = await newLinkTargets();
+    const link = await QuestionLink.create({
+      questionId: question._id,
+      linkedItemId: problem._id,
+      linkedItemType: "problem",
+      linkType: "prompts_question",
     });
-
-    it("linkingWorker と同じ upsert で作ると、linkedItemTypeModel の無い文書ができる", async () => {
-      const { question, problem } = await newLinkTargets();
-      const link = await QuestionLink.findOneAndUpdate(
-        { questionId: question._id, linkedItemId: problem._id },
-        {
-          questionId: question._id,
-          linkedItemId: problem._id,
-          linkedItemType: "problem",
-          linkType: "prompts_question",
-        },
-        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
-      );
-      expect(link.linkedItemType).toBe("problem");
-      expect(link.linkedItemTypeModel).toBeUndefined();
-    });
+    expect(link.linkedItemType).toBe("problem");
   });
 });

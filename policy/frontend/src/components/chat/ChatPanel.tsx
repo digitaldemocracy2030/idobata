@@ -274,11 +274,13 @@ const ChatPanel: React.FC = () => {
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // Changed from HTMLInputElement
-    // event.nativeEvent.isComposing check prevents sending on IME confirmation
+    // IME の変換を確定する Enter では送信しない。Mac の Safari では、確定の Enter の時点で
+    // isComposing が false になることがあるので、keyCode の 229（IME の処理中）も見る
     if (
       event.key === "Enter" &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229
     ) {
       event.preventDefault(); // Prevent default Enter behavior (new line)
       handleSendMessage();
