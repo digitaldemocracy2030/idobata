@@ -4,7 +4,7 @@ AI のコーディングエージェント（Claude Code、Codex、Cline など�
 
 ## リポジトリの構成
 
-いどばたビジョン（`vision/`）といどばた政策（`policy/`）の 2 つの独立したアプリケーションを持つ monorepo です。npm workspaces で、root の `package.json` に 5 つの workspace が並んでいます。
+いどばたビジョン（`vision/`）の monorepo です。npm workspaces で、root の `package.json` に 3 つの workspace が並んでいます。いどばた政策（`policy/`）は、2026-12-23 に [idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) へ分けました。`v1.0` ブランチには残っています。
 
 | ディレクトリ | 中身 |
 |---|---|
@@ -12,10 +12,9 @@ AI のコーディングエージェント（Claude Code、Codex、Cline など�
 | `vision/admin` | ビジョンの管理画面（React + TypeScript、Vite） |
 | `vision/idea-discussion/backend` | ビジョンのバックエンド（Node.js、Express、MongoDB／mongoose） |
 | `vision/python-service` | 埋め込みを作る Python のサービス（workspace ではない） |
-| `policy/frontend` `policy/backend` | 政策のフロントとバックエンド（PostgreSQL、GitHub に直接 PR を作る） |
 | `docs/` | 開発者向けの文書（[開発環境の構築](./docs/development-setup.md)、[コントリビューションガイド](./docs/CONTRIBUTING.md)） |
 
-いまの開発の中心はいどばたビジョンです。Issue には、どちらの話かを示すラベル `vision`・`policy-editor`（政策）・`repo-wide`（repo 全体）が付いています。
+Issue には、どちらの話かを示すラベル `vision`・`policy-editor`（政策）・`repo-wide`（repo 全体）が付いています。政策の Issue も、扱いが決まるまでこの repo に残しています。
 
 ## よく使うコマンド
 
@@ -28,7 +27,7 @@ npm run format      # Biome で整形
 npm run knip        # 使われていないファイル・依存・export の検出
 ```
 
-アプリを動かすのは docker compose です。ビジョンだけなら、ビジョンのサービスに絞って起動します（政策の GitHub App の設定や PostgreSQL は要りません）。
+アプリを動かすのは docker compose です。
 
 ```bash
 cp .env.template .env   # OPENROUTER_API_KEY と JWT_SECRET を設定
@@ -47,14 +46,14 @@ docker compose up --build -d frontend idea-backend mongo admin
 
 ## つまずきやすい点
 
-- **2026-06-30 より前のパスは今と違う。** [PR 501](https://github.com/digitaldemocracy2030/idobata/pull/501) で `frontend/`・`idea-discussion/`・`policy-edit/` などを `vision/` と `policy/` の下に移し、[PR 502](https://github.com/digitaldemocracy2030/idobata/pull/502) で政策の MCP サーバーを無くしました。古い Issue・PR・fork の差分は古いパスのまま書かれています
+- **2026-06-30 より前のパスは今と違う。** [PR 501](https://github.com/digitaldemocracy2030/idobata/pull/501) で `frontend/`・`idea-discussion/`・`policy-edit/` などを `vision/` と `policy/` の下に移し、[PR 502](https://github.com/digitaldemocracy2030/idobata/pull/502) で政策の MCP サーバーを無くしました。その `policy/` も、別の repo に移っています。古い Issue・PR・fork の差分は古いパスのまま書かれています
 - **DB に触れるテストは `vision/idea-discussion/backend/tests/integration/` にある。** 本物の Express（`app.js`）と MongoDB（mongodb-memory-server-core が起動する mongod 7.0。テストの実行全体で 1 つだけ起動し、ファイルごとに別のデータベースを使う。`tests/integration/globalSetup.js`）を通し、LLM と Socket.IO だけを差し替えて API を外から叩きます。`npm run check` で一緒に走ります。初回は mongod（約 80MB）をダウンロードするので時間がかかります。他のテストはモデルを mock にした単体テストで、DB の破壊的変更は捕まえません。モデルや DB まわり、認可を変えたら、ここにテストを足してください。拒否されるべき操作が拒否されること（他の参加者のスレッド、管理者でない人）も書きます。テストが本当に守っているかは、わざとコードを壊して確かめられます（mutation testing。`vision/idea-discussion/backend` で `npm run test:mutation`、約 20 分。対象のファイルは `stryker.config.json` の `mutate`。結果は `reports/mutation/mutation.html`）
 - **`server.js` は読み込むだけで MongoDB につなぎ、ポートを開く。** Express の組み立ては `app.js` にあり、テストは `app.js` だけを読み込みます。ルートやミドルウェアは `app.js` に足してください
 - **mongoose 9 の `pre` フックは `next` を受け取らない。** async 関数にして、エラーは throw します
 - **lockfile が 2 つある。** `vision/frontend` は workspace ですが、docker compose がこのディレクトリだけをマウントして `npm install` するので、自前の `package-lock.json` を持っています。依存を変えるときは root と `vision/frontend` の両方を更新してください
 - **lockfile は node 24（npm 11）で書く。** CI と Docker は node 24 です（node 20 は 2026-04-30 に EOL）。古い npm で書いた lockfile は形式が変わるので、最後に node 24 の環境で `npm install` し直し、もう一度 install しても差分が出ないことを確かめてください
 - **Dockerfile は依存の置き場所を前提にしている。** `vision/idea-discussion/backend` の Dockerfile は root の `node_modules` だけをコピーします。依存の入れ直しで workspace の下の `node_modules` に置かれたパッケージは、コンテナから見えなくなります。依存を変えたら、イメージを実際に起動して確かめてください
-- **既定の LLM モデルは提供終了することがある。** モデルが OpenRouter から消えると、AI チャットは 500 になり、画面には一般的なエラーしか出ません。`.env` の `LLM_MODEL` など（政策は `POLICY_LLM_MODEL`）で差し替えられます（[Issue 517](https://github.com/digitaldemocracy2030/idobata/issues/517)）
+- **既定の LLM モデルは提供終了することがある。** モデルが OpenRouter から消えると、AI チャットは 500 になり、画面には一般的なエラーしか出ません。`.env` の `LLM_MODEL` などで差し替えられます（[Issue 517](https://github.com/digitaldemocracy2030/idobata/issues/517)）
 - **チャットのメッセージの種類を `instanceof` で見分けている箇所がある。** API から取った値をキャストしただけではクラスのインスタンスにならず、表示が崩れます。新しく書くなら role の値で分けてください
 - **プロンプトの文言を一括置換しない。** 用語を変えたとき、プロンプトの別の語まで置き換わったことがあります（[PR 428](https://github.com/digitaldemocracy2030/idobata/pull/428)）。プロンプトの変更は差分を読んで確かめてください
 

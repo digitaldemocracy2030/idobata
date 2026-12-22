@@ -12,14 +12,6 @@
     "vision/idea-discussion/backend": {
       "entry": ["server.js"],
       "project": "**/*.{js,ts,jsx,tsx}"
-    },
-    "policy/backend": {
-      "entry": ["src/index.ts"],
-      "project": "**/*.{js,ts,jsx,tsx}"
-    },
-    "policy/frontend": {
-      "entry": ["src/main.tsx"],
-      "project": "**/*.{js,ts,jsx,tsx}"
     }
   },
   "ignore": [
