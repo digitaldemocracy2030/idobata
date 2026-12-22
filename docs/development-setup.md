@@ -109,9 +109,10 @@
 
 3.  **使用する LLM モデルについて:**
     AI チャットや論点抽出に使う LLM モデルは、`.env` の環境変数で上書きできます（省略時は現行の既定モデルを使用）。OpenRouter 側でモデルが提供終了して `404 No endpoints found` になった場合は、[OpenRouter のモデル一覧](https://openrouter.ai/models) で利用可能なモデル ID に差し替えてください。
-    - `LLM_MODEL`: チャット・抽出など標準処理のモデル（既定: `google/gemini-2.5-flash`）
-    - `LLM_PRO_MODEL`: 論点・レポート・政策ドラフト生成など重い処理のモデル（既定: `google/gemini-2.5-pro`）
-    - `LLM_VISUAL_MODEL`: ビジュアルレポート生成のモデル（既定: `anthropic/claude-sonnet-4`）
+    - `LLM_MODEL`: チャット・抽出など標準処理のモデル（既定: `google/gemini-3.8-flash`）
+    - `LLM_PRO_MODEL`: 論点・レポート・政策ドラフト生成など重い処理のモデル（既定: `google/gemini-3.8-flash`）
+    - `LLM_VISUAL_MODEL`: ビジュアルレポート生成のモデル（既定: `google/gemini-3.8-flash`）
+    - `POLICY_LLM_MODEL`: いどばた政策のチャットのモデル（既定: `google/gemini-3.8-flash`）
 
 ### Policy Edit セットアップ
 
@@ -212,7 +213,7 @@ docker compose exec postgres-policy psql -U postgres -d policy_db -c '\dt'
 ## トラブルシューティング
 
 - **AI チャットが応答しない / 500 エラーになる**
-  利用中の LLM モデルが OpenRouter で提供終了していると `404 No endpoints found` となり、チャットや論点抽出など AI 機能全体が失敗します。`.env` の `LLM_MODEL` / `LLM_PRO_MODEL` / `LLM_VISUAL_MODEL` を、[OpenRouter で現在利用可能なモデル](https://openrouter.ai/models) に変更してください。
+  利用中の LLM モデルが OpenRouter で提供終了していると `404 No endpoints found` となり、チャットや論点抽出など AI 機能全体が失敗します。`.env` の `LLM_MODEL` / `LLM_PRO_MODEL` / `LLM_VISUAL_MODEL`（いどばた政策は `POLICY_LLM_MODEL`）を、[OpenRouter で現在利用可能なモデル](https://openrouter.ai/models) に変更してください。
 - **`policy-backend` のイメージビルドが失敗する**
   `policy/backend/Dockerfile` がビルド時に `policy/backend/secrets/github-key.pem` を要求します。鍵が無いとビルドが止まるため、お試し時は上記「お試し（モック）構成」のダミー鍵を配置してください。
 - **`postgres-policy` が起動しない / `interaction_logs` のエラーが出る**

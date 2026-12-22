@@ -1,6 +1,6 @@
 import { Result, err, ok } from "neverthrow";
 import OpenAI from "openai";
-import { OPENROUTER_API_KEY } from "../config.js";
+import { OPENROUTER_API_KEY, POLICY_LLM_MODEL } from "../config.js";
 import {
   type ToolInfo,
   executeTool,
@@ -101,7 +101,7 @@ export class PolicyChatService {
       const openaiTools = convertToolsToOpenAI(tools);
 
       const response = await openai.chat.completions.create({
-        model: "google/gemini-2.5-pro-preview-03-25",
+        model: POLICY_LLM_MODEL,
         messages: messages,
         tools: openaiTools.length > 0 ? openaiTools : undefined,
         tool_choice: openaiTools.length > 0 ? "auto" : undefined,
@@ -163,7 +163,7 @@ export class PolicyChatService {
           }
 
           const followUpResponse = await openai.chat.completions.create({
-            model: "google/gemini-2.5-pro-preview-03-25",
+            model: POLICY_LLM_MODEL,
             messages: messages,
             max_tokens: 50000,
           });

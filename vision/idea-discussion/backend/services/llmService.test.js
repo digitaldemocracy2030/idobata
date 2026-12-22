@@ -59,7 +59,7 @@ describe("llmService", () => {
 
       expect(mockCreate).toHaveBeenCalledTimes(1);
       expect(mockCreate).toHaveBeenCalledWith({
-        model: "google/gemini-2.5-flash", // Default model
+        model: "google/gemini-3.8-flash", // Default model
         messages: messages,
       });
       expect(response).toBe("Test response");
@@ -76,7 +76,7 @@ describe("llmService", () => {
 
       expect(mockCreate).toHaveBeenCalledTimes(1);
       expect(mockCreate).toHaveBeenCalledWith({
-        model: "google/gemini-2.5-flash",
+        model: "google/gemini-3.8-flash",
         messages: [
           {
             role: "user",
@@ -110,6 +110,25 @@ describe("llmService", () => {
 
       const response = await callLLM(messages, true);
       expect(response).toEqual(mockJsonResponse);
+    });
+
+    it("末尾に余分な閉じ括弧が 1 つ付いた JSON を読む", async () => {
+      const expected = { title: "題", content: "本文 {括弧} を含む" };
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: `${JSON.stringify(expected)}\n}` } }],
+      });
+
+      await expect(callLLM(messages, true)).resolves.toEqual(expected);
+    });
+
+    it("途中で切れた JSON は、括弧を外しても読めないのでエラーにする", async () => {
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: '{"title": "題", "content": {}' } }],
+      });
+
+      await expect(callLLM(messages, true)).rejects.toThrow(
+        "LLM did not return valid JSON."
+      );
     });
 
     it("should throw an error if JSON parsing fails when jsonOutput is true", async () => {
@@ -174,7 +193,7 @@ describe("llmService", () => {
 
       expect(mockCreate).toHaveBeenCalledTimes(1);
       expect(mockCreate).toHaveBeenCalledWith({
-        model: "google/gemini-2.5-flash", // Default model for testLLM
+        model: "google/gemini-3.8-flash", // Default model for testLLM
         messages: [{ role: "user", content: "Hello!" }],
       });
       expect(result).toBe(mockResponseContent);
