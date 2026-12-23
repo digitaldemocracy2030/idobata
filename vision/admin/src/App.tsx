@@ -25,7 +25,7 @@ import UserList from "./pages/UserList";
 const App: React.FC = () => {
   return (
     <AuthProvider>
-      {/* basename は vite の base 設定と一致させる（本番: /admin/、開発: /）*/}
+      {/* basename は vite の base 設定と一致させる */}
       <Router basename={import.meta.env.BASE_URL}>
         <Routes>
           <Route path="/setup" element={<Setup />} />
