@@ -14,6 +14,7 @@ import express from "express";
 import type { NextFunction, Request, Response } from "express";
 import { rateLimiters } from "./middleware/rateLimiters.js";
 import { serveUploads } from "./middleware/serveUploads.js";
+import { requireSiteLogin } from "./middleware/siteLoginGuard.js";
 import themeRoutes from "./routes/themeRoutes.js";
 import { parseTrustProxy } from "./utils/parseTrustProxy.js";
 
@@ -43,6 +44,10 @@ app.get("/api/health", (req: Request, res: Response) => {
 
 // API 全体のレート制限（IP ごと）。ヘルスチェックは監視が頻繁に呼ぶため対象外にする
 app.use("/api", rateLimiters.api);
+
+// サイト設定でログイン必須を ON にしたときは、有効なトークンのないリクエストを 401 で拒否する
+// （ログイン・サイト設定の取得など、ログイン前に必要な API は対象外。詳細は siteLoginGuard.ts）
+app.use("/api", requireSiteLogin);
 
 import { getThemeTransparency } from "./controllers/transparencyController.js"; // テーマ別透明性エンドポイント
 import authRoutes from "./routes/authRoutes.js"; // 追加: 認証ルート

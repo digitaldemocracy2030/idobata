@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
 import app from "./app.js";
+import { socketSiteLoginGuard } from "./middleware/siteLoginGuard.js";
 import { LlmSettingsValidationError } from "./services/llmConnectionService.js";
 import { importLlmSettingsFromEnv } from "./services/llmEnvImport.js";
 import {
@@ -134,6 +135,9 @@ const PORT = process.env.PORT || 3000;
 
 // Socket.IO インスタンスを socketService に注入する（循環依存解消のための DI）
 initSocketService(io);
+
+// サイト設定でログイン必須を ON にしたときは、有効なトークン（handshake.auth.token）のない接続を拒否する
+io.use(socketSiteLoginGuard);
 
 // --- Socket.IO Setup ---
 io.on("connection", (socket) => {
