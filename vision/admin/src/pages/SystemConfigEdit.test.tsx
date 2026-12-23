@@ -323,6 +323,90 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
   });
 
+  test("LLM の API キーを削除したら、削除前に取ったモデルの一覧の結果を消す（入力は残す）", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    vi.mocked(apiClient.listProviderModels).mockResolvedValue(
+      ok({ models: ["社内-標準モデル"] })
+    );
+    vi.mocked(apiClient.deleteSystemConfig).mockResolvedValue(
+      ok({
+        ...gatewayConfig,
+        llm: { ...gatewayConfig.llm, hasApiKey: false, apiKeyMasked: null },
+      })
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    const standardModel = await screen.findByLabelText("標準のモデル");
+    await user.clear(standardModel);
+    await user.type(standardModel, "社内-新しい標準モデル");
+    await user.click(
+      screen.getByRole("button", { name: "LLM のモデルの一覧を取得" })
+    );
+    expect(
+      await screen.findByText("接続できました。モデルが 1 件あります。")
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "LLM の API キーを削除" })
+    );
+
+    // 検証: キーを消した後は、消す前のキーで確かめた結果と候補を出さない
+    await vi.waitFor(() =>
+      expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument()
+    );
+    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
+      0
+    );
+    // 検証: 保存していない入力は残る
+    expect(screen.getByLabelText("標準のモデル")).toHaveValue(
+      "社内-新しい標準モデル"
+    );
+  });
+
+  test("一覧の取得中にキーを削除したら、遅れて届いた一覧の応答を出さない", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    // 前提: 一覧の応答は、キーの削除が終わった後に届く
+    let resolveList: (models: string[]) => void = () => {};
+    vi.mocked(apiClient.listProviderModels).mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = (models) => resolve(ok({ models }));
+      }) as ReturnType<typeof apiClient.listProviderModels>
+    );
+    vi.mocked(apiClient.deleteSystemConfig).mockResolvedValue(
+      ok({
+        ...gatewayConfig,
+        llm: { ...gatewayConfig.llm, hasApiKey: false, apiKeyMasked: null },
+      })
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(
+      await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "LLM の API キーを削除" })
+    );
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "LLM の API キーを削除" })
+      ).not.toBeInTheDocument()
+    );
+    resolveList(["社内-標準モデル"]);
+
+    // 検証: 削除前に問い合わせた結果は出さない
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
+      0
+    );
+  });
+
   test("LLM の API キーを削除しても、保存していないほかの欄の入力は残す", async () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));

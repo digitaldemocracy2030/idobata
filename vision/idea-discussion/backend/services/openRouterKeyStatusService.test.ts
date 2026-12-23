@@ -58,6 +58,40 @@ beforeEach(() => {
   });
 });
 
+describe("種類を確かめた後で接続先が変わったとき", () => {
+  it("取得した接続先が OpenRouter でなければ、そのキーを OpenRouter へ送らない", async () => {
+    // 前提: 種類を確かめたときは OpenRouter だったが、キーを取るまでに管理者が社内の窓口に変えた
+    vi.mocked(getLlmProviderKind).mockResolvedValue("openrouter");
+    vi.mocked(getLlmConnection).mockResolvedValue({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "sk-社内の窓口のキー",
+    });
+
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    // 検証: 別の接続先のキーを OpenRouter へ送らない
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("対照: 取得した接続先も OpenRouter なら、そのキーで問い合わせる", async () => {
+    vi.mocked(axios.get).mockResolvedValue(keyResponse({}));
+
+    await getOpenRouterCreditStatus();
+
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: { Authorization: "Bearer sk-or-v1-いどばた本番用" },
+      })
+    );
+  });
+});
+
 describe("OpenRouter 以外の接続先（Issue #552）", () => {
   // 前提: LLM の接続先に、社内の OpenAI 互換の窓口を選んでいる
   beforeEach(() => {

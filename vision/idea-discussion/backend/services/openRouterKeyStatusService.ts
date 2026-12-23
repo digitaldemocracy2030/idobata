@@ -168,6 +168,11 @@ async function fetchKeyData(): Promise<Record<string, unknown>> {
     throw new NotOpenRouterConnectionError();
   }
   const connection = await getLlmConnection();
+  // 種類を確かめてからキーを取るまでに、管理者が接続先を変えたかもしれない。
+  // 送る直前に、取ったキーが OpenRouter の接続先のものかを確かめる（別の接続先のキーを OpenRouter へ送らないため）
+  if (connection.kind !== "openrouter") {
+    throw new NotOpenRouterConnectionError();
+  }
   const response = await axios.get(OPENROUTER_KEY_ENDPOINT, {
     headers: { Authorization: `Bearer ${connection.apiKey}` },
     timeout: OPENROUTER_KEY_TIMEOUT_MS,
