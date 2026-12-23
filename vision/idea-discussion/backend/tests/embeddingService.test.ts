@@ -4,7 +4,7 @@
  * 目的: generateEmbeddings・generateTransientEmbedding の model パラメータが
  *       python-service へのリクエストボディに含まれることを検証する。
  */
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_EMBEDDING_MODEL } from "../constants/pipelineStages.js";
 
 // axios モック（interceptors.request.useを含む）
@@ -237,6 +237,49 @@ describe("generateTransientEmbedding", () => {
     expect(mockPost).toHaveBeenCalledWith(
       "/api/embeddings/transient",
       expect.objectContaining({ model: DEFAULT_EMBEDDING_MODEL })
+    );
+  });
+});
+
+/**
+ * python-service の共有の鍵（本家 PR #532 の積み直し）
+ *
+ * 前提: python-service は /api/* に、PYTHON_SERVICE_API_KEY と同じ値の x-service-key ヘッダーを求める。
+ * 検証: idea-backend からのリクエストに、環境変数の鍵が付くこと。鍵が設定されていなければ、
+ *       python-service に送る前に、原因の分かるエラーで止まること。
+ */
+describe("python-service の共有の鍵", () => {
+  // モジュールの読み込み時に登録されたリクエストの interceptor（beforeEach の clearAllMocks より前に取る）
+  const requestInterceptor = vi.mocked(
+    axios.create({} as never).interceptors.request.use
+  ).mock.calls[0]?.[0];
+  const originalServiceKey = process.env.PYTHON_SERVICE_API_KEY;
+
+  afterEach(() => {
+    if (originalServiceKey === undefined) {
+      // biome-ignore lint/performance/noDelete: 環境変数を未設定に戻すには delete が要る
+      delete process.env.PYTHON_SERVICE_API_KEY;
+    } else {
+      process.env.PYTHON_SERVICE_API_KEY = originalServiceKey;
+    }
+  });
+
+  test("環境変数の鍵を x-service-key ヘッダーに付けること", async () => {
+    process.env.PYTHON_SERVICE_API_KEY = "共有の鍵-backend-python";
+    if (!requestInterceptor) throw new Error("interceptor が登録されていない");
+
+    const config = await requestInterceptor({ headers: {} } as never);
+
+    expect(config.headers["x-service-key"]).toBe("共有の鍵-backend-python");
+  });
+
+  test("鍵が設定されていない場合は、送る前にエラーで止まること", async () => {
+    // biome-ignore lint/performance/noDelete: 環境変数を未設定にするには delete が要る
+    delete process.env.PYTHON_SERVICE_API_KEY;
+    if (!requestInterceptor) throw new Error("interceptor が登録されていない");
+
+    await expect(requestInterceptor({ headers: {} } as never)).rejects.toThrow(
+      "PYTHON_SERVICE_API_KEY"
     );
   });
 });

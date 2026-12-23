@@ -25,14 +25,25 @@ const pythonServiceClient = axios.create({
   timeout: 30000,
 });
 
-// リクエストごとにOpenRouter APIキーをX-OpenRouter-API-Keyヘッダーで付与する
+/** python-service が /api/* に求める、共有の鍵のヘッダー（本家 PR #532） */
+const SERVICE_KEY_HEADER = "x-service-key";
+
+// リクエストごとに、共有の鍵（x-service-key）と OpenRouter APIキー（X-OpenRouter-API-Key）を付与する
 // python-serviceはこのヘッダーを使用する。ヘッダーなしの場合はpython-service側でエラーになる
 pythonServiceClient.interceptors.request.use(async (config) => {
+  // 共有の鍵がないと python-service は必ず断るので、送る前に原因の分かるエラーで止める
+  const serviceKey = process.env.PYTHON_SERVICE_API_KEY;
+  if (!serviceKey) {
+    throw new Error(
+      "PYTHON_SERVICE_API_KEY が設定されていません。idea-backend と python-service に同じ値を設定してください"
+    );
+  }
+  // config.headers が未定義の場合は初期化する（axios の型要件を満たすため）
+  config.headers ??= {} as typeof config.headers;
+  config.headers[SERVICE_KEY_HEADER] = serviceKey;
   try {
     const apiKey = await getOpenRouterApiKey();
     if (apiKey) {
-      // config.headers が未定義の場合は初期化する（axios の型要件を満たすため）
-      config.headers ??= {} as typeof config.headers;
       config.headers["X-OpenRouter-API-Key"] = apiKey;
     }
   } catch (error) {

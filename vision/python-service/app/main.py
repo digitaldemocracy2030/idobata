@@ -1,8 +1,9 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from typing import Annotated, List, Dict, Optional, Any, Union
+import hmac
 import os
 import chromadb
 import numpy as np
@@ -20,13 +21,40 @@ load_dotenv()
 
 app = FastAPI(title="Idobata Embedding Service")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # In production, restrict this to specific origins
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# このサービスを呼ぶのは idea-backend だけ（ブラウザからは呼ばない）ので、CORS は許可しない。
+# /api/* には、idea-backend と共有する鍵（PYTHON_SERVICE_API_KEY）を x-service-key ヘッダーで求める。
+# 本家 PR #532 の積み直し。OpenRouter の API キーをヘッダーで受け取るので、鍵なしで呼ばれると
+# 他人のキーで埋め込みを作られてしまうため。
+SERVICE_KEY_HEADER = "x-service-key"
+
+if not os.getenv("PYTHON_SERVICE_API_KEY"):
+    print(
+        "ERROR: PYTHON_SERVICE_API_KEY is not set. "
+        "All /api/* requests will be rejected with 503 until it is set "
+        "(set the same value for idea-backend and python-service)."
+    )
+
+
+@app.middleware("http")
+async def require_service_key(request: Request, call_next):
+    """/api/* へのリクエストに、idea-backend と共有する鍵を求める"""
+    if not request.url.path.startswith("/api/"):
+        return await call_next(request)
+
+    expected = os.getenv("PYTHON_SERVICE_API_KEY", "")
+    if not expected:
+        print("ERROR: rejected /api/* request because PYTHON_SERVICE_API_KEY is not set")
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "PYTHON_SERVICE_API_KEY is not configured"},
+        )
+
+    provided = request.headers.get(SERVICE_KEY_HEADER, "")
+    # 鍵の比較にかかる時間から鍵を推測されないよう、一定時間で比べる
+    if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
+        return JSONResponse(status_code=401, content={"detail": "Invalid service key"})
+
+    return await call_next(request)
 
 def get_openai_client(api_key_from_header: str | None = None) -> OpenAI:
     """OpenAIクライアントを生成する。リクエストヘッダー X-OpenRouter-API-Key からAPIキーを取得する。"""
