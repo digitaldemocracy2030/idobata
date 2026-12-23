@@ -21,6 +21,7 @@ import {
   type ConnectionInput,
   type EmbeddingInput,
   LlmApiKeyNotConfiguredError,
+  LlmSettingsConflictError,
   type LlmSettingsUpdate,
   LlmSettingsValidationError,
   connectionBaseURL,
@@ -161,6 +162,10 @@ export const updateSystemConfig = async (req: Request, res: Response) => {
   } catch (error) {
     if (error instanceof LlmSettingsValidationError) {
       res.status(400).json({ message: error.message });
+      return;
+    }
+    if (error instanceof LlmSettingsConflictError) {
+      res.status(409).json({ message: error.message });
       return;
     }
     respondInternalError(res, error);

@@ -14,12 +14,22 @@
  *   - 埋め込み: 既定では LLM と同じ接続先。OpenRouter 以外ではモデルの登録が必要
  */
 import mongoose from "mongoose";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import SystemConfig from "../../models/SystemConfig.js";
 import {
   EmbeddingModelNotConfiguredError,
   LlmApiKeyNotConfiguredError,
   LlmModelNotConfiguredError,
+  LlmSettingsConflictError,
   LlmSettingsValidationError,
   getEmbeddingConnection,
   getLlmConnection,
@@ -53,6 +63,10 @@ afterAll(async () => {
 beforeEach(async () => {
   await SystemConfig.deleteMany({});
   invalidateLlmSettingsCache();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("LLM の接続先", () => {
@@ -452,5 +466,85 @@ describe("設定の読み込み", () => {
     invalidateLlmSettingsCache();
     // 検証: 読み直すと、欄が欠けたことに気づいてエラーで止める
     await expect(getLlmConnection()).rejects.toThrow("暗号化の欄が不完全");
+  });
+
+  it("DB を読んでいる間にキャッシュが捨てられたら、読んだ古い設定をキャッシュしない", async () => {
+    // 前提: 最初のキーを登録している
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-最初のキー" },
+    });
+    invalidateLlmSettingsCache();
+
+    // DB から古い設定を読み終えた直後に、別の保存（新しいキー）とキャッシュの破棄が終わる状況を作る
+    const originalFindOne = SystemConfig.findOne.bind(SystemConfig);
+    vi.spyOn(SystemConfig, "findOne").mockImplementationOnce(() => {
+      const query = originalFindOne();
+      return {
+        lean: async () => {
+          const staleDoc = await query.lean();
+          vi.mocked(SystemConfig.findOne).mockRestore();
+          await updateLlmSettings({
+            llm: { kind: "openrouter", apiKey: "sk-or-新しいキー" },
+          });
+          return staleDoc;
+        },
+      } as unknown as ReturnType<typeof SystemConfig.findOne>;
+    });
+
+    // 1回目は、読み始めた時点の古いキーが返ってもよい
+    await getLlmConnection();
+    // 検証: 2回目は、古い設定をキャッシュから返さず、新しいキーを読む
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      apiKey: "sk-or-新しいキー",
+    });
+  });
+});
+
+describe("同時に保存したとき", () => {
+  it("読んでから書くまでに別の保存でキーが変わったら、キーを入れずに保存しようとした変更を断る", async () => {
+    // 前提: 社内の窓口 A とそのキーを登録している
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://gateway-a.example.com/v1",
+        apiKey: "sk-窓口Aのキー",
+      },
+    });
+
+    // 管理者 X が「キーはそのまま、A のまま」で保存する。X が設定を読んだ後、書く前に、
+    // 管理者 Y が窓口 B と B のキーを保存する状況を作る
+    const originalFindOneAndUpdate =
+      SystemConfig.findOneAndUpdate.bind(SystemConfig);
+    vi.spyOn(SystemConfig, "findOneAndUpdate").mockImplementationOnce(((
+      ...args: Parameters<typeof SystemConfig.findOneAndUpdate>
+    ) => {
+      vi.mocked(SystemConfig.findOneAndUpdate).mockRestore();
+      return (async () => {
+        await updateLlmSettings({
+          llm: {
+            kind: "openai-compatible",
+            baseUrl: "https://gateway-b.example.com/v1",
+            apiKey: "sk-窓口Bのキー",
+          },
+        });
+        return originalFindOneAndUpdate(...args);
+      })();
+    }) as unknown as typeof SystemConfig.findOneAndUpdate);
+
+    // 検証: X の保存は競合として断られる
+    await expect(
+      updateLlmSettings({
+        llm: {
+          kind: "openai-compatible",
+          baseUrl: "https://gateway-a.example.com/v1",
+        },
+      })
+    ).rejects.toBeInstanceOf(LlmSettingsConflictError);
+
+    // 検証: B のキーを A へ送る組み合わせにはならず、Y の保存がそのまま残る
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      baseURL: "https://gateway-b.example.com/v1",
+      apiKey: "sk-窓口Bのキー",
+    });
   });
 });

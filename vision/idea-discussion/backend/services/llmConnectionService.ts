@@ -84,6 +84,19 @@ export class EmbeddingModelNotConfiguredError extends Error {
 }
 
 /** 保存しようとした設定の誤り（管理画面に理由を出す） */
+/**
+ * 設定を読んでから書くまでに、別の保存で API キーが変わった
+ * 保存済みのキーを別の接続先と組み合わせないため、保存を断る（管理画面で読み直してもらう）
+ */
+export class LlmSettingsConflictError extends Error {
+  constructor() {
+    super(
+      "ほかの管理者が同時に設定を保存しました。ページを読み直してから、もう一度保存してください。"
+    );
+    this.name = "LlmSettingsConflictError";
+  }
+}
+
 export class LlmSettingsValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -129,9 +142,15 @@ interface LlmSettings {
 
 let cache: { settings: LlmSettings; expiresAt: number } | null = null;
 
+/**
+ * キャッシュを捨てた回数。DB を読んでいる間に捨てられたら、読んだ（古いかもしれない）設定をキャッシュしないために使う
+ */
+let cacheGeneration = 0;
+
 /** 設定のキャッシュを捨て、次の呼び出しで DB から読み直させる */
 export function invalidateLlmSettingsCache(): void {
   cache = null;
+  cacheGeneration += 1;
 }
 
 /**
@@ -193,9 +212,13 @@ const loadSettings = async (): Promise<LlmSettings> => {
   if (cache && cache.expiresAt > Date.now()) {
     return cache.settings;
   }
+  const generationAtRead = cacheGeneration;
   const doc = await SystemConfig.findOne().lean<ISystemConfig>();
   const settings = toSettings(doc);
-  cache = { settings, expiresAt: Date.now() + CACHE_TTL_MS };
+  // 読んでいる間に保存・削除があれば、この設定は古いかもしれないのでキャッシュしない
+  if (generationAtRead === cacheGeneration) {
+    cache = { settings, expiresAt: Date.now() + CACHE_TTL_MS };
+  }
   return settings;
 };
 
@@ -362,6 +385,7 @@ const TIER_FIELDS: Record<LlmModelTier, keyof ISystemConfig> = {
 /**
  * 設定を保存する
  * @throws 入力に誤りがある場合は LlmSettingsValidationError（何も保存しない）
+ * @throws 読んでから書くまでに別の保存で API キーが変わった場合は LlmSettingsConflictError（何も保存しない）
  */
 export async function updateLlmSettings(
   update: LlmSettingsUpdate
@@ -440,15 +464,29 @@ export async function updateLlmSettings(
 
   if (update.envImportedAt) set.envImportedAt = update.envImportedAt;
 
-  // findOneAndUpdate + upsert で、1件だけの文書をアトミックに更新する
-  await SystemConfig.findOneAndUpdate(
-    {},
-    {
-      ...(Object.keys(set).length > 0 ? { $set: set } : {}),
-      ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
-    },
-    { upsert: true }
-  );
+  const changes = {
+    ...(Object.keys(set).length > 0 ? { $set: set } : {}),
+    ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+  };
+  if (!doc) {
+    // まだ文書が無い: findOneAndUpdate + upsert で1件だけ作る
+    await SystemConfig.findOneAndUpdate({}, changes, { upsert: true });
+  } else {
+    // 読んだときと API キー（暗号文）が同じときだけ書く。
+    // 読んでから書くまでに別の保存でキーが変わっていれば、検証した「接続先とキーの組」が崩れているので断る
+    const updated = await SystemConfig.findOneAndUpdate(
+      {
+        _id: doc._id,
+        openrouterApiKey: doc.openrouterApiKey ?? { $exists: false },
+        embeddingApiKey: doc.embeddingApiKey ?? { $exists: false },
+      },
+      changes
+    );
+    if (!updated) {
+      invalidateLlmSettingsCache();
+      throw new LlmSettingsConflictError();
+    }
+  }
   invalidateLlmSettingsCache();
 }
 
