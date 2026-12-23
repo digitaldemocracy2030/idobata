@@ -210,16 +210,71 @@ export interface OpenRouterUsage {
   nextResetAt: string | null;
 }
 
-export interface SystemConfig {
-  /** APIキーが設定済みかどうかのフラグ */
-  hasOpenrouterApiKey: boolean;
-  /** APIキーの部分マスク表示（例: "sk-or-v1-abc...xyz"）。未設定時はnull */
-  openrouterApiKeyMasked: string | null;
+/** LLM・埋め込みの接続先の種類（Issue #552） */
+export type LlmProviderKind =
+  | "openrouter"
+  | "openai-compatible"
+  | "azure-openai";
+
+/** LLM のモデルの段（標準・上位・図表） */
+export type LlmModelTier = "standard" | "pro" | "visual";
+
+/** 保存済みの接続先（API キーは実値を返さず、末尾だけを見せる） */
+export interface SavedConnection {
+  kind: LlmProviderKind;
+  /** OpenAI 互換・Azure OpenAI の URL。OpenRouter なら null */
+  baseUrl: string | null;
+  hasApiKey: boolean;
+  /** API キーの末尾（例: "...cdef"）。未登録なら null */
+  apiKeyMasked: string | null;
 }
 
-/** システム設定更新リクエスト */
+/** システム設定（GET /api/system-config） */
+export interface SystemConfig {
+  llm: SavedConnection;
+  /** 段ごとのモデル。未登録なら null */
+  models: Record<LlmModelTier, string | null>;
+  embedding: {
+    /** LLM と同じ接続先を使うなら true */
+    useLlmConnection: boolean;
+    /** 別の接続先の種類。LLM と同じ接続先なら null */
+    kind: LlmProviderKind | null;
+    baseUrl: string | null;
+    hasApiKey: boolean;
+    apiKeyMasked: string | null;
+    /** OpenRouter 以外の接続先で使う埋め込みのモデル。未登録なら null */
+    model: string | null;
+  };
+  /** 起動時に .env の設定を取り込んだ日時（ISO 8601）。取り込んでいなければ null */
+  envImportedAt: string | null;
+  /** .env に残っている、使われていない LLM・埋め込みの設定の名前 */
+  unusedEnvNames: string[];
+}
+
+/** 接続先の入力（API キーを省くと、保存済みのキーを変えない） */
+export interface ConnectionPayload {
+  kind: LlmProviderKind;
+  baseUrl?: string | null;
+  apiKey?: string;
+}
+
+/** システム設定更新リクエスト（省いた項目は変えない） */
 export interface UpdateSystemConfigPayload {
-  openrouterApiKey: string;
+  llm?: ConnectionPayload;
+  models?: Partial<Record<LlmModelTier, string | null>>;
+  embedding?:
+    | { useLlmConnection: true; model?: string | null }
+    | ({ useLlmConnection: false; model?: string | null } & ConnectionPayload);
+}
+
+/** 接続先のモデルの一覧の取得リクエスト（POST /api/system-config/models） */
+export interface ListProviderModelsPayload extends ConnectionPayload {
+  target: "llm" | "embedding";
+}
+
+/** 接続先のモデルの一覧 */
+export interface ProviderModels {
+  models: string[];
 }
 
 export interface VectorSearchResult {

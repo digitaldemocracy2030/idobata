@@ -46,6 +46,12 @@ export interface ChangelogDateGroup {
 export const changelogEntries: readonly ChangelogEntry[] = [
   {
     date: "2026-12-23",
+    category: "feature",
+    description:
+      "AI（LLM）と埋め込みの接続先を、システム設定で選べるようになりました。OpenRouter のほか、OpenAI と同じ形の API（OpenAI・社内の窓口・Ollama など）と Azure OpenAI を使えます。接続先ごとに API キーを登録し、「モデルの一覧を取得」で接続を確かめて、標準・上位・図表の3つの段のモデルを選びます。以前の版で .env に書いていた接続先・キー・モデルは、更新後の最初の起動で1回だけシステム設定に取り込みます。",
+  },
+  {
+    date: "2026-12-23",
     category: "fix",
     description:
       "テーマの編集で、ほかのテーマと同じタイトルにして保存すると「エラーが発生しました」とだけ出ていた問題を直しました。同じタイトルのテーマがあることを、フォームの上に表示します。",

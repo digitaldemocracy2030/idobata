@@ -12,11 +12,13 @@ import type {
   DraftQuestionsPublicationResponse,
   EmergencyUpdatePipelineConfigPayload,
   InitializeAdminResponse,
+  ListProviderModelsPayload,
   LoginCredentials,
   LoginResponse,
   OpenRouterUsage,
   OtherOpinions,
   PipelineStageDefault,
+  ProviderModels,
   Question,
   QuestionClusterMap,
   QuestionRegenerationResponse,
@@ -283,6 +285,16 @@ export class ApiClient {
   async deleteSystemConfig(): Promise<ApiResult<SystemConfig>> {
     return this.request<SystemConfig>("/system-config", {
       method: "DELETE",
+    });
+  }
+
+  /** 接続先のモデルの一覧を取得する（接続の確認も兼ねる。admin のみ） */
+  async listProviderModels(
+    payload: ListProviderModelsPayload
+  ): Promise<ApiResult<ProviderModels>> {
+    return this.request<ProviderModels>("/system-config/models", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 
