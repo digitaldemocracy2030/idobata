@@ -35,9 +35,7 @@ const LLM_ENV_NAMES = [
  * この版は、起動時に1回だけ取り込んだあとはこれらを読まないので、管理画面は「.env から消してよい」と案内する。
  * @param env - 環境変数（テストで差し替えるために受け取る）
  */
-function listSetLlmEnvNames(
-  env: NodeJS.ProcessEnv = process.env
-): string[] {
+function listSetLlmEnvNames(env: NodeJS.ProcessEnv = process.env): string[] {
   return LLM_ENV_NAMES.filter((name) => Boolean(env[name]?.trim()));
 }
 
