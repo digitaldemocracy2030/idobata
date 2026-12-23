@@ -1,4 +1,5 @@
 import { Navigate, Outlet, createBrowserRouter } from "react-router-dom";
+import SiteLoginGate from "./components/auth/SiteLoginGate";
 import PageLayout from "./components/layout/PageLayout";
 import { AuthProvider } from "./contexts/AuthContext";
 import { MockProvider } from "./contexts/MockContext";
@@ -18,12 +19,16 @@ function App() {
 export const router = createBrowserRouter([
   {
     path: "/",
+    // サイト設定でログイン必須のときは、ログインするまで中身を出さない。
+    // 参加者のプロフィールを取得する AuthProvider は、ログイン前だと 401 になるためゲートの内側に置く
     element: (
-      <AuthProvider>
-        <MockProvider>
-          <App />
-        </MockProvider>
-      </AuthProvider>
+      <SiteLoginGate>
+        <AuthProvider>
+          <MockProvider>
+            <App />
+          </MockProvider>
+        </AuthProvider>
+      </SiteLoginGate>
     ),
     children: [
       { index: true, element: <Navigate to="/top" replace /> },

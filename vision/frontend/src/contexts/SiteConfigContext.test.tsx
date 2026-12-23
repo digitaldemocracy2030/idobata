@@ -44,6 +44,7 @@ describe("SiteConfigProvider", () => {
       _id: "test-id",
       title: "テスト政策フォーラム",
       aboutMessage: "テスト説明文",
+      requireLogin: false,
     };
 
     vi.mocked(apiClient.getSiteConfig).mockResolvedValue(ok(mockSiteConfig));

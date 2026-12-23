@@ -9,6 +9,7 @@ import {
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useSiteConfig } from "../../contexts/SiteConfigContext";
+import SiteLogoutButton from "../auth/SiteLogoutButton";
 import { Button } from "../ui/button";
 import { Sheet, SheetClose, SheetContent, SheetTrigger } from "../ui/sheet";
 // ヘッダーの高さ定数
@@ -92,6 +93,7 @@ const Header: React.FC = () => {
               </span>
             </Link>
           ))}
+          <SiteLogoutButton variant="desktop" />
         </nav>
 
         {/* スマホ：ハンバーガーメニュー */}
@@ -135,6 +137,8 @@ const Header: React.FC = () => {
                     </Link>
                   </SheetClose>
                 ))}
+                {/* ログアウトすると画面全体がログイン画面に切り替わるため、メニューを閉じる処理は不要 */}
+                <SiteLogoutButton variant="mobile" />
               </nav>
             </SheetContent>
           </Sheet>
