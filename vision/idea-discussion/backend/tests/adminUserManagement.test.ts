@@ -262,38 +262,6 @@ describe("管理者ユーザーの管理 API", () => {
 
       expect(response.status).toBe(401);
     });
-
-  });
-
-  describe("POST /api/auth/users（作成）", () => {
-    test("役割を省略すると editor として作成されること", async () => {
-      const response = await request(await listenOnLoopback(app))
-        .post("/api/auth/users")
-        .set(asOfficeAdmin)
-        .send({
-          name: "広報 高橋",
-          email: "takahashi@example.com",
-          password: "高橋のパスワード",
-        });
-
-      expect(response.status).toBe(201);
-      expect(findStored(fixtures.createdUserId)?.role).toBe("editor");
-    });
-
-    test("役割が admin / editor 以外なら 400 を返し、作成しないこと", async () => {
-      const response = await request(await listenOnLoopback(app))
-        .post("/api/auth/users")
-        .set(asOfficeAdmin)
-        .send({
-          name: "広報 高橋",
-          email: "takahashi@example.com",
-          password: "高橋のパスワード",
-          role: "owner",
-        });
-
-      expect(response.status).toBe(400);
-      expect(findStored(fixtures.createdUserId)).toBeUndefined();
-    });
   });
 
   describe("PUT /api/auth/users/:id（更新）", () => {

@@ -1,5 +1,5 @@
 # Use a recent Node LTS version
-FROM node:22-alpine
+FROM node:24-alpine
 
 # Set the working directory inside the container
 WORKDIR /app
@@ -11,7 +11,7 @@ COPY idea-discussion/backend/package.json idea-discussion/backend/package-lock.j
 RUN npm install
 
 # Expose the port the backend will run on
-EXPOSE 3100
+EXPOSE 3000
 
 # Default command to run the development server
 CMD ["npm", "run", "dev"]

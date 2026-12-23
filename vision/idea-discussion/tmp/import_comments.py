@@ -12,7 +12,7 @@ theme_id = "xxxxxxxxxxx"
 # 1件あたりの送信の待ち時間（秒）
 REQUEST_TIMEOUT_SECONDS = 30
 # 実際のエンドポイントに変更してください
-base_url = os.getenv("IDEA_FRONTEND_API_BASE_URL", f"http://localhost:{os.getenv('PORT', '3100')}")
+base_url = os.getenv("IDEA_FRONTEND_API_BASE_URL", f"http://localhost:{os.getenv('PORT', '3000')}")
 base_url = base_url.rstrip("/")
 if base_url.endswith("/api"):
     base_url = base_url[:-4]

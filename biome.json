@@ -3,7 +3,14 @@
   "vcs": { "enabled": false, "clientKind": "git", "useIgnoreFile": true },
   "files": {
     "ignoreUnknown": false,
-    "ignore": ["node_modules", "dist", "*.d.ts", ".mypy_cache"]
+    "ignore": [
+      "node_modules",
+      "dist",
+      "*.d.ts",
+      ".mypy_cache",
+      "**/build",
+      "vision/admin/vite.config.js"
+    ]
   },
 
   "formatter": {
@@ -31,5 +38,27 @@
       "trailingCommas": "es5",
       "semicolons": "always"
     }
-  }
+  },
+  "overrides": [
+    {
+      "include": ["vision/idea-discussion/backend/tests/**"],
+      "ignore": [
+        "vision/idea-discussion/backend/tests/helpers/loopbackServer.ts"
+      ],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "supertest": "supertest は直接使わず、tests/helpers/loopbackServer.ts の listenOnLoopback と request を使ってください（macOS で別のプロセスに届くことがあるため）"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

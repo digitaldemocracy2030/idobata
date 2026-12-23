@@ -18,7 +18,7 @@ import { detectImageFileType } from "../utils/imageFileType.js";
 const INVALID_IMAGE_TYPE_MESSAGE =
   "許可されていないファイル形式です。JPG、PNG、GIF画像のみ対応しています。";
 
-const fallbackPort = process.env.PORT || "3100";
+const fallbackPort = process.env.PORT || "3000";
 const storageService = createStorageService("local", {
   baseUrl: process.env.API_BASE_URL || `http://localhost:${fallbackPort}`,
 });

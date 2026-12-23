@@ -9,7 +9,7 @@
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import type { TestProject } from "vitest/node";
 
-/** 本番の compose（docker-compose.prod.yml）の mongo:7 に合わせる */
+/** 本番の compose（deploy/vision/compose.yml）の mongo:7 に合わせる */
 const MONGODB_VERSION = "7.0.50";
 
 // MongoDB 7.0 には Ubuntu 24.04（GitHub Actions の ubuntu-latest）向けの配布物が無い。

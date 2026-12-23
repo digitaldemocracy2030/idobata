@@ -108,7 +108,7 @@ const io = new Server(httpServer, {
   // サーバー負荷が急増する。2026年現在 WebSocket 非対応ブラウザはほぼ存在しない
   transports: ["websocket"],
 });
-const PORT = process.env.PORT || 3100;
+const PORT = process.env.PORT || 3000;
 
 // Socket.IO インスタンスを socketService に注入する（循環依存解消のための DI）
 initSocketService(io);

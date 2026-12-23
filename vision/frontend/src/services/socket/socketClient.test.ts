@@ -87,10 +87,10 @@ describe("socketClient の接続先", () => {
   });
 
   it("API のベース URL がオリジンだけの場合、そのオリジンに接続すること", async () => {
-    vi.stubEnv("VITE_API_BASE_URL", "http://localhost:3100");
+    vi.stubEnv("VITE_API_BASE_URL", "http://localhost:3000");
 
     await import("./socketClient");
 
-    expect(io).toHaveBeenCalledWith("http://localhost:3100", expect.anything());
+    expect(io).toHaveBeenCalledWith("http://localhost:3000", expect.anything());
   });
 });
