@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
 import app from "./app.js";
+import { LlmSettingsValidationError } from "./services/llmConnectionService.js";
 import { importLlmSettingsFromEnv } from "./services/llmEnvImport.js";
 import {
   authorizeThreadSubscription,
@@ -100,10 +101,17 @@ try {
     );
   }
 } catch (err) {
-  // .env の URL が正しくない場合など。取り込まずに起動を続け、管理画面での登録を促す。
-  // URL に認証情報が入っていることがあるので、エラーの文言（URL を含む）はログに出さない
+  // 取り込まずに起動を続け、管理画面での登録を促す。
+  // URL の誤りの文言は URL を含み、URL に認証情報が入っていることがあるので、ログに出さない。
+  // それ以外（SYSTEM_CONFIG_ENCRYPTION_KEY が無い、DB の障害など）は、原因が分かるよう文言を出す
+  const reason =
+    err instanceof LlmSettingsValidationError
+      ? "LLM_BASE_URL・OPENAI_BASE_URL の URL が正しくありません"
+      : err instanceof Error
+        ? err.message
+        : String(err);
   console.error(
-    `[Migration] .env の LLM・埋め込みの設定を取り込めませんでした（${err instanceof Error ? err.name : "不明なエラー"}）。LLM_BASE_URL・OPENAI_BASE_URL の URL を確かめるか、管理画面のシステム設定で登録してください。`
+    `[Migration] .env の LLM・埋め込みの設定を取り込めませんでした（${reason}）。.env を直して起動し直すか、管理画面のシステム設定で登録してください。`
   );
 }
 
