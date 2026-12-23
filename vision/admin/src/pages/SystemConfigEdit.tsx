@@ -275,16 +275,21 @@ const SystemConfigEdit: FC = () => {
   const connectionEdits = useRef({ llm: 0, embedding: 0 });
 
   /**
-   * サーバーが返した設定で、表示と入力欄を作り直す
-   * 入力欄の接続先が変わるので、モデルの一覧の結果を消し、問い合わせ中の応答も出さない
+   * モデルの一覧の結果を消し、問い合わせ中の応答も出さないようにする
+   * 保存・削除で保存済みの接続先やキーが変わると、前に確かめた結果は今の設定のものではなくなるため
    */
-  const applyConfig = (next: SystemConfig) => {
-    setConfig(next);
-    setForms(toForms(next));
+  const resetModelLists = () => {
     connectionEdits.current.llm += 1;
     connectionEdits.current.embedding += 1;
     setLlmList({ kind: "idle" });
     setEmbeddingList({ kind: "idle" });
+  };
+
+  /** サーバーが返した設定で、表示と入力欄を作り直す */
+  const applyConfig = (next: SystemConfig) => {
+    setConfig(next);
+    setForms(toForms(next));
+    resetModelLists();
   };
 
   useEffect(() => {
@@ -394,8 +399,11 @@ const SystemConfigEdit: FC = () => {
     setSavedMessage(null);
     const result = await apiClient.deleteSystemConfig();
     result.match(
-      // キーの表示だけを変え、保存していないほかの欄の入力は残す
-      (data) => setConfig(data),
+      // キーの表示と一覧の結果だけを変え、保存していないほかの欄の入力は残す
+      (data) => {
+        setConfig(data);
+        resetModelLists();
+      },
       (error) => {
         setActionError(`削除に失敗しました: ${error.message}`);
       }
