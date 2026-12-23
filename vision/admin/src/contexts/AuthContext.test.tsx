@@ -126,4 +126,33 @@ describe("管理画面の AuthContext", () => {
     expect(auth.current?.isAuthenticated).toBe(false);
     expect(localStorage.getItem("auth_token")).toBeNull();
   });
+
+  test("保存済みのトークンの確認中にログインし直したら、遅れて返った確認の結果で新しいログインを消さないこと", async () => {
+    // 前提: 保存済みのトークンは viewer のもので、その確認が終わる前に admin がログインする
+    localStorage.setItem("auth_token", "token-of-site-viewer");
+    type CurrentUser = Awaited<ReturnType<typeof apiClient.getCurrentUser>>;
+    let finishCheck: (result: CurrentUser) => void = () => {};
+    vi.mocked(apiClient.getCurrentUser).mockReturnValue(
+      new Promise<CurrentUser>((resolve) => {
+        finishCheck = resolve;
+      })
+    );
+    loginReturns(officeAdmin, "token-of-office-admin");
+    const auth = renderAuth();
+
+    await act(async () => {
+      await auth.current?.login("tanaka@example.com", "田中のパスワード");
+    });
+    await act(async () => {
+      finishCheck({
+        isOk: () => true,
+        value: { user: siteViewer },
+      } as CurrentUser);
+    });
+
+    expect(localStorage.getItem("auth_token")).toBe("token-of-office-admin");
+    expect(auth.current?.token).toBe("token-of-office-admin");
+    expect(auth.current?.user?.role).toBe("admin");
+    expect(auth.current?.isLoading).toBe(false);
+  });
 });

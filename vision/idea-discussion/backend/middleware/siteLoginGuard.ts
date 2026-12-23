@@ -17,8 +17,8 @@
 
 import type { NextFunction, Request, Response } from "express";
 import AdminUser from "../models/AdminUser.js";
-import SiteConfig from "../models/SiteConfig.js";
 import authService from "../services/auth/authService.js";
+import { findSiteConfig } from "../services/siteConfigService.js";
 
 /** Socket.IO の接続を拒否するときのエラーメッセージ。クライアントはこの値でログイン画面に戻す */
 const SOCKET_UNAUTHORIZED_MESSAGE = "unauthorized";
@@ -53,7 +53,7 @@ const isValidAccountToken = async (token: string): Promise<boolean> => {
  */
 const canUseSite = async (token: string | undefined): Promise<boolean> => {
   // サイト設定が未作成なら、スキーマの既定値（requireLogin: false）と同じく OFF として扱う
-  const siteConfig = await SiteConfig.findOne();
+  const siteConfig = await findSiteConfig();
   if (!siteConfig?.requireLogin) {
     return true;
   }

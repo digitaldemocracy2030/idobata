@@ -137,6 +137,26 @@ describe("既定では、ログインなしで使える", () => {
   });
 });
 
+describe("サイト設定は、いつも 1 件だけを読み書きする", () => {
+  it("設定がまだ無いときに、参加者の取得と管理者の更新が同時に来ても、ログイン必須が効くこと", async () => {
+    // 前提: 公開した直後に、参加者が画面を開くのと同時に、管理者がログイン必須にした場合。
+    //       2 件できると、管理者が保存した方ではない設定を読んで、ログインなしで通してしまう
+    const server = await api(app);
+    const readSiteConfig = () => server.get("/api/site-config").expect(200);
+
+    await Promise.all([
+      readSiteConfig(),
+      readSiteConfig(),
+      setRequireLogin(true),
+      readSiteConfig(),
+      readSiteConfig(),
+    ]);
+
+    expect(await SiteConfig.countDocuments()).toBe(1);
+    expect((await readThemes()).status).toBe(401);
+  });
+});
+
 describe("ログイン必須にすると、有効なトークンが要る", () => {
   beforeEach(async () => {
     await setRequireLogin(true);

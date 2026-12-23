@@ -54,18 +54,25 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
       if (storedToken) {
         setToken(storedToken);
+        // 確認の応答を待つ間にログインし直していたら、古いトークンの結果は反映しない
+        const isStale = () =>
+          localStorage.getItem("auth_token") !== storedToken;
         try {
           const result = await apiClient.getCurrentUser();
-          if (result.isOk() && !isViewerAccount(result.value.user)) {
-            setUser(result.value.user);
-          } else {
-            localStorage.removeItem("auth_token");
-            setToken(null);
+          if (!isStale()) {
+            if (result.isOk() && !isViewerAccount(result.value.user)) {
+              setUser(result.value.user);
+            } else {
+              localStorage.removeItem("auth_token");
+              setToken(null);
+            }
           }
         } catch (error) {
           console.error("Failed to get current user:", error);
-          localStorage.removeItem("auth_token");
-          setToken(null);
+          if (!isStale()) {
+            localStorage.removeItem("auth_token");
+            setToken(null);
+          }
         }
       }
 

@@ -7,19 +7,11 @@
  */
 
 import type { Request, Response } from "express";
-import SiteConfig from "../models/SiteConfig.js";
+import { getOrCreateSiteConfig } from "../services/siteConfigService.js";
 
 export const getSiteConfig = async (req: Request, res: Response) => {
   try {
-    let siteConfig = await SiteConfig.findOne();
-
-    if (!siteConfig) {
-      siteConfig = await SiteConfig.create({
-        title: "XX党 みんなの政策フォーラム",
-        aboutMessage:
-          "# このサイトについて\n\nこちらは政策フォーラムのサイトです。",
-      });
-    }
+    const siteConfig = await getOrCreateSiteConfig();
 
     res.status(200).json(siteConfig);
   } catch (error) {
@@ -40,22 +32,13 @@ export const updateSiteConfig = async (req: Request, res: Response) => {
       });
     }
 
-    let siteConfig = await SiteConfig.findOne();
-
-    if (siteConfig) {
-      siteConfig.title = title;
-      siteConfig.aboutMessage = aboutMessage;
-      if (requireLogin !== undefined) {
-        siteConfig.requireLogin = requireLogin;
-      }
-      await siteConfig.save();
-    } else {
-      siteConfig = await SiteConfig.create({
-        title,
-        aboutMessage,
-        requireLogin,
-      });
+    const siteConfig = await getOrCreateSiteConfig();
+    siteConfig.title = title;
+    siteConfig.aboutMessage = aboutMessage;
+    if (requireLogin !== undefined) {
+      siteConfig.requireLogin = requireLogin;
     }
+    await siteConfig.save();
 
     res.status(200).json(siteConfig);
   } catch (error) {
