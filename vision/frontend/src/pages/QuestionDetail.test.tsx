@@ -1,0 +1,528 @@
+/**
+ * QuestionDetail（重要論点のページ）のテスト
+ *
+ * 目的: 「ほかの人の意見」に、重要論点に紐付いた課題・解決策だけが表示されることを検証する。
+ *       - 抽出の通知（new-extraction）を受けても、紐付けが終わっていない意見は一覧に足さない
+ *       - 詳細を取り直して紐付いた意見が増えたら、ページを更新しなくても表示される
+ *       あわせて、詳細を取り直してもチャットを作り直さないことを検証する
+ *       （作り直すと、スレッドの購読が外れ、チャットの状態が初期化されるため）。
+ *       さらに、意見カードの反応やコメント画面からの移動で、その意見を起点に対話を始めることを検証する（issue #177）。
+ *       自分の意見（isMine）のカードには「私もそう思う」等を出さず、「この意見を直す・足す」で
+ *       その意見を起点に対話を始めることも検証する（issue #186）。
+ *       重要論点の文への反応で、その論点を起点に対話を始めることも検証する。
+ *       「すべてダウンロード」で、生成されたレポートをまとめて印刷にかけることと、
+ *       印刷した資料の冒頭に載せる見出し（テーマ名と設問）を用意することも検証する（issue #253）。
+ *       管理者が取り下げた論点（issue #272）のページは読むだけで、取り下げの理由と日付を出し、
+ *       チャット・「気になる」・反応のボタンを出さないことも検証する。
+ * 前提: 詳細の取得（useQuestionDetail）・テーマの取得・認証・Socket.IO・チャットの管理はモックする。
+ *       参加者の userId は、チャットを作るテストでだけ設定する。
+ *       レポートなど、この検証に関係しない子コンポーネントは空の部品に置き換える。
+ */
+import { act } from "react";
+import { type Root, createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { QuestionDetailResponse } from "../hooks/useQuestionDetail";
+import type { NewExtractionEvent } from "../services/socket/socketClient";
+
+const mocks = vi.hoisted(() => ({
+  questionDetail: null as unknown,
+  userId: undefined as string | undefined,
+  newExtractionCallbacks: [] as Array<(event: unknown) => void>,
+  createdChatManagers: 0,
+  startFromOpinion: vi.fn(),
+  printReport: vi.fn(),
+  /** チャット（FloatingChat）を描画したか */
+  floatingChatRendered: false,
+  /** 見出し部分が受け取った論点の ID（「気になる」ボタンを出すかを決める） */
+  promptQuestionId: undefined as string | undefined,
+}));
+
+vi.mock("../hooks/useQuestionDetail", () => ({
+  useQuestionDetail: () => ({
+    questionDetail: mocks.questionDetail,
+    isLoading: false,
+    error: null,
+  }),
+}));
+vi.mock("../hooks/useThemeDetail", () => ({
+  useThemeDetail: () => ({
+    themeDetail: { theme: { title: "定例会議の在り方", status: "active" } },
+  }),
+}));
+vi.mock("../contexts/AuthContext", () => ({
+  useAuth: () => ({ user: { id: mocks.userId } }),
+}));
+vi.mock("../services/chatManagers/QuestionChatManager", () => ({
+  QuestionChatManager: class {
+    constructor() {
+      mocks.createdChatManagers += 1;
+    }
+    startFromOpinion = mocks.startFromOpinion;
+    cleanup() {}
+  },
+}));
+vi.mock("../services/socket/socketClient", () => ({
+  socketClient: {
+    subscribeToTheme: vi.fn(),
+    unsubscribeFromTheme: vi.fn(),
+    onNewExtraction: (callback: (event: unknown) => void) => {
+      mocks.newExtractionCallbacks.push(callback);
+      return () => {};
+    },
+  },
+}));
+vi.mock("../components/chat", () => ({
+  FloatingChat: () => {
+    mocks.floatingChatRendered = true;
+    return null;
+  },
+}));
+vi.mock("../lib/printReport", () => ({ printReport: mocks.printReport }));
+vi.mock("../components/question/DebatePointsContent", () => ({
+  default: () => null,
+}));
+vi.mock("../components/question/IllustrationReportCard", () => ({
+  default: () => null,
+}));
+vi.mock("../components/question/IllustrationSummaryContent", () => ({
+  default: () => null,
+}));
+vi.mock("../components/question/OpinionSummaryContent", () => ({
+  default: () => null,
+}));
+vi.mock("../components/question/ReportCard", () => ({ default: () => null }));
+// 見出し部分は、受け取った重要論点の文への反応（onReact）を押せるボタンだけを描画する
+vi.mock("../components/question/ThemePromptSection", () => ({
+  default: (props: {
+    questionId?: string;
+    onReact?: (reaction: "agree" | "differ") => void;
+  }) => {
+    mocks.promptQuestionId = props.questionId;
+    return props.onReact ? (
+      <button type="button" onClick={() => props.onReact?.("agree")}>
+        重要論点に反応する
+      </button>
+    ) : null;
+  },
+}));
+
+import { MockProvider } from "../contexts/MockContext";
+import QuestionDetail from "./QuestionDetail";
+
+const THEME_ID = "650000000000000000000001";
+const QUESTION_ID = "650000000000000000000002";
+
+/** 紐付いた課題の文面を指定して、重要論点の詳細を作る */
+function buildDetail(problemStatements: string[]): QuestionDetailResponse {
+  return {
+    question: {
+      _id: QUESTION_ID,
+      questionText: "定例会議の時間をどう短くするか",
+      tagLine: "会議の時間",
+      tags: [],
+      voteCount: 0,
+    },
+    relatedProblems: problemStatements.map((statement, index) => ({
+      _id: `problem-${index}`,
+      statement,
+      relevanceScore: 0.9,
+    })),
+    relatedSolutions: [],
+  } as unknown as QuestionDetailResponse;
+}
+
+/**
+ * 重要論点のページの要素ツリーを作る（ルーターとモックモードの文脈を含む）
+ *
+ * @param state ページ遷移の状態（コメント画面から移動してきた場合の指示など）
+ */
+function buildPageTree(state?: unknown) {
+  return (
+    <MemoryRouter
+      initialEntries={[
+        { pathname: `/themes/${THEME_ID}/questions/${QUESTION_ID}`, state },
+      ]}
+    >
+      <MockProvider>
+        <Routes>
+          <Route
+            path="/themes/:themeId/questions/:qId"
+            element={<QuestionDetail />}
+          />
+        </Routes>
+      </MockProvider>
+    </MemoryRouter>
+  );
+}
+
+describe("QuestionDetail のほかの人の意見", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  /** ページを描画する（2回目以降の呼び出しは、同じ root での再描画になる） */
+  function renderPage(): void {
+    act(() => {
+      root.render(buildPageTree());
+    });
+  }
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocks.newExtractionCallbacks.length = 0;
+    mocks.userId = undefined;
+    mocks.createdChatManagers = 0;
+    // jsdom には matchMedia がないため、画面幅の判定に使う部分を広い画面として固定する
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it("抽出の通知を受けても、紐付けが終わっていない課題は表示しないこと", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+    expect(container.textContent).toContain("会議が長引いて結論が出ない");
+
+    // 前提: 別の話題の課題が抽出された（この重要論点にはまだ紐付いていない）
+    const unlinkedProblem = {
+      type: "problem",
+      data: {
+        _id: "problem-unlinked",
+        statement: "社内チャットの通知が多すぎる",
+      },
+    } as unknown as NewExtractionEvent;
+    act(() => {
+      for (const callback of mocks.newExtractionCallbacks) {
+        callback(unlinkedProblem);
+      }
+    });
+
+    expect(container.textContent).not.toContain("社内チャットの通知が多すぎる");
+  });
+
+  it("詳細を取り直して紐付いた課題が増えたら、更新しなくても表示されること", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+    expect(container.textContent).not.toContain(
+      "資料が当日配布で議論が浅くなる"
+    );
+
+    // 前提: 紐付けが終わり、取り直した詳細に課題が1件増えた
+    mocks.questionDetail = buildDetail([
+      "会議が長引いて結論が出ない",
+      "資料が当日配布で議論が浅くなる",
+    ]);
+    renderPage();
+
+    expect(container.textContent).toContain("資料が当日配布で議論が浅くなる");
+  });
+
+  it("詳細を取り直しても、チャットを作り直さないこと", () => {
+    // 前提: 参加者の端末の userId があり、チャットが作られる
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+    expect(mocks.createdChatManagers).toBe(1);
+
+    // 紐付けが終わり、詳細を取り直した（重要論点の文面は変わらない）
+    mocks.questionDetail = buildDetail([
+      "会議が長引いて結論が出ない",
+      "資料が当日配布で議論が浅くなる",
+    ]);
+    renderPage();
+
+    expect(mocks.createdChatManagers).toBe(1);
+  });
+
+  it("意見カードの「私もそう思う」を押すと、その課題を起点に対話を始めること", () => {
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.startFromOpinion.mockReset();
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "私もそう思う"
+    );
+    if (!button) throw new Error("「私もそう思う」ボタンが描画されていません");
+
+    act(() => {
+      button.click();
+    });
+
+    expect(mocks.startFromOpinion).toHaveBeenCalledWith(
+      { type: "problem", id: "problem-0", reaction: "agree" },
+      "会議が長引いて結論が出ない"
+    );
+  });
+
+  it("重要論点の文に反応すると、その論点を起点に対話を始めること", () => {
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.startFromOpinion.mockReset();
+    mocks.questionDetail = buildDetail([]);
+    renderPage();
+    const button = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "重要論点に反応する"
+    );
+    if (!button) throw new Error("重要論点への反応ボタンが描画されていません");
+
+    act(() => {
+      button.click();
+    });
+
+    expect(mocks.startFromOpinion).toHaveBeenCalledWith(
+      { type: "question", id: QUESTION_ID, reaction: "agree" },
+      "定例会議の時間をどう短くするか"
+    );
+  });
+
+  it("自分の意見のカードには「私もそう思う」等を出さず、「この意見を直す・足す」で対話を始めること", () => {
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.startFromOpinion.mockReset();
+    // 前提: 1件目は佐藤さん自身の対話から抽出された課題、2件目は他の参加者の課題
+    const detail = buildDetail([
+      "会議が長引いて結論が出ない",
+      "資料が当日配布で議論が浅くなる",
+    ]);
+    mocks.questionDetail = {
+      ...detail,
+      relatedProblems: detail.relatedProblems.map((problem, index) => ({
+        ...problem,
+        isMine: index === 0,
+      })),
+    };
+    renderPage();
+
+    const agreeButtons = [...container.querySelectorAll("button")].filter(
+      (b) => b.textContent === "私もそう思う"
+    );
+    // 他の参加者の課題のカードにだけ、「私もそう思う」が出る
+    expect(agreeButtons).toHaveLength(1);
+    expect(agreeButtons[0].closest(".rounded-2xl")?.textContent).toContain(
+      "資料が当日配布で議論が浅くなる"
+    );
+    const amendButtons = [...container.querySelectorAll("button")].filter(
+      (b) => b.textContent === "この意見を直す・足す"
+    );
+    // 佐藤さん自身の課題のカードにだけ、「この意見を直す・足す」が出る
+    expect(amendButtons).toHaveLength(1);
+    expect(amendButtons[0].closest(".rounded-2xl")?.textContent).toContain(
+      "会議が長引いて結論が出ない"
+    );
+
+    act(() => {
+      amendButtons[0].click();
+    });
+
+    expect(mocks.startFromOpinion).toHaveBeenCalledWith(
+      { type: "problem", id: "problem-0", reaction: "amend" },
+      "会議が長引いて結論が出ない"
+    );
+  });
+
+  it("コメント画面から反応して移動してきた場合は、その意見を起点に対話を1回だけ始めること", () => {
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.startFromOpinion.mockReset();
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    const opinionStart = {
+      origin: { type: "solution", id: "solution-1", reaction: "differ" },
+      opinionText: "会議の資料を前日までに配る",
+    };
+
+    act(() => {
+      root.render(buildPageTree({ opinionStart }));
+    });
+    // 再描画しても、同じ対話をもう一度始めない
+    renderPage();
+
+    expect(mocks.startFromOpinion).toHaveBeenCalledTimes(1);
+    expect(mocks.startFromOpinion).toHaveBeenCalledWith(
+      opinionStart.origin,
+      opinionStart.opinionText
+    );
+  });
+});
+
+describe("QuestionDetail の取り下げた論点（issue #272）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  /** 管理者が取り下げた論点の詳細 */
+  function buildWithdrawnDetail(): QuestionDetailResponse {
+    const detail = buildDetail(["会議が長引いて結論が出ない"]);
+    return {
+      ...detail,
+      question: {
+        ...detail.question,
+        status: "withdrawn",
+        withdrawal: {
+          reason: "ほかの論点と内容が重なっているため",
+          // 日本時間の 2026年12月1日 10時
+          withdrawnAt: "2026-12-01T01:00:00.000Z",
+        },
+      },
+    } as QuestionDetailResponse;
+  }
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocks.newExtractionCallbacks.length = 0;
+    mocks.userId = "uuid-営業部の佐藤さんの端末";
+    mocks.createdChatManagers = 0;
+    mocks.floatingChatRendered = false;
+    mocks.promptQuestionId = undefined;
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it("取り下げた論点では、取り下げた日付と理由を出し、これまでの意見は読めること", () => {
+    mocks.questionDetail = buildWithdrawnDetail();
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    expect(container.textContent).toContain("2026年12月1日");
+    expect(container.textContent).toContain(
+      "ほかの論点と内容が重なっているため"
+    );
+    expect(container.textContent).toContain("会議が長引いて結論が出ない");
+  });
+
+  it("取り下げた論点では、チャット・「気になる」・反応のボタンを出さず、チャットも用意しないこと", () => {
+    mocks.questionDetail = buildWithdrawnDetail();
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    expect(mocks.floatingChatRendered).toBe(false);
+    expect(mocks.createdChatManagers).toBe(0);
+    expect(mocks.promptQuestionId).toBeUndefined();
+    const buttonLabels = [...container.querySelectorAll("button")].map(
+      (button) => button.textContent
+    );
+    expect(buttonLabels).not.toContain("重要論点に反応する");
+    expect(buttonLabels).not.toContain("私もそう思う");
+  });
+
+  it("公開中の論点では、これまでどおりチャットと「気になる」を出すこと", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    expect(mocks.floatingChatRendered).toBe(true);
+    expect(mocks.promptQuestionId).toBe(QUESTION_ID);
+  });
+});
+
+describe("QuestionDetail の「すべてダウンロード」", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocks.userId = undefined;
+    mocks.printReport.mockReset();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  /** ページを描画し、「すべてダウンロード」のボタンを返す */
+  function renderAndFindDownloadAllButton(): HTMLButtonElement {
+    act(() => {
+      root.render(buildPageTree());
+    });
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (element) => element.textContent?.includes("すべてダウンロード")
+    );
+    if (!button) throw new Error("「すべてダウンロード」が描画されていません");
+    return button;
+  }
+
+  it("レポートが1つでも生成されていれば、押すとすべてのレポートを印刷にかけること", () => {
+    // 前提: 論点まとめだけが生成されている
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: {
+        axes: [{ title: "会議の長さ", options: [] }],
+        agreementPoints: ["結論を出すことは大事"],
+        disagreementPoints: [],
+      },
+    };
+
+    const button = renderAndFindDownloadAllButton();
+    expect(button.disabled).toBe(false);
+    act(() => {
+      button.click();
+    });
+
+    expect(mocks.printReport).toHaveBeenCalledWith("all", "会議の時間");
+  });
+
+  it("レポートが1つも生成されていなければ、押せないこと", () => {
+    mocks.questionDetail = buildDetail([]);
+
+    const button = renderAndFindDownloadAllButton();
+
+    expect(button.disabled).toBe(true);
+    act(() => {
+      button.click();
+    });
+    expect(mocks.printReport).not.toHaveBeenCalled();
+  });
+
+  it("印刷した資料の冒頭に載せる見出しに、テーマ名と設問を書くこと", () => {
+    mocks.questionDetail = buildDetail([]);
+
+    renderAndFindDownloadAllButton();
+
+    const header = container.querySelector("[data-print-header]");
+    expect(header?.textContent).toContain("定例会議の在り方");
+    expect(header?.textContent).toContain("定例会議の時間をどう短くするか");
+  });
+});

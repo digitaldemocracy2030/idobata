@@ -1,21 +1,52 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { useAuth } from "../contexts/AuthContext";
+import { apiClient } from "../services/api/apiClient";
 
 const Login: React.FC = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  // null: 確認中、true: セットアップ必要、false: 不要
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
 
+  useEffect(() => {
+    const checkSetupStatus = async () => {
+      const result = await apiClient.getSetupStatus();
+      if (result.isOk()) {
+        setNeedsSetup(result.value.needsSetup);
+      } else {
+        // ステータス確認に失敗した場合はログインフォームを表示する
+        setNeedsSetup(false);
+      }
+    };
+
+    checkSetupStatus();
+  }, []);
+
   if (isAuthenticated) {
     return <Navigate to="/" />;
+  }
+
+  // セットアップが必要な場合はセットアップページにリダイレクト
+  if (needsSetup === true) {
+    return <Navigate to="/setup" replace />;
+  }
+
+  // 確認中はローディング表示
+  if (needsSetup === null) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-gray-100">
+        <p className="text-gray-600">確認中...</p>
+      </div>
+    );
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,11 +66,23 @@ const Login: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const success = await login(email, password);
-      if (success) {
-        navigate("/");
-      } else {
-        setError("メールアドレスまたはパスワードが正しくありません");
+      const outcome = await login(email, password);
+      switch (outcome) {
+        case "success":
+          navigate("/");
+          break;
+        case "invalid_credentials":
+          setError("メールアドレスまたはパスワードが正しくありません");
+          break;
+        case "portal_only_account":
+          setError(
+            "ポータル閲覧用のアカウントでは管理画面にログインできません"
+          );
+          break;
+        default: {
+          const _exhaustive: never = outcome;
+          throw new Error(`想定外のログイン結果です: ${_exhaustive}`);
+        }
       }
     } catch (err) {
       setError("ログイン処理中にエラーが発生しました。");

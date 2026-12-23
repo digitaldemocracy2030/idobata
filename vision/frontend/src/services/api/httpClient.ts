@@ -1,5 +1,21 @@
+/**
+ * API サーバーへの HTTP クライアント
+ *
+ * 目的: fetch を包み、結果を neverthrow の Result で返す。
+ * 注意: ポータルにログインしている（siteTokenStore にトークンがある）ときは、
+ *       すべてのリクエストに Authorization ヘッダを付ける。
+ *       API が 401 を返したら、ログインが必要になったとみなして siteTokenStore に知らせる。
+ */
 import { type Result, err, ok } from "neverthrow";
+import { siteTokenStore } from "../auth/siteTokenStore";
 import { ApiError } from "./apiError";
+
+/** HTTP ステータス 401（ログインが必要） */
+const HTTP_UNAUTHORIZED = 401;
+
+/** トークンがあれば Authorization ヘッダを返す */
+const authorizationHeader = (token: string | null): Record<string, string> =>
+  token ? { Authorization: `Bearer ${token}` } : {};
 
 export type HttpResult<T> = Result<T, ApiError>;
 
@@ -68,10 +84,13 @@ export class HttpClient {
     headers?: Record<string, string>
   ): Promise<HttpResult<T>> {
     const url = `${this.baseUrl}${endpoint}`;
+    // 401 が返ったときに、どのトークンが拒否されたかを siteTokenStore に伝えるため、送る時点の値を控える
+    const sentToken = siteTokenStore.getSnapshot().token;
     const options: RequestInit = {
       method,
       headers: {
         ...this.defaultHeaders,
+        ...authorizationHeader(sentToken),
         ...headers,
       },
     };
@@ -89,6 +108,9 @@ export class HttpClient {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
+        if (response.status === HTTP_UNAUTHORIZED) {
+          siteTokenStore.handleUnauthorized(sentToken);
+        }
         let responseData: unknown;
         try {
           responseData = await response.json();
@@ -128,8 +150,12 @@ export class HttpClient {
     _headers?: Record<string, string>
   ): Promise<HttpResult<T>> {
     const url = `${this.baseUrl}${endpoint}`;
+    // 401 が返ったときに、どのトークンが拒否されたかを siteTokenStore に伝えるため、送る時点の値を控える
+    const sentToken = siteTokenStore.getSnapshot().token;
+    // Content-Type は付けない（ブラウザが multipart の境界文字列を含めて設定するため）
     const options: RequestInit = {
       method,
+      headers: authorizationHeader(sentToken),
       body: formData,
     };
 
@@ -142,6 +168,9 @@ export class HttpClient {
       clearTimeout(timeoutId);
 
       if (!response.ok) {
+        if (response.status === HTTP_UNAUTHORIZED) {
+          siteTokenStore.handleUnauthorized(sentToken);
+        }
         let responseData: unknown;
         try {
           responseData = await response.json();

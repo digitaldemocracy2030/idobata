@@ -1,15 +1,18 @@
-import { err, ok } from "neverthrow";
+import { err } from "neverthrow";
 import type { QuestionDetailResponse } from "../../hooks/useQuestionDetail";
+import type { OpinionOrigin } from "../../lib/opinionReaction";
 import type {
   DigestDraft,
   Opinion,
+  OtherOpinions,
   PolicyDraft,
   Problem,
   Question,
+  ReferenceCitation,
   Solution,
   Theme,
+  WithdrawnQuestion,
 } from "../../types";
-import { userIdManager } from "../../utils/userIdManager";
 
 // テーマ詳細データのレスポンス型
 export interface ThemeDetailResponse {
@@ -21,6 +24,117 @@ export interface ThemeDetailResponse {
   })[];
   issues: Problem[];
   solutions: Solution[];
+  /** 最新の「その他の意見」。まだ生成されていなければ null（issue #147） */
+  otherOpinions: OtherOpinions | null;
+  /**
+   * 管理者が取り下げた重要論点（issue #272）。テーマが見せない設定なら空配列。
+   * 注意: この項目より前のバックエンドは返さない
+   */
+  withdrawnQuestions?: WithdrawnQuestion[];
+}
+
+// パイプラインステージの型定義
+export interface PipelineStage {
+  id: string;
+  name: string;
+  description: string;
+  defaultModel: string;
+  defaultPrompt: string;
+  sourceFile: string;
+  order: number;
+  /** カスタム設定を解決済みのモデル名（showTransparency=false の場合は含まれない） */
+  model?: string;
+  /** カスタム設定を解決済みのプロンプト（showTransparency=false の場合は含まれない） */
+  prompt?: string;
+  /** カスタム設定が適用されているかどうか */
+  isCustomized?: boolean;
+}
+
+// パイプライン設定変更ログの型定義
+export interface ChangeLog {
+  _id?: string;
+  stageId: string;
+  reason: string;
+  changedAt: string;
+  previousModel?: string;
+  previousPrompt?: string;
+  newModel?: string;
+  newPrompt?: string;
+}
+
+/** 参考資料の変更の種類（バックエンドの THEME_DOCUMENT_CHANGE_ACTIONS と同じ値） */
+export type ReferenceDocumentChangeAction =
+  | "add"
+  | "update"
+  | "delete"
+  | "update_source_guide";
+
+/** 透明性ページで公開する参考資料の変更履歴（変更者・変更前後の全文は含まれない） */
+export interface DocumentChangeLog {
+  _id?: string;
+  action: ReferenceDocumentChangeAction;
+  fileName: string;
+  reason: string;
+  changedAt: string;
+}
+
+/**
+ * チャットの送信（意見を起点にした開始を含む）の応答
+ *
+ * 注意: referenceCitations は、資料を検索して答えたときだけ含まれる（issue #273）
+ */
+export interface ChatSendResponse {
+  response: string;
+  threadId: string;
+  referenceCitations?: ReferenceCitation[];
+}
+
+/**
+ * 会話履歴の発言1件
+ *
+ * 注意: referenceCitations は、資料を検索して答えた AI の発言だけが持つ（issue #273）
+ */
+export interface ChatThreadMessage {
+  role: string;
+  content: string;
+  referenceCitations?: ReferenceCitation[];
+}
+
+/** 参考資料のソースガイド（資料の要約と主なトピック。issue #200） */
+export interface ReferenceDocumentSourceGuide {
+  summary: string;
+  topics: string[];
+}
+
+/** 参加者向けの一覧に含まれる参考資料（本文は含まない） */
+export interface ReferenceDocumentSummary {
+  _id: string;
+  fileName: string;
+  fileType: "pdf" | "docx" | "txt" | "md";
+  /** 本文の文字数 */
+  charCount: number;
+  updatedAt: string;
+  /** 生成済みのソースガイド。まだないときは null */
+  sourceGuide: ReferenceDocumentSourceGuide | null;
+}
+
+/** 参加者向けの参考資料1件（本文を含む） */
+export interface ReferenceDocumentDetail extends ReferenceDocumentSummary {
+  text: string;
+  /** 本文の版。AI の引用が今の本文と同じ版を指しているかを見分けるために使う（issue #273） */
+  textRevision: number;
+  /** AI の引用（[資料N-段落M]）と同じ分け方の段落。段落番号でこの配列を引く（issue #273） */
+  paragraphs: string[];
+}
+
+// 透明性情報のレスポンス型
+export interface TransparencyResponse {
+  showTransparency: boolean;
+  stages: PipelineStage[];
+  /** showTransparency=false の場合は含まれない */
+  changeLogs?: ChangeLog[];
+  /** 参考資料の変更履歴。showTransparency=false の場合は含まれない */
+  documentChangeLogs?: DocumentChangeLog[];
 }
 import { ApiError, ApiErrorType } from "./apiError";
 import { HttpClient, type HttpResult } from "./httpClient";
@@ -95,21 +209,6 @@ export class ApiClient {
     return this.withRetry(() => this.httpClient.get<Theme>(`/themes/${id}`));
   }
 
-  async getDefaultTheme(): Promise<HttpResult<Theme>> {
-    const themesResult = await this.getAllThemes();
-
-    return themesResult.andThen((themes) => {
-      const defaultTheme =
-        themes.find((theme) => theme.slug === "default") || themes[0];
-      if (!defaultTheme) {
-        return err(
-          new ApiError(ApiErrorType.NOT_FOUND, "Default theme not found")
-        );
-      }
-      return ok(defaultTheme);
-    });
-  }
-
   async getAllQuestions(themeId: string): Promise<HttpResult<Question[]>> {
     return this.withRetry(() =>
       this.httpClient.get<Question[]>(`/themes/${themeId}/questions`)
@@ -122,20 +221,19 @@ export class ApiClient {
     );
   }
 
+  /**
+   * 重要論点の詳細を取得する
+   * @param userId - 参加者の ID。参加者自身の意見に isMine: true が付く（issue #177）
+   */
   async getQuestionDetails(
     questionId: string,
-    themeId: string
+    themeId: string,
+    userId: string
   ): Promise<HttpResult<QuestionDetailResponse>> {
     return this.withRetry(() =>
       this.httpClient.get<QuestionDetailResponse>(
-        `/themes/${themeId}/questions/${questionId}/details`
+        `/themes/${themeId}/questions/${questionId}/details?userId=${encodeURIComponent(userId)}`
       )
-    );
-  }
-
-  async generateQuestions(themeId: string): Promise<HttpResult<void>> {
-    return this.withRetry(() =>
-      this.httpClient.post<void>(`/themes/${themeId}/generate-questions`)
     );
   }
 
@@ -195,46 +293,21 @@ export class ApiClient {
     );
   }
 
-  async getThreadExtractions(
-    threadId: string,
-    themeId: string
-  ): Promise<HttpResult<{ problems: Problem[]; solutions: Solution[] }>> {
-    return this.withRetry(() =>
-      this.httpClient.get<{ problems: Problem[]; solutions: Solution[] }>(
-        `/themes/${themeId}/chat/threads/${threadId}/extractions?userId=${encodeURIComponent(userIdManager.getUserId())}`
-      )
-    );
-  }
-
-  async getThreadMessages(
-    threadId: string,
-    themeId: string
-  ): Promise<HttpResult<{ messages: unknown[] }>> {
-    return this.withRetry(() =>
-      this.httpClient.get<{ messages: unknown[] }>(
-        `/themes/${themeId}/chat/threads/${threadId}/messages?userId=${encodeURIComponent(userIdManager.getUserId())}`
-      )
-    );
-  }
-
   async sendMessage(
     userId: string,
     message: string,
     themeId: string,
     threadId?: string
-  ): Promise<
-    HttpResult<{ response: string; threadId: string; userId: string }>
-  > {
+  ): Promise<HttpResult<ChatSendResponse & { userId: string }>> {
     return this.withRetry(() =>
-      this.httpClient.post<{
-        response: string;
-        threadId: string;
-        userId: string;
-      }>(`/themes/${themeId}/chat/messages`, {
-        userId,
-        message,
-        threadId,
-      })
+      this.httpClient.post<ChatSendResponse & { userId: string }>(
+        `/themes/${themeId}/chat/messages`,
+        {
+          userId,
+          message,
+          threadId,
+        }
+      )
     );
   }
 
@@ -244,21 +317,70 @@ export class ApiClient {
     themeId: string,
     questionId: string,
     threadId?: string
-  ): Promise<
-    HttpResult<{ response: string; threadId: string; userId: string }>
-  > {
+  ): Promise<HttpResult<ChatSendResponse & { userId: string }>> {
     return this.withRetry(() =>
-      this.httpClient.post<{
-        response: string;
-        threadId: string;
-        userId: string;
-      }>(`/themes/${themeId}/chat/messages`, {
-        userId,
-        message,
-        threadId,
-        questionId, // Pass questionId as part of the request body
-        context: "question", // Add context to indicate this is a question-specific message
-      })
+      this.httpClient.post<ChatSendResponse & { userId: string }>(
+        `/themes/${themeId}/chat/messages`,
+        {
+          userId,
+          message,
+          threadId,
+          questionId, // Pass questionId as part of the request body
+          context: "question", // Add context to indicate this is a question-specific message
+        }
+      )
+    );
+  }
+
+  /**
+   * 他の人の意見を起点に、テーマ全体のチャットを始める（issue #177）
+   *
+   * @param origin 起点にした意見（種類・ID）と反応の種類
+   * 用途: テーマ詳細ページの「寄せられた意見」から始める場合。論点を指定しないため、テーマ全体のスレッドに入る。
+   * 注意: 発言の本文は送らない。バックエンドが反応の種類から本文を決めて保存する。
+   */
+  async startThemeChatFromOpinion(
+    userId: string,
+    themeId: string,
+    origin: OpinionOrigin,
+    threadId?: string
+  ): Promise<HttpResult<ChatSendResponse & { userId?: string }>> {
+    return this.withRetry(() =>
+      this.httpClient.post<ChatSendResponse & { userId?: string }>(
+        `/themes/${themeId}/chat/messages`,
+        {
+          userId,
+          threadId,
+          origin,
+        }
+      )
+    );
+  }
+
+  /**
+   * 他の人の意見を起点に、論点チャットを始める（issue #177）
+   *
+   * @param origin 起点にした意見（種類・ID）と反応の種類
+   * 注意: 発言の本文は送らない。バックエンドが反応の種類から本文を決めて保存する。
+   */
+  async startQuestionChatFromOpinion(
+    userId: string,
+    themeId: string,
+    questionId: string,
+    origin: OpinionOrigin,
+    threadId?: string
+  ): Promise<HttpResult<ChatSendResponse & { userId?: string }>> {
+    return this.withRetry(() =>
+      this.httpClient.post<ChatSendResponse & { userId?: string }>(
+        `/themes/${themeId}/chat/messages`,
+        {
+          userId,
+          threadId,
+          questionId,
+          context: "question",
+          origin,
+        }
+      )
     );
   }
 
@@ -284,31 +406,18 @@ export class ApiClient {
     );
   }
 
-  async generatePolicy(
-    themeId: string,
-    questionId: string
-  ): Promise<HttpResult<void>> {
+  /**
+   * テーマの詳細を取得する
+   * @param userId - 参加者の ID。参加者自身の意見に isMine: true が付く（issue #177）
+   */
+  async getThemeDetail(
+    id: string,
+    userId: string
+  ): Promise<HttpResult<ThemeDetailResponse>> {
     return this.withRetry(() =>
-      this.httpClient.post<void>(
-        `/themes/${themeId}/questions/${questionId}/generate-policy`
+      this.httpClient.get<ThemeDetailResponse>(
+        `/themes/${id}/detail?userId=${encodeURIComponent(userId)}`
       )
-    );
-  }
-
-  async generateDigest(
-    themeId: string,
-    questionId: string
-  ): Promise<HttpResult<void>> {
-    return this.withRetry(() =>
-      this.httpClient.post<void>(
-        `/themes/${themeId}/questions/${questionId}/generate-digest`
-      )
-    );
-  }
-
-  async getThemeDetail(id: string): Promise<HttpResult<ThemeDetailResponse>> {
-    return this.withRetry(() =>
-      this.httpClient.get<ThemeDetailResponse>(`/themes/${id}/detail`)
     );
   }
 
@@ -317,6 +426,7 @@ export class ApiClient {
       _id: string;
       title: string;
       aboutMessage: string;
+      requireLogin: boolean;
     }>
   > {
     return this.withRetry(() =>
@@ -324,8 +434,25 @@ export class ApiClient {
         _id: string;
         title: string;
         aboutMessage: string;
+        requireLogin: boolean;
       }>("/site-config")
     );
+  }
+
+  /**
+   * ログイン必須のポータルに、共有アカウントのメールアドレスとパスワードでログインする
+   *
+   * 注意: 再試行はしない（失敗の回数がサーバーのログイン回数制限に数えられるため）。
+   *       返されたトークンの保存は呼び出し元が siteTokenStore で行う。
+   */
+  async loginToSite(
+    email: string,
+    password: string
+  ): Promise<HttpResult<{ token: string }>> {
+    return this.httpClient.post<{ token: string }>("/auth/login", {
+      email,
+      password,
+    });
   }
 
   async getUserInfo(
@@ -412,11 +539,72 @@ export class ApiClient {
   async getThreadByUserAndTheme(
     userId: string,
     themeId: string
-  ): Promise<HttpResult<{ threadId: string; messages: unknown[] }>> {
+  ): Promise<
+    HttpResult<{
+      threadId: string | null;
+      themeId: string;
+      messages: ChatThreadMessage[];
+    }>
+  > {
     const url = `/themes/${themeId}/chat/thread?userId=${encodeURIComponent(userId)}`;
 
+    // threadId が null のときは、スレッドが未作成（最初の送信で作られる）
     return this.withRetry(() =>
-      this.httpClient.get<{ threadId: string; messages: unknown[] }>(url)
+      this.httpClient.get<{
+        threadId: string | null;
+        themeId: string;
+        messages: ChatThreadMessage[];
+      }>(url)
+    );
+  }
+
+  async getPipelineStages(): Promise<HttpResult<{ stages: PipelineStage[] }>> {
+    return this.withRetry(() =>
+      this.httpClient.get<{ stages: PipelineStage[] }>(
+        "/transparency/pipeline-stages"
+      )
+    );
+  }
+
+  async getThemeTransparency(
+    themeId: string
+  ): Promise<HttpResult<TransparencyResponse>> {
+    return this.withRetry(() =>
+      this.httpClient.get<TransparencyResponse>(
+        `/themes/${themeId}/transparency`
+      )
+    );
+  }
+
+  /**
+   * テーマの参考資料の一覧（本文なし）を取得する（issue #200）
+   *
+   * @param themeId - テーマID
+   */
+  async getReferenceDocuments(
+    themeId: string
+  ): Promise<HttpResult<{ documents: ReferenceDocumentSummary[] }>> {
+    return this.withRetry(() =>
+      this.httpClient.get<{ documents: ReferenceDocumentSummary[] }>(
+        `/themes/${themeId}/reference-documents`
+      )
+    );
+  }
+
+  /**
+   * テーマの参考資料1件を、本文を含めて取得する（issue #200）
+   *
+   * @param themeId - テーマID
+   * @param documentId - 参考資料のID
+   */
+  async getReferenceDocument(
+    themeId: string,
+    documentId: string
+  ): Promise<HttpResult<ReferenceDocumentDetail>> {
+    return this.withRetry(() =>
+      this.httpClient.get<ReferenceDocumentDetail>(
+        `/themes/${themeId}/reference-documents/${documentId}`
+      )
     );
   }
 
@@ -425,8 +613,8 @@ export class ApiClient {
     questionId: string
   ): Promise<
     HttpResult<{
-      threadId: string;
-      messages: unknown[];
+      threadId: string | null;
+      messages: ChatThreadMessage[];
       questionId: string;
       themeId: string;
     }>
@@ -435,8 +623,8 @@ export class ApiClient {
 
     return this.withRetry(() =>
       this.httpClient.get<{
-        threadId: string;
-        messages: unknown[];
+        threadId: string | null;
+        messages: ChatThreadMessage[];
         questionId: string;
         themeId: string;
       }>(url)

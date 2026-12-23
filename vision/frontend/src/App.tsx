@@ -1,14 +1,11 @@
 import { Navigate, Outlet, createBrowserRouter } from "react-router-dom";
-import AppLayout from "./components/AppLayout";
+import SiteLoginGate from "./components/auth/SiteLoginGate";
 import PageLayout from "./components/layout/PageLayout";
 import { AuthProvider } from "./contexts/AuthContext";
 import { MockProvider } from "./contexts/MockContext";
-import { ThemeProvider } from "./contexts/ThemeContext";
 import About from "./pages/About";
 import CommentsPage from "./pages/CommentsPage";
-import DataPage from "./pages/DataPage";
 import HowTo from "./pages/HowTo";
-import MainPage from "./pages/MainPage";
 import MyPage from "./pages/MyPage";
 import QuestionDetail from "./pages/QuestionDetail";
 import ThemeDetail from "./pages/ThemeDetail";
@@ -22,26 +19,20 @@ function App() {
 export const router = createBrowserRouter([
   {
     path: "/",
+    // サイト設定でログイン必須のときは、ログインするまで中身を出さない。
+    // 参加者のプロフィールを取得する AuthProvider は、ログイン前だと 401 になるためゲートの内側に置く
     element: (
-      <ThemeProvider>
+      <SiteLoginGate>
         <AuthProvider>
           <MockProvider>
             <App />
           </MockProvider>
         </AuthProvider>
-      </ThemeProvider>
+      </SiteLoginGate>
     ),
     children: [
       { index: true, element: <Navigate to="/top" replace /> },
-      {
-        path: "legacy",
-        element: <AppLayout />,
-        children: [
-          { index: true, element: <MainPage /> },
-          { path: "data", element: <DataPage /> },
-          { path: "*", element: <Navigate to="/old" replace /> },
-        ],
-      },
+      { path: "legacy/*", element: <Navigate to="/top" replace /> },
       {
         path: "top",
         element: (
@@ -77,7 +68,7 @@ export const router = createBrowserRouter([
       {
         path: "themes/:themeId",
         element: (
-          <PageLayout>
+          <PageLayout hasChatPanel>
             <ThemeDetail />
           </PageLayout>
         ),
@@ -85,7 +76,7 @@ export const router = createBrowserRouter([
       {
         path: "themes/:themeId/questions/:qId",
         element: (
-          <PageLayout>
+          <PageLayout hasChatPanel>
             <QuestionDetail />
           </PageLayout>
         ),

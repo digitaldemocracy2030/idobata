@@ -1,14 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { type FloatingChatRef } from "../components/chat";
 import ThemeDetailTemplate from "../components/theme/ThemeDetailTemplate";
 import { useAuth } from "../contexts/AuthContext";
 import { useMock } from "../contexts/MockContext";
 import { useThemeDetail } from "../hooks/useThemeDetail";
+import type { OpinionOrigin } from "../lib/opinionReaction";
 import { ThemeDetailChatManager } from "../services/chatManagers/ThemeDetailChatManager";
+import { socketClient } from "../services/socket/socketClient";
 import type { NewExtractionEvent } from "../services/socket/socketClient";
 import type { Message } from "../types";
 import { SystemMessage, SystemNotification } from "../types";
+
+/**
+ * 「寄せられた意見」に表示する課題・解決策
+ * isMine は参加者自身の意見か。true の意見には「私もそう思う」等の代わりに「この意見を直す・足す」を出す（issue #177, #186）
+ */
+type OpinionItem = { id: string; text: string; isMine: boolean };
 
 const ThemeDetail = () => {
   const { themeId } = useParams<{ themeId: string }>();
@@ -26,18 +34,29 @@ const ThemeDetail = () => {
   } = useThemeDetail(themeId || "");
 
   const themeDetail = isMockMode ? null : apiThemeDetail;
+
+  const [opinions, setOpinions] = useState<{
+    issues: OpinionItem[];
+    solutions: OpinionItem[];
+  }>({ issues: [], solutions: [] });
   const isLoading = isMockMode ? false : apiIsLoading;
   const error = isMockMode ? null : apiError;
 
   const isCommentDisabled = isMockMode
     ? false
-    : themeDetail?.theme?.disableNewComment === true;
+    : themeDetail?.theme?.status === "closed";
 
-  const mockThemeData = {
+  const mockThemeData: {
+    _id: string;
+    title: string;
+    description: string;
+    tags: string[];
+  } = {
     _id: themeId || "",
     title: "若者の雇用とキャリア支援",
     description:
       "若者の雇用不安や将来への不安を解消し、安心してキャリアを築ける社会の実現について議論します。新卒一括採用や終身雇用の変化、フリーランスの増加など、働き方の多様化に対応した支援策を考えます。",
+    tags: [],
   };
 
   const mockKeyQuestions = [
@@ -93,6 +112,55 @@ const ThemeDetail = () => {
     { id: 5, text: "若者の起業支援と失敗しても再チャレンジできる制度の整備" },
   ];
 
+  const handleNewMessage = (message: Message) => {
+    if (floatingChatRef.current) {
+      const messageType =
+        message instanceof SystemNotification
+          ? "system-message"
+          : message instanceof SystemMessage
+            ? "system"
+            : "user";
+
+      // 通知の全文（detail）も渡し、チャットで開いて読めるようにする
+      const detail =
+        message instanceof SystemNotification ? message.detail : undefined;
+      floatingChatRef.current.addMessage(message.content, messageType, detail);
+    }
+  };
+
+  // レンダーをまたいで安定した参照を維持するためuseCallbackで定義する
+  const handleNewExtraction = useCallback((extraction: NewExtractionEvent) => {
+    const { type, data, room } = extraction;
+    // スレッドのルームは持ち主だけが購読できるため、そこから届いた抽出は自分の発言から抽出されたもの
+    const item: OpinionItem = {
+      id: data._id,
+      text: data.statement,
+      isMine: room === "thread",
+    };
+
+    if (type === "problem") {
+      setOpinions((prev) => {
+        const exists = prev.issues.some((issue) => issue.id === data._id);
+        if (exists) return prev;
+        return {
+          ...prev,
+          issues: [item, ...prev.issues],
+        };
+      });
+    } else if (type === "solution") {
+      setOpinions((prev) => {
+        const exists = prev.solutions.some(
+          (solution) => solution.id === data._id
+        );
+        if (exists) return prev;
+        return {
+          ...prev,
+          solutions: [item, ...prev.solutions],
+        };
+      });
+    }
+  }, []);
+
   useEffect(() => {
     if (!themeId) return;
 
@@ -115,23 +183,82 @@ const ThemeDetail = () => {
         manager.cleanup();
       };
     }
-  }, [themeId, isMockMode, themeDetail?.theme?.title, user?.id]);
+  }, [
+    themeId,
+    isMockMode,
+    themeDetail?.theme?.title,
+    user?.id,
+    handleNewExtraction,
+  ]);
 
-  const handleNewMessage = (message: Message) => {
-    if (floatingChatRef.current) {
-      const messageType =
-        message instanceof SystemNotification
-          ? "system-message"
-          : message instanceof SystemMessage
-            ? "system"
-            : "user";
+  // テーマ切り替え時にopinionsをリセットする
+  useEffect(() => {
+    setOpinions({ issues: [], solutions: [] });
+  }, [themeId]);
 
-      floatingChatRef.current.addMessage(message.content, messageType);
-    }
-  };
+  // themeDetailの取得データをopinionsにupsertする（id一致時は上書き、未存在時は追加）
+  useEffect(() => {
+    if (!themeDetail) return;
 
-  const handleNewExtraction = (extraction: NewExtractionEvent) => {
-    console.log("New extraction received:", extraction);
+    setOpinions((prev) => {
+      // APIデータ（createdAt降順）を先にMapに登録してソート順を維持する
+      const issueMap = new Map<string, OpinionItem>();
+      for (const issue of themeDetail.issues ?? []) {
+        // _idが欠損している不正なデータはスキップする
+        if (!issue._id) continue;
+        issueMap.set(issue._id, {
+          id: issue._id,
+          text: issue.statement ?? "",
+          isMine: issue.isMine === true,
+        });
+      }
+
+      const solutionMap = new Map<string, OpinionItem>();
+      for (const solution of themeDetail.solutions ?? []) {
+        // _idが欠損している不正なデータはスキップする
+        if (!solution._id) continue;
+        solutionMap.set(solution._id, {
+          id: solution._id,
+          text: solution.statement ?? "",
+          isMine: solution.isMine === true,
+        });
+      }
+
+      // WebSocketで先受けしたアイテム（APIにまだ含まれていないもの）は先頭に追加する
+      const prevOnlyIssues = prev.issues.filter(
+        (issue) => !issueMap.has(issue.id)
+      );
+      const prevOnlySolutions = prev.solutions.filter(
+        (solution) => !solutionMap.has(solution.id)
+      );
+
+      return {
+        issues: [...prevOnlyIssues, ...Array.from(issueMap.values())],
+        solutions: [...prevOnlySolutions, ...Array.from(solutionMap.values())],
+      };
+    });
+  }, [themeDetail]);
+
+  // ページレベルでWebSocket購読を設定し、新しい抽出データをopinions stateに反映する
+  useEffect(() => {
+    if (!themeId || isMockMode) return;
+
+    socketClient.subscribeToTheme(themeId);
+    const unsubscribeNewExtraction =
+      socketClient.onNewExtraction(handleNewExtraction);
+
+    return () => {
+      unsubscribeNewExtraction();
+      socketClient.unsubscribeFromTheme(themeId);
+    };
+  }, [themeId, isMockMode, handleNewExtraction]);
+
+  /**
+   * 「寄せられた意見」への反応から、その意見を起点にテーマ全体のチャットで対話を始める（issue #177）
+   */
+  const handleReactToOpinion = (origin: OpinionOrigin, opinionText: string) => {
+    if (!chatManager) return;
+    void chatManager.startFromOpinion(origin, opinionText);
   };
 
   const handleSendMessage = async (message: string) => {
@@ -173,7 +300,13 @@ const ThemeDetail = () => {
             _id: themeDetail?.theme?._id ?? "",
             title: themeDetail?.theme?.title ?? "",
             description: themeDetail?.theme?.description ?? "",
+            tags: themeDetail?.theme?.tags ?? [],
           },
+          otherOpinionGroups:
+            themeDetail?.otherOpinions?.groups.map((group) => ({
+              id: group._id,
+              summary: group.summary,
+            })) ?? [],
           keyQuestions:
             themeDetail?.keyQuestions?.map((q) => ({
               id: q._id ?? "",
@@ -184,29 +317,21 @@ const ThemeDetail = () => {
               issueCount: q.issueCount ?? 0,
               solutionCount: q.solutionCount ?? 0,
             })) ?? [],
-          issues:
-            themeDetail?.issues?.map((issue) => ({
-              id: issue._id ?? "",
-              text: issue.statement ?? "",
-            })) ?? [],
-          solutions:
-            themeDetail?.solutions?.map((solution) => ({
-              id: solution._id ?? "",
-              text: solution.statement ?? "",
-            })) ?? [],
+          issues: opinions.issues,
+          solutions: opinions.solutions,
+          // 管理者が取り下げた論点（issue #272）。テーマが見せない設定なら空配列が届く
+          withdrawnQuestions: themeDetail?.withdrawnQuestions ?? [],
         };
 
     return (
-      <>
-        <div className="md:mr-[50%] xl:min-h-[calc(100vh-75px)]">
-          <ThemeDetailTemplate
-            {...templateProps}
-            onSendMessage={handleSendMessage}
-            disabled={isCommentDisabled}
-            ref={floatingChatRef}
-          />
-        </div>
-      </>
+      <ThemeDetailTemplate
+        {...templateProps}
+        onSendMessage={handleSendMessage}
+        onReactToOpinion={handleReactToOpinion}
+        disabled={isCommentDisabled}
+        showClosedBanner={isCommentDisabled}
+        ref={floatingChatRef}
+      />
     );
   }
 

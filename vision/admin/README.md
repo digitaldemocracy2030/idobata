@@ -14,13 +14,11 @@
 
 ## 初期セットアップ
 
-通常は Docker Compose でまとめて起動します（[../../docs/development-setup.md](../../docs/development-setup.md) を参照）。この管理画面のみを個別に起動する場合の手順は以下のとおりです。
-
 ### 前提条件
 
-- Node.js (v20 以上)
-- npm
-- いどばたビジョンのバックエンド（`vision/idea-discussion/backend`）と MongoDB が起動していること
+- Node.js (v14 以上)
+- npm または yarn
+- MongoDB (バックエンドで使用)
 
 ### インストール手順
 
@@ -33,11 +31,11 @@ git clone [リポジトリURL]
 2. 依存関係のインストール
 
 ```
-cd vision/admin
+cd admin
 npm install
 ```
 
-3. 開発サーバーの起動（既定ポート: 5175）
+3. 開発サーバーの起動
 
 ```
 npm run dev
@@ -45,21 +43,25 @@ npm run dev
 
 ## 初期管理ユーザーの作成方法
 
-初期管理ユーザーを作成するには、まずバックエンドの環境変数 `ADMIN_BOOTSTRAP_TOKEN` に長いランダムな文字列（例: `openssl rand -hex 32` の出力）を設定します。そのうえで、同じ値を `x-admin-bootstrap-token` ヘッダーに付けて、以下のコマンドを実行してください。`ADMIN_BOOTSTRAP_TOKEN` が空のときや、ヘッダーの値が違うときは作れません。これは過渡期的な措置であり、本番環境では別の方法でユーザー管理を行うことを推奨します。
+最初の管理者は、管理者が 1 人もいないときだけ作れます。作るには、バックエンドの環境変数 `ADMIN_BOOTSTRAP_TOKEN` に長いランダムな文字列（例: `openssl rand -hex 32` の出力）を設定し、同じ値を「セットアップ用トークン」として送ります。トークンを知らない人が、運営者より先に管理者を作れないようにするためです。`setup.sh` で構築した環境では、`setup.sh` がこの値を生成して `.env` に書き込み、完了時に表示します。
+
+### 管理画面から作る
+
+1. `.env` に `ADMIN_BOOTSTRAP_TOKEN` を設定し、バックエンドを起動します（設定を変えたときは `docker compose up -d` でコンテナを作り直します）。
+2. 管理画面を開くと、初期セットアップの画面が表示されます。名前・メールアドレス・パスワードと、「セットアップ用トークン」に `ADMIN_BOOTSTRAP_TOKEN` の値を入力します。
+
+### API で作る
 
 ```bash
-curl -X POST http://localhost:3000/api/auth/initialize -H "Content-Type: application/json" -H "x-admin-bootstrap-token: ADMIN_BOOTSTRAP_TOKEN の値" -d '{"email":"admin@example.com","password":"SecurePassword123","name":"Admin User"}'
+curl -X POST http://localhost:3000/api/auth/initialize \
+  -H "Content-Type: application/json" \
+  -H "x-admin-bootstrap-token: ADMIN_BOOTSTRAP_TOKEN の値" \
+  -d '{"email":"admin@example.com","password":"SecurePassword123","name":"Admin User"}'
 ```
 
-作り終えたら、`ADMIN_BOOTSTRAP_TOKEN` を空に戻してください。
+`ADMIN_BOOTSTRAP_TOKEN` が空のときは `403`、トークンが違うときは `401` が返り、管理者は作られません。管理者が既にいるときも `403` が返ります。
 
-このコマンドは、以下の情報を持つ管理者ユーザーを作成します：
-
-- メールアドレス: admin@example.com
-- パスワード: SecurePassword123
-- 名前: Admin User
-
-セキュリティ上の理由から、実際の運用では必ず強力なパスワードを設定してください。
+セキュリティ上の理由から、実際の運用では必ず強力なパスワードを設定してください。最初の管理者を作り終えたら、`.env` の `ADMIN_BOOTSTRAP_TOKEN` を空に戻し、`docker compose up -d` でコンテナを作り直してください。
 
 ## 機能概要
 
@@ -86,7 +88,7 @@ curl -X POST http://localhost:3000/api/auth/initialize -H "Content-Type: applica
 ### プロジェクト構造
 
 ```
-vision/admin/
+admin/
 ├── public/          # 静的ファイル
 ├── src/             # ソースコード
 │   ├── components/  # UIコンポーネント
@@ -96,6 +98,21 @@ vision/admin/
 │   └── ...
 └── ...
 ```
+
+### shadcn/ui コンポーネントの追加
+
+shadcn の CLI はプロジェクトの依存に含めていません。コンポーネントを追加するときは、`admin/` ディレクトリで `npx` を使って CLI を実行してください。
+
+```bash
+cd admin
+# 追加される内容を事前に確認する
+npx shadcn@4 add badge --dry-run
+# コンポーネントを追加する（src/components/ui/ に生成される）
+npx shadcn@4 add badge
+```
+
+- CLI は `components.json` を読み、Tailwind v3・`new-york` スタイル向けのコンポーネントを生成します
+- 4 系での動作を確認しているため、メジャーバージョンを `@4` に固定しています
 
 ### 認証の仕組み
 

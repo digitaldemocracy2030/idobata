@@ -1,6 +1,6 @@
 import { Lightbulb, SquareChartGantt } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { FloatingChat, type FloatingChatRef } from "../components/chat";
 import BreadcrumbView from "../components/common/BreadcrumbView";
 import DebatePointsContent from "../components/question/DebatePointsContent";
@@ -10,17 +10,27 @@ import OpinionSummaryContent from "../components/question/OpinionSummaryContent"
 import OtherOpinionCard from "../components/question/OtherOpinionCard";
 import ReportCard from "../components/question/ReportCard";
 import ThemePromptSection from "../components/question/ThemePromptSection";
+import ReferenceDocumentsProvider from "../components/theme/ReferenceDocumentsProvider";
+import { DownloadButton } from "../components/ui";
+import { Alert, AlertDescription } from "../components/ui/alert";
 import { useAuth } from "../contexts/AuthContext";
 import { useQuestionDetail } from "../hooks/useQuestionDetail";
 import { useThemeDetail } from "../hooks/useThemeDetail";
+import {
+  type OpinionOrigin,
+  type OpinionReaction,
+  readPendingOpinionStart,
+} from "../lib/opinionReaction";
+import { printReport } from "../lib/printReport";
+import { formatWithdrawalDate } from "../lib/questionWithdrawal";
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
-import { socketClient } from "../services/socket/socketClient";
-import type { NewExtractionEvent } from "../services/socket/socketClient";
-import { ExtendedExtractionData, MessageType } from "../types";
+import { type MessageType, SystemNotification } from "../types";
 
 const QuestionDetail = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const chatRef = useRef<FloatingChatRef>(null);
   const [isOpinionsExpanded, setIsOpinionsExpanded] = useState(false);
   const [chatManager, setChatManager] = useState<QuestionChatManager | null>(
@@ -31,17 +41,28 @@ const QuestionDetail = () => {
     themeId || "",
     qId || ""
   );
-  const [opinions, setOpinions] = useState<{
-    issues: Array<{ id: string; text: string; relevance: number }>;
-    solutions: Array<{ id: string; text: string; relevance: number }>;
-  }>({ issues: [], solutions: [] });
   const { themeDetail: themeInfo } = useThemeDetail(themeId || "");
 
-  const isCommentDisabled = themeInfo?.theme?.disableNewComment === true;
+  // 管理者が取り下げた論点（issue #272）のページは読むだけにする。
+  // 取り下げの理由と日付を出し、チャット・「気になる」・反応のボタンを出さない
+  const withdrawal =
+    questionDetail?.question?.status === "withdrawn"
+      ? questionDetail.question.withdrawal
+      : undefined;
+  const isWithdrawn = questionDetail?.question?.status === "withdrawn";
+  const isCommentDisabled =
+    themeInfo?.theme?.status === "closed" || isWithdrawn;
 
   // Chat manager effect - separate from page updates
+  // 取り下げた論点では新しい会話を受け付けないため、チャットを用意しない
   useEffect(() => {
-    if (themeId && qId && user?.id && questionDetail?.question?.questionText) {
+    if (
+      themeId &&
+      qId &&
+      user?.id &&
+      questionDetail?.question?.questionText &&
+      !isWithdrawn
+    ) {
       console.log("Creating new ChatManager");
       const questionText = questionDetail?.question?.questionText || "";
 
@@ -57,7 +78,10 @@ const QuestionDetail = () => {
           } else if (message.constructor.name === "SystemNotification") {
             messageType = "system-message";
           }
-          chatRef.current?.addMessage(message.content, messageType);
+          // 通知の全文（detail）も渡し、チャットで開いて読めるようにする
+          const detail =
+            message instanceof SystemNotification ? message.detail : undefined;
+          chatRef.current?.addMessage(message.content, messageType, detail);
         },
         onNewExtraction: () => {
           // Chat manager handles notifications only
@@ -72,107 +96,62 @@ const QuestionDetail = () => {
         manager.cleanup();
       };
     }
-  }, [themeId, qId, questionDetail, user?.id]);
+  }, [
+    themeId,
+    qId,
+    questionDetail?.question?.questionText,
+    user?.id,
+    isWithdrawn,
+  ]);
 
-  // Separate effect for page updates via WebSocket
+  // 「ほかの人の意見」は、重要論点に紐付いた課題・解決策から作る。
+  // 紐付けが終わると useQuestionDetail が詳細を取り直すため、ページを更新しなくても反映される。
+  // 抽出の通知（new-extraction）は使わない。抽出した直後は、まだこの重要論点に紐付いていないため。
+  const opinions = {
+    issues:
+      questionDetail?.relatedProblems?.map((p) => ({
+        id: p._id,
+        text: p.statement,
+        relevance: Math.round(p.relevanceScore * 100) || 0,
+        originType: "problem" as const,
+        isMine: p.isMine === true,
+      })) ?? [],
+    solutions:
+      questionDetail?.relatedSolutions?.map((s) => ({
+        id: s._id,
+        text: s.statement,
+        relevance: Math.round(s.relevanceScore * 100) || 0,
+        originType: "solution" as const,
+        isMine: s.isMine === true,
+      })) ?? [],
+  };
+
+  /**
+   * 他の人の意見を起点に、この論点のチャットで対話を始める（issue #177）
+   * スマートフォン幅ではチャットが閉じているため、開いてから始める
+   */
+  const startChatFromOpinion = (origin: OpinionOrigin, opinionText: string) => {
+    if (!chatManager) return;
+    chatRef.current?.open();
+    void chatManager.startFromOpinion(origin, opinionText);
+  };
+
+  // コメント画面で反応して移動してきた場合は、チャットとテーマ情報の準備ができてから対話を始める。
+  // 再読み込みや「戻る」で同じ対話をもう一度始めないよう、始めたら遷移の状態を消す
   useEffect(() => {
-    if (!themeId) return;
-
-    console.log("Setting up WebSocket subscription for page updates");
-
-    // Subscribe to theme for real-time updates
-    socketClient.subscribeToTheme(themeId);
-
-    // Handle new extractions for page updates
-    const handleNewExtraction = (extraction: NewExtractionEvent) => {
-      console.log("Page update - New extraction received:", extraction);
-      const { type, data } = extraction;
-
-      if (type === "problem") {
-        setOpinions((prev) => {
-          const exists = prev.issues.some((issue) => issue.id === data._id);
-          if (exists) {
-            console.log("Problem already exists, skipping:", data._id);
-            return prev;
-          }
-          console.log("Adding new problem to page:", data._id);
-          return {
-            ...prev,
-            issues: [
-              ...prev.issues,
-              {
-                id: data._id,
-                text: data.statement,
-                relevance:
-                  Math.round(
-                    (data as ExtendedExtractionData).relevanceScore * 100
-                  ) || 0,
-              },
-            ],
-          };
-        });
-      } else if (type === "solution") {
-        setOpinions((prev) => {
-          const exists = prev.solutions.some(
-            (solution) => solution.id === data._id
-          );
-          if (exists) {
-            console.log("Solution already exists, skipping:", data._id);
-            return prev;
-          }
-          console.log("Adding new solution to page:", data._id);
-          return {
-            ...prev,
-            solutions: [
-              ...prev.solutions,
-              {
-                id: data._id,
-                text: data.statement,
-                relevance:
-                  Math.round(
-                    (data as ExtendedExtractionData).relevanceScore * 100
-                  ) || 0,
-              },
-            ],
-          };
-        });
-      }
-    };
-
-    const unsubscribeNewExtraction =
-      socketClient.onNewExtraction(handleNewExtraction);
-
-    return () => {
-      console.log("Cleaning up page WebSocket subscription");
-      unsubscribeNewExtraction();
-      socketClient.unsubscribeFromTheme(themeId);
-    };
-  }, [themeId]);
-
-  // Separate useEffect for initializing opinions from questionDetail
-  useEffect(() => {
-    if (
-      questionDetail &&
-      opinions.issues.length === 0 &&
-      opinions.solutions.length === 0
-    ) {
-      const initialOpinions = {
-        issues:
-          questionDetail?.relatedProblems?.map((p) => ({
-            id: p._id,
-            text: p.statement,
-            relevance: Math.round(p.relevanceScore * 100) || 0,
-          })) ?? [],
-        solutions:
-          questionDetail?.relatedSolutions?.map((s) => ({
-            id: s._id,
-            text: s.statement,
-            relevance: Math.round(s.relevanceScore * 100) || 0,
-          })) ?? [],
-      };
-      setOpinions(initialOpinions);
-    }
-  }, [questionDetail, opinions.issues.length, opinions.solutions.length]);
+    const pending = readPendingOpinionStart(location.state);
+    if (!pending || !chatManager || !themeInfo || isCommentDisabled) return;
+    chatRef.current?.open();
+    void chatManager.startFromOpinion(pending.origin, pending.opinionText);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [
+    chatManager,
+    themeInfo,
+    isCommentDisabled,
+    location.state,
+    location.pathname,
+    navigate,
+  ]);
 
   const handleSendMessage = (message: string) => {
     if (chatManager) {
@@ -218,7 +197,19 @@ const QuestionDetail = () => {
 
     // This is now handled by the separate useEffect above
 
+    // 生成されたレポートが未生成（空の状態）かどうか。空のレポートはダウンロードできない
+    const isDebateEmpty = !questionDetail.debateData;
+    const isOpinionEmpty =
+      !questionDetail.reportExample ||
+      questionDetail.reportExample.issues?.length === 0;
+    const isIllustrationEmpty = !questionDetail.visualReport;
+
     const breadcrumbItems = [
+      { label: "テーマ一覧", href: "/themes" },
+      {
+        label: themeInfo?.theme?.title || "テーマ",
+        href: `/themes/${themeId}`,
+      },
       {
         label: questionTitle,
         href: `/themes/${themeId}/questions/${qId}`,
@@ -226,11 +217,22 @@ const QuestionDetail = () => {
     ];
 
     return (
-      <>
-        <div className="xl:mr-[480px]">
+      <ReferenceDocumentsProvider themeId={themeData.id}>
+        <div>
           <div className="px-6">
             <BreadcrumbView items={breadcrumbItems} />
           </div>
+          {withdrawal && (
+            <div className="px-6 pt-4">
+              <Alert variant="warning">
+                <AlertDescription>
+                  この論点は、{formatWithdrawalDate(withdrawal.withdrawnAt)}
+                  に管理者が取り下げました。理由: {withdrawal.reason}
+                  。これまでの内容は閲覧できますが、新しい会話や「気になる」はできません。
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
           <div className="px-6 py-8">
             <ThemePromptSection
               themeTitle={themeData.title}
@@ -238,6 +240,19 @@ const QuestionDetail = () => {
               themeTags={questionData.tags}
               participantCount={questionDetail?.participantCount || 0}
               dialogueCount={questionDetail?.dialogueCount || 0}
+              // 取り下げた論点では「気になる」と反応のボタンを出さない（issue #272）
+              questionId={isWithdrawn ? undefined : qId}
+              // 重要論点の文に反応して、その論点のスレッドで対話を始める（issue #177）
+              onReact={
+                isWithdrawn
+                  ? undefined
+                  : (reaction: OpinionReaction) =>
+                      startChatFromOpinion(
+                        { type: "question", id: questionData.id, reaction },
+                        questionData.question
+                      )
+              }
+              reactionDisabled={isCommentDisabled || !chatManager}
             />
           </div>
 
@@ -255,7 +270,7 @@ const QuestionDetail = () => {
                 </div>
                 <div className="flex justify-end md:justify-start items-center gap-4 flex-wrap">
                   <div className="flex items-center justify-center gap-1 px-0 py-0">
-                    <span className="text-xs text-red-500 font-normal leading-8 tracking-wide">
+                    <span className="text-sm text-red-500 font-normal leading-8 tracking-wide">
                       課題
                     </span>
                     <span className="text-xl font-bold text-gray-800 leading-8 tracking-wide">
@@ -263,7 +278,7 @@ const QuestionDetail = () => {
                     </span>
                   </div>
                   <div className="flex items-center justify-center gap-1 px-0 py-0">
-                    <span className="text-xs text-green-500 font-normal leading-8 tracking-wide">
+                    <span className="text-sm text-green-500 font-normal leading-8 tracking-wide">
                       対策
                     </span>
                     <span className="text-xl font-bold text-gray-800 leading-8 tracking-wide">
@@ -280,6 +295,8 @@ const QuestionDetail = () => {
                 ...opinions.issues.map((issue, index) => ({
                   id: issue.id,
                   text: issue.text,
+                  originType: issue.originType,
+                  isMine: issue.isMine,
                   type: "課題" as const,
                   relevance: issue.relevance,
                   userName: `ユーザー${index + 1}`,
@@ -290,6 +307,8 @@ const QuestionDetail = () => {
                 ...opinions.solutions.map((solution, index) => ({
                   id: solution.id,
                   text: solution.text,
+                  originType: solution.originType,
+                  isMine: solution.isMine,
                   type: "対策" as const,
                   relevance: solution.relevance,
                   userName: `ユーザー${index + opinions.issues.length + 1}`,
@@ -317,6 +336,22 @@ const QuestionDetail = () => {
                           userName={opinion.userName}
                           type={opinion.type}
                           userIconColor={opinion.userIconColor}
+                          onReact={
+                            isWithdrawn
+                              ? undefined
+                              : (reaction: OpinionReaction) =>
+                                  startChatFromOpinion(
+                                    {
+                                      type: opinion.originType,
+                                      id: opinion.id,
+                                      reaction,
+                                    },
+                                    opinion.text
+                                  )
+                          }
+                          // 自分の意見には「私もそう思う」等の代わりに「この意見を直す・足す」を出す（issue #186）
+                          isMine={opinion.isMine === true}
+                          reactionDisabled={isCommentDisabled || !chatManager}
                         />
                       ))}
                     </div>
@@ -366,13 +401,30 @@ const QuestionDetail = () => {
                     生成されたレポート
                   </h2>
                 </div>
+                <DownloadButton
+                  onClick={() => printReport("all", questionTitle)}
+                  disabled={
+                    isDebateEmpty && isOpinionEmpty && isIllustrationEmpty
+                  }
+                >
+                  すべてダウンロード
+                </DownloadButton>
               </div>
+            </div>
+
+            {/* 印刷した資料の冒頭に載せる見出し。画面には出さず、印刷するときだけ表示する（src/index.css の @media print） */}
+            <div data-print-header className="hidden">
+              <p data-print-header-theme>{themeInfo?.theme?.title}</p>
+              <h1 data-print-header-question>{questionData.question}</h1>
             </div>
 
             {/* 論点まとめカード */}
             <ReportCard
               title="論点まとめ"
-              isEmpty={!questionDetail?.debateData}
+              downloadButtonText="PDFダウンロード"
+              printSection="debate"
+              printSubject={questionTitle}
+              isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
             >
               <DebatePointsContent debateData={questionDetail?.debateData} />
@@ -381,10 +433,10 @@ const QuestionDetail = () => {
             {/* 意見まとめカード */}
             <ReportCard
               title="意見まとめ"
-              isEmpty={
-                !questionDetail?.reportExample ||
-                questionDetail?.reportExample?.issues?.length === 0
-              }
+              downloadButtonText="PDFダウンロード"
+              printSection="opinion"
+              printSubject={questionTitle}
+              isEmpty={isOpinionEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたレポートが表示されるようになります。"
             >
               <OpinionSummaryContent
@@ -401,7 +453,10 @@ const QuestionDetail = () => {
             {/* イラスト要約カード */}
             <IllustrationReportCard
               title="イラスト要約"
-              isEmpty={!questionDetail?.visualReport}
+              downloadButtonText="PDFダウンロード"
+              printSection="illustration"
+              printSubject={questionTitle}
+              isEmpty={isIllustrationEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたイラストが表示されるようになります。"
             >
               <IllustrationSummaryContent
@@ -411,12 +466,14 @@ const QuestionDetail = () => {
             </IllustrationReportCard>
           </div>
         </div>
-        <FloatingChat
-          ref={chatRef}
-          onSendMessage={handleSendMessage}
-          disabled={isCommentDisabled}
-        />
-      </>
+        {!isWithdrawn && (
+          <FloatingChat
+            ref={chatRef}
+            onSendMessage={handleSendMessage}
+            disabled={isCommentDisabled}
+          />
+        )}
+      </ReferenceDocumentsProvider>
     );
   }
 

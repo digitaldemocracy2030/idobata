@@ -5,7 +5,7 @@
     "moduleResolution": "Node16",
     "outDir": "./build",
     "rootDir": ".",
-    "strict": false,
+    "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
@@ -14,5 +14,8 @@
     "checkJs": false
   },
   "include": ["**/*"],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "build"],
+  "ts-node": {
+    "esm": true
+  }
 }

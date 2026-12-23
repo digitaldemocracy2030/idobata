@@ -5,6 +5,11 @@ import OpinionCard from "../components/question/OpinionCard";
 import { Button } from "../components/ui/button";
 import { useMock, useNavigate } from "../contexts/MockContext";
 import { useQuestionDetail } from "../hooks/useQuestionDetail";
+import { useThemeDetail } from "../hooks/useThemeDetail";
+import type {
+  OpinionReaction,
+  PendingOpinionStart,
+} from "../lib/opinionReaction";
 
 const CommentsPage = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
@@ -12,9 +17,35 @@ const CommentsPage = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"issues" | "solutions">("issues");
 
-  const { questionDetail, isLoading, error } = isMockMode
-    ? { questionDetail: null, isLoading: false, error: null }
-    : useQuestionDetail(themeId || "", qId || "");
+  /**
+   * 意見への反応から、その意見を起点に論点ページのチャットで対話を始める（issue #177）
+   * この画面にはチャットがないため、論点ページへ移動し、始める指示を遷移の状態で渡す
+   */
+  const startChatFromOpinion = (
+    type: "problem" | "solution",
+    id: string,
+    opinionText: string,
+    reaction: OpinionReaction
+  ) => {
+    const opinionStart: PendingOpinionStart = {
+      origin: { type, id, reaction },
+      opinionText,
+    };
+    navigate(`/themes/${themeId}/questions/${qId}`, {
+      state: { opinionStart },
+    });
+  };
+
+  const {
+    questionDetail: fetchedQuestionDetail,
+    isLoading,
+    error,
+  } = useQuestionDetail(themeId || "", qId || "");
+  const { themeDetail: fetchedThemeDetail } = useThemeDetail(themeId || "");
+  const questionDetail = isMockMode ? null : fetchedQuestionDetail;
+  const themeDetail = isMockMode ? null : fetchedThemeDetail;
+  // 終了したテーマでは対話を始められないため、反応ボタンを押せなくする（論点ページと同じ判定）
+  const isCommentDisabled = themeDetail?.theme?.status === "closed";
   const mockQuestionData = {
     question: {
       _id: qId,
@@ -107,7 +138,7 @@ const CommentsPage = () => {
     const breadcrumbItems = [
       { label: "テーマ一覧", href: "/themes" },
       {
-        label: "テーマ詳細",
+        label: themeDetail?.theme?.title || "テーマ",
         href: `/themes/${themeId}`,
       },
       {
@@ -120,16 +151,19 @@ const CommentsPage = () => {
       },
     ];
 
+    // isMine は参加者自身の意見か。true の意見には「私もそう思う」等の代わりに「この意見を直す・足す」を出す（issue #177, #186）
     const mapProblemToOpinion = (p) => ({
       id: p._id,
       text: p.statement,
       relevance: Math.round(p.relevanceScore * 100) || 0,
+      isMine: p.isMine === true,
     });
 
     const mapSolutionToOpinion = (s) => ({
       id: s._id,
       text: s.statement,
       relevance: Math.round(s.relevanceScore * 100) || 0,
+      isMine: s.isMine === true,
     });
 
     const createRepeatedData = (items, mapFn) =>
@@ -200,19 +234,37 @@ const CommentsPage = () => {
               ? opinions.issues.map((issue) => (
                   <OpinionCard
                     key={issue.id}
-                    id={issue.id}
                     text={issue.text}
                     type="課題点"
                     relevance={issue.relevance || 0}
+                    reactionDisabled={isCommentDisabled}
+                    onReact={(reaction) =>
+                      startChatFromOpinion(
+                        "problem",
+                        issue.id,
+                        issue.text,
+                        reaction
+                      )
+                    }
+                    isMine={issue.isMine}
                   />
                 ))
               : opinions.solutions.map((solution) => (
                   <OpinionCard
                     key={solution.id}
-                    id={solution.id}
                     text={solution.text}
                     type="解決策"
                     relevance={solution.relevance || 0}
+                    reactionDisabled={isCommentDisabled}
+                    onReact={(reaction) =>
+                      startChatFromOpinion(
+                        "solution",
+                        solution.id,
+                        solution.text,
+                        reaction
+                      )
+                    }
+                    isMine={solution.isMine}
                   />
                 ))}
           </div>

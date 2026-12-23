@@ -19,7 +19,8 @@ const IllustrationSummaryContent = ({
       visualReport.includes("<html")
     ) {
       return (
-        <div className="w-full h-[600px] md:h-[800px]">
+        // 印刷時は高さの固定を外す（iframe の高さは printReport が中身に合わせる）
+        <div className="w-full h-[600px] md:h-[800px]" data-print-expand>
           <iframe
             srcDoc={visualReport}
             className="w-full h-full border-0 rounded-2xl"
@@ -51,7 +52,7 @@ const IllustrationSummaryContent = ({
               : "イラスト画像はまだ生成されていません"}
         </span>
         {questionDetail && visualReport === null && (
-          <span className="text-gray-500 text-xs block mt-1">
+          <span className="text-gray-500 text-sm block mt-1">
             より多くの意見が集まるとイラスト要約が生成されます
           </span>
         )}

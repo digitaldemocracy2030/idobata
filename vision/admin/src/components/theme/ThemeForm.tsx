@@ -1,229 +1,124 @@
-import React, { useState, useEffect } from "react";
-import type { ChangeEvent, FC, FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+/**
+ * テーマの編集フォーム
+ *
+ * 「基本情報」（タイトル・説明・タグ）と「公開設定」（ステータス・取り下げた論点の表示）を区分に分けて表示し、
+ * 画面下に固定した保存バーの「更新」ボタンでまとめて保存する。保存に成功すると、テーマ一覧へ戻る。
+ * 「AIで下書きを作る」で、入力中のタイトル・説明・タグ、参考資料、「参加者に聞きたいこと」から、
+ * タイトル・説明・タグの下書きを作れる（issue #201, #241）。どのステータスのテーマでも使える。
+ * 下書きは今の内容と並べて確認してからフォームに反映する。反映しても保存はせず、「更新」で保存する。
+ *
+ * 注意: テーマの新規作成は、テーマ一覧の「新規テーマ作成」が仮のタイトルのテーマを作って、このフォームを開く（issue #241）。
+ *       AIパイプラインは扱わない。テーマ編集ページの「AIパイプライン」タブで別に保存するため、
+ *       更新のときにパイプライン設定を送ると、タブで保存した新しい設定を古い値で上書きしてしまう。
+ */
+import { X } from "lucide-react";
+import React, { useState, useEffect, useId } from "react";
+import type { ChangeEvent, FC, FormEvent, ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { apiClient } from "../../services/api/apiClient";
 import { ApiErrorType } from "../../services/api/apiError";
 import type {
-  CreateThemePayload,
-  Problem,
-  Question,
   Theme,
+  ThemeStatus,
   UpdateThemePayload,
 } from "../../services/api/types";
+import { THEME_STATUS_LABELS } from "../../utils/themeStatus";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import ThemeDraftDialog from "./ThemeDraftDialog";
 
-interface ThemeFormProps {
-  theme?: Theme;
-  isEdit?: boolean;
+/** 今の状態では受け付けられない変更を表す HTTP ステータス */
+const HTTP_CONFLICT = 409;
+
+/** 保存済みのステータスから遷移できる次のステータス */
+const ALLOWED_NEXT_STATUSES: Record<ThemeStatus, ThemeStatus[]> = {
+  draft: ["active"],
+  active: ["closed"],
+  closed: ["archived"],
+  archived: ["closed"],
+};
+
+/** ステータスの選択欄の横に出す説明 */
+const STATUS_DESCRIPTIONS: Record<ThemeStatus, string> = {
+  draft: "下書き：すべての設定を編集できます",
+  active:
+    "公開中：AIパイプラインはロックされています（緊急修正で変更できます）",
+  closed: "終了：AIパイプラインはロックされています",
+  archived:
+    "アーカイブ：完全に非公開の状態です。一般ユーザーからはアクセスできません",
+};
+
+interface FormSectionProps {
+  /** 区分の見出し */
+  title: string;
+  /** 見出しの下に出す補足説明（省略可） */
+  description?: string;
+  children: ReactNode;
 }
 
-const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
+/**
+ * フォームの区分（基本情報・公開設定・AIパイプライン）を、同じ見た目の枠で囲む
+ *
+ * 見出しの大きさと余白を区分の間でそろえ、どこからどこまでが一つの区分かを分かるようにする。
+ */
+const FormSection: FC<FormSectionProps> = ({
+  title,
+  description,
+  children,
+}) => (
+  <section className="rounded-lg border border-border p-4 sm:p-6">
+    <h2 className="text-lg font-semibold">{title}</h2>
+    {description && (
+      <p className="text-muted-foreground text-sm mt-1">{description}</p>
+    )}
+    <div className="mt-4">{children}</div>
+  </section>
+);
+
+interface ThemeFormProps {
+  /** 編集するテーマ */
+  theme: Theme;
+  /**
+   * フォームの区分の後ろ、保存バーの前に置く区分（参考資料など）
+   *
+   * 注意: ここに置いた区分はフォームの外にあり、「更新」では保存されない。
+   *       その場で API を呼び出す区分だけを置くこと。
+   */
+  afterSections?: ReactNode;
+}
+
+const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState<
-    CreateThemePayload | UpdateThemePayload
-  >({
+  // 保存バーのボタンはフォームの外にあるため、form 属性でこのフォームに結び付ける
+  const formId = useId();
+  const [formData, setFormData] = useState<UpdateThemePayload>({
     title: "",
     description: "",
-    slug: "",
-    isActive: true,
-    customPrompt: "",
-    disableNewComment: false,
+    status: "draft",
+    tags: [],
+    showWithdrawnQuestions: true,
+    embeddingModel: undefined,
   });
+  // 保存済みステータス（未保存の formData.status と分離して管理）
+  const [savedStatus, setSavedStatus] = useState<ThemeStatus>(theme.status);
+  const [tagInput, setTagInput] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(
-    null
-  );
-  const [isLoadingQuestions, setIsLoadingQuestions] = useState(false);
-  const [isGeneratingQuestions, setIsGeneratingQuestions] = useState(false);
-  const [isGeneratingReports, setIsGeneratingReports] = useState<
-    Record<string, boolean>
-  >({});
-  const [isGeneratingDebateAnalysis, setIsGeneratingDebateAnalysis] = useState<
-    Record<string, boolean>
-  >({});
-  const [isGeneratingVisualReport, setIsGeneratingVisualReport] = useState<
-    Record<string, boolean>
-  >({});
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [questionsError, setQuestionsError] = useState<string | null>(null);
+  // 「AIで下書きを作る」のダイアログを開いているか（issue #201）
+  const [isDraftDialogOpen, setIsDraftDialogOpen] = useState(false);
 
   useEffect(() => {
-    if (isEdit && theme) {
-      setFormData({
-        title: theme.title,
-        description: theme.description || "",
-        slug: theme.slug,
-        isActive: theme.isActive,
-        customPrompt: theme.customPrompt || "",
-        disableNewComment: theme.disableNewComment || false,
-      });
-    }
-  }, [isEdit, theme]);
-
-  useEffect(() => {
-    if (isEdit && theme?._id) {
-      fetchQuestions(theme._id);
-    }
-  }, [isEdit, theme?._id]);
-
-  const fetchQuestions = async (themeId: string) => {
-    setIsLoadingQuestions(true);
-    setQuestionsError(null);
-
-    const result = await apiClient.getQuestionsByTheme(themeId);
-
-    if (result.isErr()) {
-      console.error("Failed to fetch questions:", result.error);
-      setQuestionsError("重要論点の読み込みに失敗しました。");
-      setIsLoadingQuestions(false);
-      return;
-    }
-
-    setQuestions(result.value);
-    setIsLoadingQuestions(false);
-  };
-
-  const handleGenerateQuestions = async () => {
-    if (!theme?._id) return;
-
-    setIsGeneratingQuestions(true);
-    setQuestionsError(null);
-    setSuccessMessage(null);
-
-    const result = await apiClient.generateQuestions(theme._id);
-
-    if (result.isErr()) {
-      console.error("Failed to generate questions:", result.error);
-      setQuestionsError("重要論点の生成に失敗しました。");
-      setIsGeneratingQuestions(false);
-      return;
-    }
-
-    setSuccessMessage(
-      "重要論点の生成を開始しました。しばらくすると重要論点リストに表示されます。"
-    );
-
-    setTimeout(() => {
-      fetchQuestions(theme._id);
-    }, 5000);
-
-    setIsGeneratingQuestions(false);
-  };
-
-  const handleGenerateVisualReport = async (
-    questionId: string,
-    e?: React.MouseEvent
-  ) => {
-    if (e) {
-      e.stopPropagation();
-    }
-
-    if (!theme?._id) return;
-
-    setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: true }));
-    setQuestionsError(null);
-    setSuccessMessage(null);
-
-    const result = await apiClient.generateVisualReport(theme._id, questionId);
-
-    if (result.isErr()) {
-      console.error("Failed to generate visual report:", result.error);
-      setQuestionsError("ビジュアルレポートの生成に失敗しました。");
-      setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: false }));
-      return;
-    }
-
-    setSuccessMessage(
-      "ビジュアルレポートの生成を開始しました。しばらくすると重要論点の詳細画面で確認できます。"
-    );
-
-    setIsGeneratingVisualReport((prev) => ({ ...prev, [questionId]: false }));
-  };
-
-  const handleGenerateReport = async (
-    questionId: string,
-    e?: React.MouseEvent
-  ) => {
-    if (e) {
-      e.stopPropagation();
-    }
-
-    if (!theme?._id) return;
-
-    setIsGeneratingReports((prev) => ({ ...prev, [questionId]: true }));
-    setQuestionsError(null);
-    setSuccessMessage(null);
-
-    const result = await apiClient.generateReportExample(theme._id, questionId);
-
-    if (result.isErr()) {
-      console.error("Failed to generate report:", result.error);
-      setQuestionsError("市民意見レポート例の生成に失敗しました。");
-      setIsGeneratingReports((prev) => ({ ...prev, [questionId]: false }));
-      return;
-    }
-
-    setSuccessMessage(
-      "市民意見レポート例の生成を開始しました。生成には数分かかる場合があります。"
-    );
-    setIsGeneratingReports((prev) => ({ ...prev, [questionId]: false }));
-  };
-
-  const handleGenerateDebateAnalysis = async (
-    questionId: string,
-    e?: React.MouseEvent
-  ) => {
-    if (e) {
-      e.stopPropagation();
-    }
-
-    if (!theme?._id) return;
-
-    setIsGeneratingDebateAnalysis((prev) => ({ ...prev, [questionId]: true }));
-    setQuestionsError(null);
-    setSuccessMessage(null);
-
-    const result = await apiClient.generateDebateAnalysis(
-      theme._id,
-      questionId
-    );
-
-    if (result.isErr()) {
-      console.error("Failed to generate debate analysis:", result.error);
-      setQuestionsError("議論分析の生成に失敗しました。");
-      setIsGeneratingDebateAnalysis((prev) => ({
-        ...prev,
-        [questionId]: false,
-      }));
-      return;
-    }
-
-    setSuccessMessage(
-      "議論分析の生成を開始しました。生成には数分かかる場合があります。"
-    );
-    setIsGeneratingDebateAnalysis((prev) => ({
-      ...prev,
-      [questionId]: false,
-    }));
-  };
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString("ja-JP", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
+    setFormData({
+      title: theme.title,
+      description: theme.description || "",
+      status: theme.status || "draft",
+      tags: theme.tags || [],
+      // 設定の無い以前のテーマは、取り下げた論点を見せる（バックエンドの既定値と同じ）
+      showWithdrawnQuestions: theme.showWithdrawnQuestions !== false,
+      embeddingModel: theme.embeddingModel,
     });
-  };
-
-  const handleToggleVisibility = () => {
-    alert("未実装です。");
-  };
+    setSavedStatus(theme.status ?? "draft");
+  }, [theme]);
 
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -241,17 +136,63 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
     }
   };
 
+  /**
+   * タグ入力欄でEnterキーまたはカンマが押されたときにタグを追加する
+   */
+  const handleTagKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // IME の変換中（変換確定の Enter を含む）はタグを追加しない。
+    // 一部ブラウザでは isComposing が false になるため keyCode 229 も確認する
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      addTag();
+    }
+  };
+
+  /**
+   * formDataからタグ配列を型安全に取得するヘルパー
+   */
+  const getTags = (): string[] => formData.tags ?? [];
+
+  /**
+   * タグ入力欄の値をタグとして追加する
+   * setFormDataのfunctional updaterパターンを使用してstale stateを防ぐ
+   */
+  const addTag = () => {
+    const trimmed = tagInput.trim().replace(/,$/, "");
+    if (!trimmed) return;
+    if (trimmed.length > 50) {
+      setErrors((prev) => ({
+        ...prev,
+        tagInput: "タグは50文字以内で入力してください",
+      }));
+      return;
+    }
+    setErrors((prev) => ({ ...prev, tagInput: "" }));
+    setFormData((prev) => {
+      const prevTags = prev.tags ?? [];
+      if (prevTags.includes(trimmed)) return prev;
+      return { ...prev, tags: [...prevTags, trimmed] };
+    });
+    setTagInput("");
+  };
+
+  /**
+   * 指定インデックスのタグを削除する
+   * setFormDataのfunctional updaterパターンを使用してstale stateを防ぐ
+   */
+  const removeTag = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      tags: (prev.tags ?? []).filter((_, i) => i !== index),
+    }));
+  };
+
   const validate = (): boolean => {
     const newErrors: Record<string, string> = {};
 
     if (!formData.title) {
       newErrors.title = "タイトルは必須です";
-    }
-
-    if (!formData.slug) {
-      newErrors.slug = "スラッグは必須です";
-    } else if (!/^[a-z0-9-]+$/.test(formData.slug as string)) {
-      newErrors.slug = "スラッグは小文字、数字、ハイフンのみ使用できます";
     }
 
     setErrors(newErrors);
@@ -267,163 +208,236 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
 
     setIsSubmitting(true);
 
-    if (isEdit && theme) {
-      const result = await apiClient.updateTheme(theme._id, formData);
+    // パイプライン設定は送らない（ファイル冒頭の注意を参照）
+    const result = await apiClient.updateTheme(theme._id, formData);
 
-      result.match(
-        () => {
-          navigate("/themes");
-        },
-        (error) => {
-          console.error("Form submission error:", error);
+    result.match(
+      () => {
+        navigate("/themes");
+      },
+      (error) => {
+        console.error("Form submission error:", error);
 
-          if (error.type === ApiErrorType.VALIDATION_ERROR) {
-            setErrors({ form: error.message });
-          } else {
-            alert(`エラーが発生しました: ${error.message}`);
-          }
+        // 入力の誤りと、今の状態では受け付けられない変更（409。例: ソースガイドが無い資料が残る
+        // テーマの公開。issue #273）は、管理者が読みながら直せるようフォームの上に理由を出す
+        if (
+          error.type === ApiErrorType.VALIDATION_ERROR ||
+          error.status === HTTP_CONFLICT
+        ) {
+          setErrors({ form: error.message });
+        } else {
+          alert(`エラーが発生しました: ${error.message}`);
         }
-      );
-    } else {
-      const result = await apiClient.createTheme(
-        formData as CreateThemePayload
-      );
-
-      result.match(
-        () => {
-          navigate("/themes");
-        },
-        (error) => {
-          console.error("Form submission error:", error);
-
-          if (error.type === ApiErrorType.VALIDATION_ERROR) {
-            setErrors({ form: error.message });
-          } else {
-            alert(`エラーが発生しました: ${error.message}`);
-          }
-        }
-      );
-    }
+      }
+    );
 
     setIsSubmitting(false);
   };
 
   return (
-    <form onSubmit={handleSubmit} className="max-w-8xl">
-      {errors.form && (
-        <div className="bg-destructive/20 text-destructive-foreground p-4 rounded mb-4">
-          {errors.form}
-        </div>
+    <div className="max-w-8xl space-y-6">
+      <form id={formId} onSubmit={handleSubmit} className="space-y-6">
+        {errors.form && (
+          <div className="bg-destructive/20 text-destructive-foreground p-4 rounded mb-4">
+            {errors.form}
+          </div>
+        )}
+
+        <FormSection title="基本情報">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setIsDraftDialogOpen(true)}
+            >
+              AIで下書きを作る
+            </Button>
+            <p className="text-muted-foreground text-sm">
+              入力中のタイトル・説明・タグと、下の「参考資料」をもとに、タイトル・説明・タグの下書きを提案します。
+            </p>
+          </div>
+          <div className="mb-4">
+            <label
+              htmlFor="title"
+              className="block text-foreground font-medium mb-2"
+            >
+              タイトル
+              <span className="text-destructive ml-1">*</span>
+            </label>
+            <Input
+              id="title"
+              name="title"
+              value={formData.title as string}
+              onChange={handleChange}
+              className={errors.title ? "border-destructive" : ""}
+            />
+            {errors.title && (
+              <p className="text-destructive text-sm mt-1">{errors.title}</p>
+            )}
+          </div>
+
+          <div className="mb-4">
+            <label
+              htmlFor="description"
+              className="block text-foreground font-medium mb-2"
+            >
+              説明
+            </label>
+            <textarea
+              id="description"
+              name="description"
+              value={formData.description}
+              onChange={handleChange}
+              className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
+              rows={4}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="tagInput"
+              className="block text-foreground font-medium mb-2"
+            >
+              タグ
+              <span className="text-muted-foreground ml-1 text-sm">
+                (省略可)
+              </span>
+            </label>
+            <div className="flex gap-2 mb-2">
+              <Input
+                id="tagInput"
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                onKeyDown={handleTagKeyDown}
+                onBlur={addTag}
+                placeholder="タグを入力してEnterまたはカンマで追加"
+                className="flex-1"
+                maxLength={50}
+              />
+            </div>
+            {errors.tagInput && (
+              <p className="text-destructive text-sm mt-1">{errors.tagInput}</p>
+            )}
+            {getTags().length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {getTags().map((tag, index) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 border bg-primary-100 text-primary-800 rounded-full px-2 py-0.5 text-sm"
+                  >
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => removeTag(index)}
+                      className="text-primary-600 hover:text-primary-900"
+                      aria-label={`タグ「${tag}」を削除`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="公開設定"
+          description="ステータスを変えると、保存した時点で参加者からの見え方が変わります。"
+        >
+          <div className="mb-4">
+            <label
+              htmlFor="status"
+              className="block text-foreground font-medium mb-2"
+            >
+              ステータス
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                id="status"
+                name="status"
+                value={(formData as UpdateThemePayload).status ?? "draft"}
+                onChange={(e) =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    status: e.target.value as ThemeStatus,
+                  }))
+                }
+                className="h-10 px-3 py-2 border border-input rounded-md bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                {/* 保存済みステータス（現在）を先頭に固定表示 */}
+                <option value={savedStatus}>
+                  {THEME_STATUS_LABELS[savedStatus]}（現在）
+                </option>
+                {/* 遷移可能な次のステータス */}
+                {ALLOWED_NEXT_STATUSES[savedStatus].map((s) => (
+                  <option key={s} value={s}>
+                    {THEME_STATUS_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+              <p className="text-muted-foreground text-sm">
+                {STATUS_DESCRIPTIONS[savedStatus]}
+              </p>
+            </div>
+          </div>
+
+          {/* 取り下げた論点の表示（issue #272）。どのステータスでも変更できる */}
+          <div className="mt-4">
+            <div className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="showWithdrawnQuestions"
+                name="showWithdrawnQuestions"
+                checked={formData.showWithdrawnQuestions !== false}
+                onChange={handleChange}
+                className="h-4 w-4"
+              />
+              <label
+                htmlFor="showWithdrawnQuestions"
+                className="text-foreground font-medium"
+              >
+                取り下げた論点を参加者に見せる
+              </label>
+            </div>
+            <p className="text-muted-foreground text-sm mt-1">
+              チェックすると、管理者が取り下げた重要論点を、取り下げの理由と日付とともに参加者のテーマのページに表示します。
+              外しても、取り下げた論点と記録は残ります。
+            </p>
+          </div>
+        </FormSection>
+      </form>
+
+      {afterSections}
+
+      {isDraftDialogOpen && (
+        <ThemeDraftDialog
+          themeId={theme._id}
+          savedStatus={savedStatus}
+          current={{
+            title: formData.title ?? "",
+            description: formData.description ?? "",
+            tags: getTags(),
+          }}
+          onApply={(draft) => {
+            setFormData((prev) => ({
+              ...prev,
+              title: draft.title,
+              description: draft.description,
+              tags: draft.tags,
+            }));
+            setErrors((prev) => ({ ...prev, title: "" }));
+            setIsDraftDialogOpen(false);
+          }}
+          onClose={() => setIsDraftDialogOpen(false)}
+        />
       )}
 
-      <div className="mb-4">
-        <label
-          htmlFor="title"
-          className="block text-foreground font-medium mb-2"
-        >
-          タイトル
-          <span className="text-destructive ml-1">*</span>
-        </label>
-        <Input
-          id="title"
-          name="title"
-          value={formData.title as string}
-          onChange={handleChange}
-          className={errors.title ? "border-destructive" : ""}
-        />
-        {errors.title && (
-          <p className="text-destructive text-sm mt-1">{errors.title}</p>
-        )}
-      </div>
-
-      <div className="mb-4">
-        <label
-          htmlFor="description"
-          className="block text-foreground font-medium mb-2"
-        >
-          説明
-        </label>
-        <textarea
-          id="description"
-          name="description"
-          value={formData.description}
-          onChange={handleChange}
-          className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
-          rows={4}
-        />
-      </div>
-
-      <div className="mb-4">
-        <label
-          htmlFor="slug"
-          className="block text-foreground font-medium mb-2"
-        >
-          スラッグ
-          <span className="text-destructive ml-1">*</span>
-        </label>
-        <Input
-          id="slug"
-          name="slug"
-          value={formData.slug as string}
-          onChange={handleChange}
-          className={errors.slug ? "border-destructive" : ""}
-          placeholder="例: my-theme-slug"
-        />
-        {errors.slug && (
-          <p className="text-destructive text-sm mt-1">{errors.slug}</p>
-        )}
-      </div>
-
-      <div className="mb-4 flex items-center">
-        <input
-          type="checkbox"
-          id="isActive"
-          name="isActive"
-          checked={formData.isActive as boolean}
-          onChange={handleChange}
-          className="mr-2"
-        />
-        <label htmlFor="isActive" className="text-foreground">
-          アクティブ
-        </label>
-      </div>
-
-      <div className="mb-4">
-        <label
-          htmlFor="customPrompt"
-          className="block text-foreground font-medium mb-2"
-        >
-          AI プロンプト
-          <span className="text-muted-foreground ml-1 text-sm">(省略可)</span>
-        </label>
-        <textarea
-          id="customPrompt"
-          name="customPrompt"
-          value={(formData.customPrompt as string) || ""}
-          onChange={handleChange}
-          className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
-          rows={8}
-        />
-      </div>
-
-      <div className="mb-4 flex items-center">
-        <input
-          type="checkbox"
-          id="disableNewComment"
-          name="disableNewComment"
-          checked={formData.disableNewComment as boolean}
-          onChange={handleChange}
-          className="mr-2"
-        />
-        <label htmlFor="disableNewComment" className="text-foreground">
-          新規コメントを無効化
-        </label>
-      </div>
-
-      <div className="flex space-x-4">
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "送信中..." : isEdit ? "更新" : "作成"}
-        </Button>
+      {/* 保存バー。区分が縦に長くても押せるよう、画面下に固定する */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background py-3">
+        <p className="mr-auto text-sm text-muted-foreground">
+          「更新」で保存されるのは、基本情報と公開設定です。
+        </p>
         <Button
           type="button"
           variant="secondary"
@@ -431,379 +445,11 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, isEdit = false }) => {
         >
           キャンセル
         </Button>
+        <Button type="submit" form={formId} disabled={isSubmitting}>
+          {isSubmitting ? "送信中..." : "更新"}
+        </Button>
       </div>
-
-      {/* Sharp Questions Section - Only show in edit mode */}
-      {isEdit && theme?._id && (
-        <div className="mt-8">
-          <h2 className="text-xl font-semibold mb-4">
-            このテーマに紐づく重要論点
-          </h2>
-
-          {questionsError && (
-            <div className="mb-4 p-4 bg-destructive/20 border border-destructive/30 rounded-lg text-destructive-foreground text-sm">
-              <p className="flex items-center">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-5 w-5 mr-2"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  aria-label="エラーアイコン"
-                  role="img"
-                >
-                  <title>エラーアイコン</title>
-                  <path
-                    fillRule="evenodd"
-                    d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {questionsError}
-              </p>
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="mb-4 p-4 bg-success/80 border border-success/90 rounded-lg text-success-foreground text-sm">
-              <p className="flex items-center">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  className="h-5 w-5 mr-2"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  aria-label="成功アイコン"
-                  role="img"
-                >
-                  <title>成功アイコン</title>
-                  <path
-                    fillRule="evenodd"
-                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-                {successMessage}
-              </p>
-            </div>
-          )}
-
-          {/* Generation Button */}
-          <div className="mb-6 p-4 bg-background rounded-lg border border-border shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-semibold text-primary-dark mb-1">
-                  重要論点生成
-                </h3>
-                <p className="text-sm text-muted-foreground">
-                  課題データから新しい重要論点を生成します
-                </p>
-              </div>
-              <button
-                onClick={handleGenerateQuestions}
-                disabled={isGeneratingQuestions}
-                className="btn bg-primary text-primary-foreground px-4 py-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 text-sm whitespace-nowrap hover:bg-primary/90"
-                type="button"
-              >
-                {isGeneratingQuestions ? (
-                  <span className="flex items-center">
-                    <svg
-                      className="animate-spin -ml-1 mr-2 h-4 w-4 text-white"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      aria-label="読み込み中"
-                      role="img"
-                    >
-                      <title>読み込み中</title>
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      />
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      />
-                    </svg>
-                    生成中...
-                  </span>
-                ) : questions.length === 0 ? (
-                  "生成する"
-                ) : (
-                  "さらに生成する"
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Questions List */}
-          <div className="bg-background p-4 rounded-lg border border-border shadow-sm">
-            <h3 className="text-lg font-semibold mb-4 text-primary-dark">
-              重要論点一覧 ({questions.length})
-            </h3>
-            {isLoadingQuestions ? (
-              <div className="flex items-center justify-center p-8">
-                <div className="animate-pulse-slow flex space-x-2">
-                  <div className="w-2 h-2 bg-primary rounded-full" />
-                  <div className="w-2 h-2 bg-primary rounded-full" />
-                  <div className="w-2 h-2 bg-primary rounded-full" />
-                </div>
-              </div>
-            ) : questions.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-border">
-                  <thead className="bg-muted">
-                    <tr>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        見出し
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        重要論点
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        関連するproblem
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        作成日時
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        表示
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        イラストまとめ
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        論点まとめ
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-6 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider"
-                      >
-                        市民意見レポート
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-background divide-y divide-border">
-                    {questions.map((question) => (
-                      <tr
-                        key={question._id}
-                        className={`hover:bg-muted/50 cursor-pointer ${selectedQuestionId === question._id ? "bg-muted/30" : ""}`}
-                        onClick={() => setSelectedQuestionId(question._id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            setSelectedQuestionId(question._id);
-                          }
-                        }}
-                        tabIndex={0}
-                        aria-selected={selectedQuestionId === question._id}
-                      >
-                        <td className="px-6 py-4 whitespace-normal text-sm text-foreground font-medium">
-                          {question.tagLine}
-                        </td>
-                        <td className="px-6 py-4 whitespace-normal text-sm text-foreground">
-                          {question.questionText}
-                          {question.tags && question.tags.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1">
-                              {question.tags.map((tag) => (
-                                <span
-                                  key={tag}
-                                  className="border bg-primary-100 text-primary-800 rounded-full px-2 py-0.5 text-xs"
-                                >
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 whitespace-normal text-sm text-muted-foreground">
-                          {/* We would fetch related problems here in a real implementation */}
-                          <span className="text-muted-foreground italic">
-                            関連データは取得中...
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                          {formatDate(question.createdAt)}
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleToggleVisibility();
-                            }}
-                            className="px-3 py-1 bg-success/20 text-success-foreground rounded-full text-xs font-medium"
-                            type="button"
-                          >
-                            表示
-                          </button>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGenerateVisualReport(question._id, e);
-                            }}
-                            disabled={isGeneratingVisualReport[question._id]}
-                            className="px-3 py-1 bg-primary text-primary-foreground rounded-full text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90"
-                            type="button"
-                          >
-                            {isGeneratingVisualReport[question._id] ? (
-                              <span className="flex items-center">
-                                <svg
-                                  className="animate-spin -ml-1 mr-1 h-3 w-3"
-                                  xmlns="http://www.w3.org/2000/svg"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  aria-label="読み込み中"
-                                  role="img"
-                                >
-                                  <title>読み込み中</title>
-                                  <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                  />
-                                  <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                  />
-                                </svg>
-                                生成中
-                              </span>
-                            ) : (
-                              "更新する"
-                            )}
-                          </button>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGenerateDebateAnalysis(question._id, e);
-                            }}
-                            disabled={isGeneratingDebateAnalysis[question._id]}
-                            className="px-3 py-1 bg-primary text-primary-foreground rounded-full text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90"
-                            type="button"
-                          >
-                            {isGeneratingDebateAnalysis[question._id] ? (
-                              <span className="flex items-center">
-                                <svg
-                                  className="animate-spin -ml-1 mr-1 h-3 w-3"
-                                  xmlns="http://www.w3.org/2000/svg"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  aria-label="読み込み中"
-                                  role="img"
-                                >
-                                  <title>読み込み中</title>
-                                  <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                  />
-                                  <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                  />
-                                </svg>
-                                生成中
-                              </span>
-                            ) : (
-                              "更新する"
-                            )}
-                          </button>
-                        </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-sm">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGenerateReport(question._id, e);
-                            }}
-                            disabled={isGeneratingReports[question._id]}
-                            className="px-3 py-1 bg-primary text-primary-foreground rounded-full text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/90"
-                            type="button"
-                          >
-                            {isGeneratingReports[question._id] ? (
-                              <span className="flex items-center">
-                                <svg
-                                  className="animate-spin -ml-1 mr-1 h-3 w-3"
-                                  xmlns="http://www.w3.org/2000/svg"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  aria-label="読み込み中"
-                                  role="img"
-                                >
-                                  <title>読み込み中</title>
-                                  <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                  />
-                                  <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                                  />
-                                </svg>
-                                生成中
-                              </span>
-                            ) : (
-                              "更新する"
-                            )}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="p-6 text-center text-muted-foreground text-sm border border-dashed border-border rounded-lg">
-                <p>まだ重要論点が生成されていません</p>
-                <p className="mt-2 text-xs">
-                  上部の「生成する」ボタンから生成できます
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-    </form>
+    </div>
   );
 };
 

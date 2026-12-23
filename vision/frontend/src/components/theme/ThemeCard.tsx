@@ -4,11 +4,7 @@ interface ThemeCardProps {
   tags?: string[];
 }
 
-const ThemeCard = ({
-  title,
-  description,
-  tags = ["政策", "社会保障"],
-}: ThemeCardProps) => {
+const ThemeCard = ({ title, description, tags = [] }: ThemeCardProps) => {
   return (
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#94B9F9] to-[#9CE0E5] p-6">
       {/* 白色半透明オーバーレイ */}
@@ -18,10 +14,10 @@ const ThemeCard = ({
       <div className="absolute -top-[310px] -right-[250px] h-[550px] w-[550px] rounded-full border-[100px] border-white/40" />
 
       <div className="relative z-10 space-y-3">
-        {/* お題ラベル */}
+        {/* テーマラベル */}
         <div className="inline-flex items-center justify-center rounded px-4 py-0 bg-white">
           <span className="text-base font-normal text-zinc-800 tracking-[0.025em] leading-8">
-            お題
+            テーマ
           </span>
         </div>
 
@@ -31,23 +27,25 @@ const ThemeCard = ({
         </h1>
 
         {/* 説明文 */}
-        <p className="text-base font-normal leading-8 tracking-[0.025em] text-zinc-800">
+        <p className="whitespace-pre-line text-base font-normal leading-8 tracking-[0.025em] text-zinc-800">
           {description}
         </p>
 
-        {/* タグ */}
-        <div className="flex items-center gap-1">
-          {tags.map((tag) => (
-            <div
-              key={tag}
-              className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white px-3 py-0"
-            >
-              <span className="text-xs font-normal leading-6 tracking-[0.025em] text-zinc-500">
-                {tag}
-              </span>
-            </div>
-          ))}
-        </div>
+        {/* タグ（設定されている場合のみ表示） */}
+        {tags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {tags.map((tag) => (
+              <div
+                key={tag}
+                className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white px-3 py-0"
+              >
+                <span className="text-sm font-normal leading-6 tracking-[0.025em] text-zinc-500">
+                  {tag}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

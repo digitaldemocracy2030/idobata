@@ -7,9 +7,10 @@ import { Button } from "../ui/button";
 interface ThemeTableProps {
   themes: Theme[];
   onDelete: (id: string) => void;
+  onExport: (id: string) => void;
 }
 
-const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete }) => {
+const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete, onExport }) => {
   const formatDate = (dateString?: string) => {
     if (!dateString) return "N/A";
     return new Date(dateString).toLocaleString("ja-JP");
@@ -25,7 +26,6 @@ const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete }) => {
         <thead>
           <tr className="bg-muted">
             <th className="py-2 px-4 border-b text-left">タイトル</th>
-            <th className="py-2 px-4 border-b text-left">スラッグ</th>
             <th className="py-2 px-4 border-b text-left">ステータス</th>
             <th className="py-2 px-4 border-b text-left">作成日時</th>
             <th className="py-2 px-4 border-b text-center">アクション</th>
@@ -35,7 +35,7 @@ const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete }) => {
           {themes.length === 0 ? (
             <tr>
               <td
-                colSpan={5}
+                colSpan={4}
                 className="py-4 text-center text-muted-foreground"
               >
                 テーマがありません
@@ -45,16 +45,23 @@ const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete }) => {
             themes.map((theme) => (
               <tr key={theme._id} className="hover:bg-muted/50">
                 <td className="py-2 px-4 border-b">{theme.title}</td>
-                <td className="py-2 px-4 border-b">{theme.slug}</td>
                 <td className="py-2 px-4 border-b">
                   <span
-                    className={`inline-block px-2 py-1 rounded-full text-xs ${
-                      theme.isActive
-                        ? "bg-success/20 text-success-foreground"
-                        : "bg-muted/50 text-muted-foreground"
+                    className={`inline-block px-2 py-1 rounded-full text-sm ${
+                      theme.status === "active"
+                        ? "bg-success/20 text-success"
+                        : theme.status === "closed"
+                          ? "bg-destructive/20 text-destructive"
+                          : "bg-muted/50 text-muted-foreground"
                     }`}
                   >
-                    {theme.isActive ? "アクティブ" : "非アクティブ"}
+                    {theme.status === "active"
+                      ? "公開中"
+                      : theme.status === "closed"
+                        ? "終了"
+                        : theme.status === "archived"
+                          ? "アーカイブ"
+                          : "下書き"}
                   </span>
                 </td>
                 <td className="py-2 px-4 border-b">
@@ -64,6 +71,9 @@ const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete }) => {
                   <Link to={`/themes/${theme._id}`}>
                     <Button variant="secondary">編集</Button>
                   </Link>
+                  <Button variant="outline" onClick={() => onExport(theme._id)}>
+                    エクスポート
+                  </Button>
                   {allowDeleteTheme && (
                     <Button
                       variant="destructive"

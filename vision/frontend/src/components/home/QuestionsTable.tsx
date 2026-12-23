@@ -30,10 +30,10 @@ const QuestionsTable = ({ questions }: QuestionsTableProps) => {
           <div className="flex items-center justify-start gap-4 mb-4">
             <img
               src="/images/home-themes.png"
-              alt="お題リスト"
+              alt="重要論点リスト"
               className="w-10 h-10"
             />
-            <h2 className="text-2xl font-bold text-gray-900">お題リスト</h2>
+            <h2 className="text-2xl font-bold text-gray-900">重要論点リスト</h2>
           </div>
         </div>
 
@@ -57,7 +57,7 @@ const QuestionsTable = ({ questions }: QuestionsTableProps) => {
                           {question.description}
                         </h3>
                       </div>
-                      <div className="w-full md:w-[30%] flex items-center justify-between text-xs text-gray-600 bg-white p-4 md:h-full rounded-b-lg md:rounded-b-none md:rounded-r-lg">
+                      <div className="w-full md:w-[30%] flex items-center justify-between text-sm text-gray-600 bg-white p-4 md:h-full rounded-b-lg md:rounded-b-none md:rounded-r-lg">
                         <div className="flex items-center gap-2 md:gap-4">
                           <div className="flex items-center gap-1">
                             <span>参加人数</span>

@@ -608,3 +608,140 @@
   margin-top: 1em;
   margin-bottom: 1em;
 }
+
+/*
+ * 生成されたレポートの印刷（issue #253）
+ *
+ * src/lib/printReport.ts が印刷中だけ body に data-print-target を設定する。
+ * そのあいだは、冒頭の見出し（data-print-header）と印刷対象のレポートのカード（data-print-section）だけを、
+ * 画面のカードの装飾を外した紙の資料の体裁で印刷する。
+ * data-print-target がない通常の印刷（Ctrl+P など）には影響しない。
+ *
+ * Chrome は1ページに収まらない iframe（イラスト要約）を次のページの先頭へ送る。
+ * iframe の前に見出しなどが残ると、そのページが空白になるため、イラスト要約の前には何も置かない。
+ */
+@media print {
+  /*
+   * 次のものを隠す
+   * - 見出しもカードも含まない要素（ヘッダー・フッター・チャット・ほかの欄）
+   * - 対象ではないカード。「すべて」のときは、未生成のカードだけ
+   * - ボタンやぼかし
+   */
+  body[data-print-target]
+    :not(:has([data-print-section], [data-print-header])):not(
+      [data-print-section],
+      [data-print-header]
+    ):not(:is([data-print-section], [data-print-header]) *),
+  body[data-print-target="debate"]
+    [data-print-section]:not([data-print-section="debate"]),
+  body[data-print-target="opinion"]
+    [data-print-section]:not([data-print-section="opinion"]),
+  body[data-print-target="illustration"]
+    [data-print-section]:not([data-print-section="illustration"]),
+  body[data-print-target="all"] [data-print-section][data-print-empty],
+  body[data-print-target] [data-print-hide] {
+    display: none !important;
+  }
+
+  /*
+   * 見出しとカードを囲む要素は、余白や横並び（PC の画面幅での2列表示など）をやめ、用紙の幅いっぱいに縦に並べる。
+   * 横並びのままだと、隣の欄を隠したときにカードの幅が文字1つ分まで縮む
+   */
+  body[data-print-target]
+    :has([data-print-section], [data-print-header]):not(
+      [data-print-section],
+      [data-print-header]
+    ) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* 冒頭の見出し: テーマ名と設問 */
+  body[data-print-target] [data-print-header] {
+    display: block !important;
+    margin-bottom: 18pt;
+    padding-bottom: 10pt;
+    border-bottom: 0.75pt solid #9ca3af;
+    color: #111827;
+  }
+
+  /*
+   * イラスト要約だけを印刷するときは、冒頭の見出しを出さない（イラスト要約が自分の見出しを持つため）。
+   * 上の display: block !important より後に、同じ詳細度で書いて打ち消す
+   */
+  body[data-print-target="illustration"] [data-print-header] {
+    display: none !important;
+  }
+
+  body[data-print-target] [data-print-header-theme] {
+    font-size: 10pt;
+    color: #4b5563;
+  }
+
+  body[data-print-target] [data-print-header-question] {
+    margin-top: 4pt;
+    font-size: 20pt;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  /*
+   * カード: 背景・角丸・枠・余白を外し、本文だけを紙面に流す。
+   * イラスト要約の枠（上辺4px）が残ると、iframe の上に要素があることになり、iframe が次のページへ送られる
+   */
+  body[data-print-target] [data-print-section],
+  body[data-print-target] [data-print-section] > div {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    color: #111827;
+  }
+
+  body[data-print-target] [data-print-section] {
+    margin-bottom: 24pt !important;
+  }
+
+  /* レポート名: 用紙の幅いっぱいに下線を引いた見出しにする（設問より小さく、本文の見出しより大きく） */
+  body[data-print-target] [data-print-section] h3 {
+    width: 100%;
+    margin-bottom: 12pt;
+    padding-bottom: 4pt;
+    border-bottom: 1.5pt solid #111827;
+    font-size: 18pt;
+  }
+
+  /* 「すべて」のときは、レポートごとに改ページする */
+  body[data-print-target="all"]
+    [data-print-section]:not([data-print-empty])
+    ~ [data-print-section]:not([data-print-empty]) {
+    break-before: page;
+  }
+
+  /* 折りたたんだ本文を全文表示する */
+  body[data-print-target] [data-print-expand] {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* イラスト要約の iframe は、用紙の中央に置く（幅は printReport が固定する） */
+  body[data-print-target] [data-print-section] iframe {
+    display: block;
+    margin: 0 auto;
+  }
+
+  /* 生成されたレポートの色（イラスト要約の配色を含む）も印刷する */
+  body[data-print-target] [data-print-section] {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

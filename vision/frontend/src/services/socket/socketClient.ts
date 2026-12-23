@@ -1,20 +1,57 @@
 import { Socket, io } from "socket.io-client";
 import type { Problem, Solution } from "../../types";
+import { userIdManager } from "../../utils/userIdManager";
+import { siteTokenStore } from "../auth/siteTokenStore";
+
+/**
+ * サーバーがログイン必須のために接続を拒否したときのエラーメッセージ
+ * （バックエンドの middleware/siteLoginGuard.ts の SOCKET_UNAUTHORIZED_MESSAGE と一致させる）
+ */
+const SOCKET_UNAUTHORIZED_MESSAGE = "unauthorized";
+
+/**
+ * 抽出イベントを送ったルームの種類
+ * - "thread": スレッドのルーム。スレッドの持ち主だけが購読できるため、自分の発言から抽出されたもの
+ * - "theme": テーマのルーム。テーマを見ている全員に届く（他の参加者の発言から抽出されたもの）
+ */
+type ExtractionRoom = "theme" | "thread";
 
 export interface NewExtractionEvent {
   type: "problem" | "solution";
   data: Problem | Solution;
+  room: ExtractionRoom;
 }
 
 export interface ExtractionUpdateEvent {
   type: "problem" | "solution";
   data: Problem | Solution;
+  room: ExtractionRoom;
 }
 
 type NewExtractionCallback = (event: NewExtractionEvent) => void;
 type ExtractionUpdateCallback = (event: ExtractionUpdateEvent) => void;
 type DisconnectCallback = () => void;
 type ConnectCallback = () => void;
+
+/**
+ * API のベース URL から、Socket.IO の接続先にするオリジンを取り出す
+ *
+ * 目的: Socket.IO のクライアントは URL のパスを名前空間と解釈する。
+ *       ベース URL が `https://example.com/api/idea` のようにパスを含むと、
+ *       存在しない名前空間 `/api/idea` に参加しようとしてサーバーに拒否される（Invalid namespace）。
+ *       そのため、パスを除いたオリジンだけを返す。
+ * 注意: ベース URL が空文字の場合は、空文字のまま返す（Socket.IO はページと同じオリジンに接続する）。
+ *       `/api/idea` のような相対 URL は、ページのオリジンを基準に解決する。
+ *       不正な URL の場合は URL コンストラクタが例外を投げる（設定ミスを早期に知らせるため）。
+ * @param baseUrl - 環境変数 VITE_API_BASE_URL の値
+ * @returns Socket.IO に渡す接続先のオリジン
+ */
+function toSocketOrigin(baseUrl: string): string {
+  if (baseUrl === "") {
+    return "";
+  }
+  return new URL(baseUrl, window.location.origin).origin;
+}
 
 class SocketClient {
   private socket: Socket | null = null;
@@ -25,6 +62,8 @@ class SocketClient {
   private isConnected = false;
   private currentThemeId: string | null = null;
   private currentThreadId: string | null = null;
+  /** 直近の接続で渡したトークン（ログインせずに接続した場合は null） */
+  private handshakeToken: string | null = null;
 
   constructor() {
     this.setupSocket();
@@ -39,22 +78,48 @@ class SocketClient {
       typeof import.meta.env !== "undefined"
         ? import.meta.env.VITE_API_BASE_URL || ""
         : "";
-    this.socket = io(baseUrl, {
+    this.socket = io(toSocketOrigin(baseUrl), {
       autoConnect: false,
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionAttempts: 5,
+      // WebSocket のみに限定（サーバー側設定と一致させること）
+      // polling フォールバックを無効化し、接続安定性を高める
+      transports: ["websocket"],
+      // ポータルにログインしていればトークンを渡す。ソケットはログイン前に作られるため、
+      // 値ではなく関数を渡し、接続（再接続）のたびにその時点のトークンを読む
+      auth: (callback) => {
+        const { token } = siteTokenStore.getSnapshot();
+        this.handshakeToken = token;
+        callback(token ? { token } : {});
+      },
+    });
+
+    // ログイン必須のサーバーに拒否されたら、ログイン画面に切り替える。
+    // 拒否されたのは接続時に渡したトークンなので、その値を伝える（その後にログインし直していれば何もしない）
+    this.socket.on("connect_error", (error: Error) => {
+      if (error.message === SOCKET_UNAUTHORIZED_MESSAGE) {
+        siteTokenStore.handleUnauthorized(this.handshakeToken);
+      }
     });
 
     this.socket.on("connect", () => {
       console.log("Socket connected:", this.socket?.id);
       this.isConnected = true;
 
+      // 接続/再接続時は subscribeToTheme/subscribeToThread を経由せず直接 emit する。
+      // subscribeToTheme は「すでに購読済みなら skip」するガードがあるため、
+      // currentThemeId がセット済みのまま接続すると subscribe-theme が送信されない。
       if (this.currentThemeId) {
-        this.subscribeToTheme(this.currentThemeId);
+        this.socket?.emit("subscribe-theme", this.currentThemeId);
+        console.log(`Subscribed to theme on connect: ${this.currentThemeId}`);
       }
       if (this.currentThreadId) {
-        this.subscribeToThread(this.currentThreadId);
+        this.socket?.emit(
+          "subscribe-thread",
+          this.createThreadSubscription(this.currentThreadId)
+        );
+        console.log(`Subscribed to thread on connect: ${this.currentThreadId}`);
       }
 
       for (const callback of this.connectCallbacks) {
@@ -88,6 +153,19 @@ class SocketClient {
         callback(event);
       }
     });
+  }
+
+  /**
+   * スレッドのルームの購読要求を作る
+   *
+   * 注意: サーバーは、スレッドの持ち主の userId を示したときだけ購読を許可する。
+   *       スレッド ID だけでは、他の参加者の抽出結果を受け取れないようにするため。
+   */
+  private createThreadSubscription(threadId: string): {
+    threadId: string;
+    userId: string;
+  } {
+    return { threadId, userId: userIdManager.getUserId() };
   }
 
   connect(): void {
@@ -125,7 +203,10 @@ class SocketClient {
     }
 
     if (this.socket && this.isConnected) {
-      this.socket.emit("subscribe-thread", threadId);
+      this.socket.emit(
+        "subscribe-thread",
+        this.createThreadSubscription(threadId)
+      );
       this.currentThreadId = threadId;
       console.log(`Subscribed to thread: ${threadId}`);
     } else {
