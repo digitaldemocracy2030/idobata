@@ -23,7 +23,10 @@ import {
   resolveEmbeddingModel,
   updateLlmSettings,
 } from "../../services/llmConnectionService.js";
-import { importLlmSettingsFromEnv } from "../../services/llmEnvImport.js";
+import {
+  importLlmSettingsFromEnv,
+  listUnusedLlmEnvNames,
+} from "../../services/llmEnvImport.js";
 import {
   DB_STARTUP_TIMEOUT_MS,
   connectTestDb,
@@ -281,5 +284,29 @@ describe("取り込まない場合", () => {
     expect(result.status).toBe("already-configured");
     const settings = await readBack();
     expect(settings.llm.hasApiKey).toBe(false);
+  });
+});
+
+describe("使われていない .env の名前（管理画面の「.env から消してかまいません」の案内）", () => {
+  /** v1.0 の .env の例（社内の窓口） */
+  const v1Env = {
+    LLM_BASE_URL: "https://llm-gateway.example.com/v1",
+    LLM_API_KEY: "sk-company-gateway-key-0123456789",
+  };
+
+  it("DB に設定があれば、値の入った LLM の環境変数の名前を返す", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-管理画面で登録したキー" },
+    });
+
+    await expect(listUnusedLlmEnvNames(v1Env)).resolves.toEqual([
+      "LLM_BASE_URL",
+      "LLM_API_KEY",
+    ]);
+  });
+
+  it("DB に設定が無い（取り込みに失敗した）ときは、消してよいと案内しない（移行元を消させないため）", async () => {
+    // 前提: SYSTEM_CONFIG_ENCRYPTION_KEY が無いなどで、起動時の取り込みが保存の前に失敗した
+    await expect(listUnusedLlmEnvNames(v1Env)).resolves.toEqual([]);
   });
 });

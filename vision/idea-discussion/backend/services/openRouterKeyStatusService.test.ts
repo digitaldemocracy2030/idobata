@@ -9,11 +9,21 @@ import axios from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("axios", () => ({ default: { get: vi.fn() } }));
-vi.mock("./llmConnectionService.js", () => ({
-  getLlmConnection: vi.fn(),
-}));
+vi.mock("./llmConnectionService.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./llmConnectionService.js")>();
+  return {
+    LlmApiKeyNotConfiguredError: actual.LlmApiKeyNotConfiguredError,
+    getLlmConnection: vi.fn(),
+    getLlmProviderKind: vi.fn(),
+  };
+});
 
-import { getLlmConnection } from "./llmConnectionService.js";
+import {
+  LlmApiKeyNotConfiguredError,
+  getLlmConnection,
+  getLlmProviderKind,
+} from "./llmConnectionService.js";
 import {
   NotOpenRouterConnectionError,
   getOpenRouterCreditStatus,
@@ -40,6 +50,7 @@ const keyResponse = (data: Record<string, unknown>) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(getLlmProviderKind).mockResolvedValue("openrouter");
   vi.mocked(getLlmConnection).mockResolvedValue({
     kind: "openrouter",
     baseURL: "https://openrouter.ai/api/v1",
@@ -50,6 +61,7 @@ beforeEach(() => {
 describe("OpenRouter 以外の接続先（Issue #552）", () => {
   // 前提: LLM の接続先に、社内の OpenAI 互換の窓口を選んでいる
   beforeEach(() => {
+    vi.mocked(getLlmProviderKind).mockResolvedValue("openai-compatible");
     vi.mocked(getLlmConnection).mockResolvedValue({
       kind: "openai-compatible",
       baseURL: "https://llm-gateway.example.com/v1",
@@ -70,6 +82,20 @@ describe("OpenRouter 以外の接続先（Issue #552）", () => {
       NotOpenRouterConnectionError
     );
     expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("その接続先のキーを削除した後も、キーが無いエラーではなく NotOpenRouterConnectionError にする", async () => {
+    // 前提: OpenAI 互換の接続先のまま、管理画面で API キーを削除した
+    vi.mocked(getLlmConnection).mockRejectedValue(
+      new LlmApiKeyNotConfiguredError()
+    );
+
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
   });
 });
 

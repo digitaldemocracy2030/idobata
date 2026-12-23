@@ -26,6 +26,7 @@ import {
 } from "vitest";
 import SystemConfig from "../../models/SystemConfig.js";
 import {
+  EmbeddingModelNotAllowedError,
   EmbeddingModelNotConfiguredError,
   LlmApiKeyNotConfiguredError,
   LlmModelNotConfiguredError,
@@ -36,6 +37,7 @@ import {
   invalidateLlmSettingsCache,
   readLlmSettingsForDisplay,
   resolveEmbeddingModel,
+  resolveEmbeddingTarget,
   resolveTierModel,
   updateLlmSettings,
 } from "../../services/llmConnectionService.js";
@@ -402,6 +404,7 @@ describe("画面に出す設定", () => {
       kind: "openai-compatible",
       baseUrl: "https://llm-gateway.example.com/v1",
       hasApiKey: true,
+      apiKeyUnreadable: false,
       apiKeyMasked: "...cdef",
     });
     expect(display.models).toEqual({
@@ -414,6 +417,7 @@ describe("画面に出す設定", () => {
       kind: null,
       baseUrl: null,
       hasApiKey: false,
+      apiKeyUnreadable: false,
       apiKeyMasked: null,
       model: null,
     });
@@ -429,6 +433,7 @@ describe("画面に出す設定", () => {
       kind: "openrouter",
       baseUrl: null,
       hasApiKey: false,
+      apiKeyUnreadable: false,
       apiKeyMasked: null,
     });
   });
@@ -546,5 +551,193 @@ describe("同時に保存したとき", () => {
       baseURL: "https://gateway-b.example.com/v1",
       apiKey: "sk-窓口Bのキー",
     });
+  });
+});
+
+describe("埋め込みの保存先（モデルとコレクション名）", () => {
+  /** テーマの ID（24 桁の 16 進数） */
+  const themeId = "65a1b2c3d4e5f60718293a4b";
+
+  /** ChromaDB のコレクション名の決まり（3〜63 文字、英数字で始まり英数字で終わる、使えるのは英数字・「.」「_」「-」） */
+  const isValidChromaName = (name: string) =>
+    name.length >= 3 &&
+    name.length <= 63 &&
+    /^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$/.test(name) &&
+    !name.includes("..");
+
+  /** OpenAI 互換の接続先に、埋め込みのモデルを登録する */
+  const registerGateway = async (baseUrl: string, model: string) => {
+    await updateLlmSettings({
+      llm: { kind: "openai-compatible", baseUrl, apiKey: "sk-窓口のキー" },
+      embedding: { useLlmConnection: true, model },
+    });
+  };
+
+  it("OpenRouter では、以前の版と同じコレクション名にする", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(
+      resolveEmbeddingTarget(themeId, "openai/text-embedding-3-small")
+    ).resolves.toEqual({
+      model: "openai/text-embedding-3-small",
+      collectionName: `${themeId}_openai_text-embedding-3-small`,
+    });
+  });
+
+  it("OpenRouter では、選べるモデルの一覧に無いモデルの指定を断る", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(
+      resolveEmbeddingTarget(themeId, null, "社内-埋め込みモデル")
+    ).rejects.toBeInstanceOf(EmbeddingModelNotAllowedError);
+    // 対照: 一覧にあるモデルの指定は受け付ける
+    await expect(
+      resolveEmbeddingTarget(themeId, null, "openai/text-embedding-3-large")
+    ).resolves.toMatchObject({ model: "openai/text-embedding-3-large" });
+  });
+
+  it("OpenRouter 以外では、登録したモデルの指定を受け付け（検索・クラスタリングの画面が送る）、別のモデルは断る", async () => {
+    await registerGateway(
+      "https://llm-gateway.example.com/v1",
+      "embedding-deploy-01"
+    );
+
+    await expect(
+      resolveEmbeddingTarget(themeId, null, "embedding-deploy-01")
+    ).resolves.toMatchObject({ model: "embedding-deploy-01" });
+    await expect(
+      resolveEmbeddingTarget(themeId, null, "openai/text-embedding-3-small")
+    ).rejects.toBeInstanceOf(EmbeddingModelNotAllowedError);
+  });
+
+  it("OpenRouter 以外では、同じモデル名でも接続先が違えば別のコレクションにする（作り直しを生成済みとして飛ばさないため）", async () => {
+    await registerGateway(
+      "https://gateway-a.example.com/v1",
+      "embedding-deploy-01"
+    );
+    const onA = await resolveEmbeddingTarget(themeId, null);
+    await registerGateway(
+      "https://gateway-b.example.com/v1",
+      "embedding-deploy-01"
+    );
+    const onB = await resolveEmbeddingTarget(themeId, null);
+
+    expect(onA.collectionName).not.toBe(onB.collectionName);
+    expect(isValidChromaName(onA.collectionName)).toBe(true);
+    expect(onA.collectionName.startsWith(`${themeId}_`)).toBe(true);
+  });
+
+  it("OpenRouter 以外では、ChromaDB に使えない文字だけが違うモデル名を、別のコレクションにする", async () => {
+    await registerGateway(
+      "http://ollama.internal:11434/v1",
+      "nomic-embed-text:latest"
+    );
+    const withColon = await resolveEmbeddingTarget(themeId, null);
+    await registerGateway(
+      "http://ollama.internal:11434/v1",
+      "nomic-embed-text_latest"
+    );
+    const withUnderscore = await resolveEmbeddingTarget(themeId, null);
+
+    expect(withColon.collectionName).not.toBe(withUnderscore.collectionName);
+    expect(isValidChromaName(withColon.collectionName)).toBe(true);
+  });
+
+  it("OpenRouter 以外で長いモデル名でも、ChromaDB の名前の長さに収める", async () => {
+    await registerGateway(
+      "https://my-resource.openai.azure.com",
+      "とても長い名前の埋め込みのデプロイ-text-embedding-3-large-2026-12-23-production"
+    );
+
+    const { collectionName } = await resolveEmbeddingTarget(themeId, null);
+    expect(isValidChromaName(collectionName)).toBe(true);
+  });
+});
+
+describe("暗号化の鍵が変わって、保存済みのキーを復号できないとき", () => {
+  /** 前の暗号化の鍵（変わる前） */
+  const OLD_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString("base64");
+
+  /** 前の鍵でキーを保存し、そのあと鍵を今のものに戻す */
+  const saveWithOldEncryptionKey = async (
+    update: Parameters<typeof updateLlmSettings>[0]
+  ) => {
+    process.env.SYSTEM_CONFIG_ENCRYPTION_KEY = OLD_ENCRYPTION_KEY;
+    try {
+      await updateLlmSettings(update);
+    } finally {
+      process.env.SYSTEM_CONFIG_ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
+      invalidateLlmSettingsCache();
+    }
+  };
+
+  it("画面に出す設定は、キーがあるが読めないことを返す（エラーにしない）", async () => {
+    await saveWithOldEncryptionKey({
+      llm: { kind: "openrouter", apiKey: "sk-or-前の鍵で保存したキー" },
+    });
+
+    const display = await readLlmSettingsForDisplay();
+    expect(display.llm).toMatchObject({
+      hasApiKey: true,
+      apiKeyUnreadable: true,
+      apiKeyMasked: null,
+    });
+  });
+
+  it("新しいキーを入れれば、LLM のキーを登録し直せる", async () => {
+    await saveWithOldEncryptionKey({
+      llm: { kind: "openrouter", apiKey: "sk-or-前の鍵で保存したキー" },
+    });
+
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-登録し直したキー" },
+    });
+
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      apiKey: "sk-or-登録し直したキー",
+    });
+    await expect(readLlmSettingsForDisplay()).resolves.toMatchObject({
+      llm: { apiKeyUnreadable: false },
+    });
+  });
+
+  it("埋め込みの別の接続先のキーも、新しいキーを入れれば登録し直せる", async () => {
+    await saveWithOldEncryptionKey({
+      llm: { kind: "openrouter", apiKey: "sk-or-前の鍵で保存したキー" },
+      embedding: {
+        useLlmConnection: false,
+        kind: "openai-compatible",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-埋め込みの前のキー",
+        model: "text-embedding-3-small",
+      },
+    });
+
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-登録し直したキー" },
+      embedding: {
+        useLlmConnection: false,
+        kind: "openai-compatible",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-埋め込みの新しいキー",
+        model: "text-embedding-3-small",
+      },
+    });
+
+    await expect(getEmbeddingConnection()).resolves.toMatchObject({
+      apiKey: "sk-埋め込みの新しいキー",
+    });
+  });
+
+  it("対照: 呼び出しに使うときは、読めないキーを無いものとせずエラーで止める", async () => {
+    await saveWithOldEncryptionKey({
+      llm: { kind: "openrouter", apiKey: "sk-or-前の鍵で保存したキー" },
+    });
+
+    await expect(getLlmConnection()).rejects.toThrow();
   });
 });

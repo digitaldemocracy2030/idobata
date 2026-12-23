@@ -25,6 +25,7 @@ import {
 } from "../constants/themeDraft.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
+import { LlmModelNotConfiguredError } from "../services/llmConnectionService.js";
 import {
   AI_CREDIT_LIMIT_EXCEEDED_CODE,
   LlmCreditLimitExceededError,
@@ -155,6 +156,13 @@ export const createThemeDraft = async (req: Request, res: Response) => {
           message:
             "OpenRouter の APIキーの利用上限に達しているため、AIで下書きを作れません。",
           code: AI_CREDIT_LIMIT_EXCEEDED_CODE,
+        });
+      }
+      // 段のモデルが未登録（OpenRouter 以外の接続先）も、再試行しても直らないので設定の登録を案内する
+      if (error instanceof LlmModelNotConfiguredError) {
+        return res.status(503).json({
+          message:
+            "AIで下書きを作るモデルが登録されていません。管理画面のシステム設定で、標準の段のモデルを登録してください。",
         });
       }
       return res.status(502).json({

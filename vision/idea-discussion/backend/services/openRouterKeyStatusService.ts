@@ -13,7 +13,10 @@
  *             https://openrouter.ai/docs/api-reference/limits
  */
 import axios from "axios";
-import { getLlmConnection } from "./llmConnectionService.js";
+import {
+  getLlmConnection,
+  getLlmProviderKind,
+} from "./llmConnectionService.js";
 
 /**
  * LLM の接続先が OpenRouter でないため、OpenRouter の利用額・上限を問い合わせられないことを表すエラー
@@ -160,10 +163,11 @@ function parseKeyInfo(data: Record<string, unknown>): OpenRouterKeyInfo {
  * @throws APIキーが未設定・OpenRouter への通信に失敗・応答に data が無い場合
  */
 async function fetchKeyData(): Promise<Record<string, unknown>> {
-  const connection = await getLlmConnection();
-  if (connection.kind !== "openrouter") {
+  // キーの有無より先に種類を見る（OpenRouter 以外の接続先でキーを消した後も、「当てはまらない」と返すため）
+  if ((await getLlmProviderKind()) !== "openrouter") {
     throw new NotOpenRouterConnectionError();
   }
+  const connection = await getLlmConnection();
   const response = await axios.get(OPENROUTER_KEY_ENDPOINT, {
     headers: { Authorization: `Bearer ${connection.apiKey}` },
     timeout: OPENROUTER_KEY_TIMEOUT_MS,

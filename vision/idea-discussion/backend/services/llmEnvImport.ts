@@ -85,6 +85,21 @@ const isAlreadyConfigured = (doc: ISystemConfig | null): boolean =>
   Boolean(doc?.openrouterApiKey || doc?.llmProvider || doc?.envImportedAt);
 
 /**
+ * 使われていない（.env から消してよい）LLM・埋め込みの環境変数の名前を返す（管理画面の案内に使う）
+ * DB に設定が無いとき（起動時の取り込みが失敗したとき）は、空にする。
+ * 消してよいと案内すると、まだ DB に入っていない移行元を消させてしまうため。
+ * @param env - 環境変数（テストで差し替えるために受け取る）
+ */
+export async function listUnusedLlmEnvNames(
+  env: NodeJS.ProcessEnv = process.env
+): Promise<string[]> {
+  const setNames = listSetLlmEnvNames(env);
+  if (setNames.length === 0) return [];
+  const doc = await SystemConfig.findOne().lean<ISystemConfig>();
+  return isAlreadyConfigured(doc) ? setNames : [];
+}
+
+/**
  * .env の LLM・埋め込みの設定を、DB に1回だけ取り込む（server.ts が起動時に呼ぶ）
  * @param env - 環境変数（テストで差し替えるために受け取る）
  * @throws LlmSettingsValidationError .env の URL が正しくない場合（何も保存しない）

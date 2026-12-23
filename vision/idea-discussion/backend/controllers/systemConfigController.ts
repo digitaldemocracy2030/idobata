@@ -30,7 +30,7 @@ import {
   readLlmSettingsForDisplay,
   updateLlmSettings,
 } from "../services/llmConnectionService.js";
-import { listSetLlmEnvNames } from "../services/llmEnvImport.js";
+import { listUnusedLlmEnvNames } from "../services/llmEnvImport.js";
 import {
   NotOpenRouterConnectionError,
   getOpenRouterCreditStatus,
@@ -128,7 +128,7 @@ const parseSettingsUpdate = (body: unknown): LlmSettingsUpdate => {
 /** 管理画面に返す設定（.env に残った LLM の設定の名前を添える） */
 const buildSettingsResponse = async () => ({
   ...(await readLlmSettingsForDisplay()),
-  unusedEnvNames: listSetLlmEnvNames(),
+  unusedEnvNames: await listUnusedLlmEnvNames(),
 });
 
 /** 予期しないエラーを 500 で返す */

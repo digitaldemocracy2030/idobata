@@ -58,13 +58,32 @@ vi.mock("../models/QuestionLink.js", () => ({
   },
 }));
 
-// 埋め込みモデルの解決のモック。既定は OpenRouter（テーマの選択か既定のモデルを使う。Issue #552）
-vi.mock("../services/llmConnectionService.js", () => ({
-  resolveEmbeddingModel: vi.fn(
-    async (themeModel: string | null | undefined) =>
-      themeModel ?? "openai/text-embedding-3-small"
-  ),
-}));
+// 埋め込みのモデルと保存先の解決のモック。既定は OpenRouter（指定かテーマの選択か既定のモデルを使い、
+// コレクション名は以前の版と同じ。Issue #552）。エラーの型は本物を使う
+vi.mock("../services/llmConnectionService.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../services/llmConnectionService.js")
+    >();
+  const { deriveCollectionName } = await import(
+    "../utils/embeddingCollectionName.js"
+  );
+  return {
+    EmbeddingModelNotAllowedError: actual.EmbeddingModelNotAllowedError,
+    EmbeddingModelNotConfiguredError: actual.EmbeddingModelNotConfiguredError,
+    resolveEmbeddingTarget: vi.fn(
+      async (
+        themeId: string,
+        themeModel: string | null | undefined,
+        requestedModel?: string
+      ) => {
+        const model =
+          requestedModel ?? themeModel ?? "openai/text-embedding-3-small";
+        return { model, collectionName: deriveCollectionName(themeId, model) };
+      }
+    ),
+  };
+});
 
 // embeddingService のモック
 vi.mock("../services/embedding/embeddingService.js", () => ({
@@ -75,16 +94,26 @@ vi.mock("../services/embedding/embeddingService.js", () => ({
 }));
 
 import {
+  clusterTheme,
   generateQuestionEmbeddings,
   generateThemeEmbeddings,
+  searchTheme,
 } from "../controllers/embeddingController.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
-import { generateEmbeddings } from "../services/embedding/embeddingService.js";
-import { resolveEmbeddingModel } from "../services/llmConnectionService.js";
+import {
+  clusterVectors,
+  generateEmbeddings,
+  generateTransientEmbedding,
+  searchVectors,
+} from "../services/embedding/embeddingService.js";
+import {
+  EmbeddingModelNotAllowedError,
+  resolveEmbeddingTarget,
+} from "../services/llmConnectionService.js";
 import {
   type FakeQuestionLink,
   fakeQuery,
@@ -109,6 +138,8 @@ const テーマID = "6507f1f77bcf86cd799439011";
 const 質問ID = "6607f1f77bcf86cd799439022";
 const デフォルトコレクション名 = `${テーマID}_openai_text-embedding-3-small`;
 const 別モデルコレクション名 = `${テーマID}_google_gemini-embedding-001`;
+// OpenRouter 以外の接続先のコレクション名（接続先とモデル名のハッシュを含む）
+const 接続先つきコレクション名 = `${テーマID}_embedding-deploy-01_0123456789ab`;
 // generateQuestionEmbeddings はquestionスコープのマーカーを使用する
 const デフォルトQuestionマーカー = `${デフォルトコレクション名}:question:${質問ID}`;
 const 別モデルQuestionマーカー = `${別モデルコレクション名}:question:${質問ID}`;
@@ -451,11 +482,12 @@ describe("generateThemeEmbeddings", () => {
     (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>).mockResolvedValue({});
   });
 
-  test("OpenRouter 以外の接続先では、登録した埋め込みモデルで作り、コレクション名もそのモデルから作ること（Issue #552）", async () => {
+  test("OpenRouter 以外の接続先では、接続先から決めたモデルとコレクションで作ること（Issue #552）", async () => {
     // 前提: Azure OpenAI の接続先で、埋め込みのデプロイ名を登録している。テーマの選択（OpenRouter の ID）は使わない
-    vi.mocked(resolveEmbeddingModel).mockResolvedValueOnce(
-      "embedding-deploy-01"
-    );
+    vi.mocked(resolveEmbeddingTarget).mockResolvedValueOnce({
+      model: "embedding-deploy-01",
+      collectionName: 接続先つきコレクション名,
+    });
     const { req, res } = createMockReqRes(
       { themeId: テーマID },
       { itemType: "problem" }
@@ -466,13 +498,14 @@ describe("generateThemeEmbeddings", () => {
       res as unknown as Response
     );
 
-    expect(resolveEmbeddingModel).toHaveBeenCalledWith(
+    expect(resolveEmbeddingTarget).toHaveBeenCalledWith(
+      テーマID,
       "openai/text-embedding-3-small"
     );
     expect(generateEmbeddings).toHaveBeenCalledWith(
       expect.anything(),
       "embedding-deploy-01",
-      `${テーマID}_embedding-deploy-01`
+      接続先つきコレクション名
     );
   });
 
@@ -518,6 +551,103 @@ describe("generateThemeEmbeddings", () => {
     expect(Solution.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ _id: { $in: ["解決策ID001"] } }),
       { $addToSet: { embeddingGeneratedCollections: デフォルトコレクション名 } }
+    );
+  });
+});
+
+// ============================================================
+// 検索・クラスタリングのモデルの指定（Issue #552）
+// ============================================================
+
+describe("検索・クラスタリングで指定した埋め込みのモデル（Issue #552）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (Theme.findById as ReturnType<typeof vi.fn>).mockReturnValue({
+      lean: vi.fn().mockResolvedValue({ embeddingModel: null }),
+    });
+    (Problem.find as ReturnType<typeof vi.fn>).mockReturnValue({
+      lean: vi.fn().mockResolvedValue([]),
+    });
+    vi.mocked(generateTransientEmbedding).mockResolvedValue([0.1, 0.2]);
+    vi.mocked(searchVectors).mockResolvedValue({ results: [] });
+    vi.mocked(clusterVectors).mockResolvedValue({ clusters: [] });
+    // 前提: OpenAI 互換の接続先で、埋め込みのモデル embedding-deploy-01 を登録している
+    vi.mocked(resolveEmbeddingTarget).mockResolvedValue({
+      model: "embedding-deploy-01",
+      collectionName: 接続先つきコレクション名,
+    });
+  });
+
+  test("検索: 接続先で登録したモデルの指定を受け付け、そのモデルとコレクションで探すこと", async () => {
+    const req = {
+      params: { themeId: テーマID },
+      query: {
+        queryText: "子育て支援の拡充",
+        itemType: "problem",
+        model: "embedding-deploy-01",
+      },
+    };
+    const { res } = createMockReqRes();
+
+    await searchTheme(req as unknown as Request, res as unknown as Response);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(resolveEmbeddingTarget).toHaveBeenCalledWith(
+      テーマID,
+      null,
+      "embedding-deploy-01"
+    );
+    expect(generateTransientEmbedding).toHaveBeenCalledWith(
+      "子育て支援の拡充",
+      "embedding-deploy-01"
+    );
+    expect(searchVectors).toHaveBeenCalledWith(
+      [0.1, 0.2],
+      expect.anything(),
+      10,
+      接続先つきコレクション名
+    );
+  });
+
+  test("検索: 接続先で使えないモデルの指定は、400 と理由で断ること", async () => {
+    vi.mocked(resolveEmbeddingTarget).mockRejectedValueOnce(
+      new EmbeddingModelNotAllowedError(
+        "この接続先で使う埋め込みのモデルは embedding-deploy-01 です。"
+      )
+    );
+    const req = {
+      params: { themeId: テーマID },
+      query: {
+        queryText: "子育て支援の拡充",
+        itemType: "problem",
+        model: "openai/text-embedding-3-small",
+      },
+    };
+    const { res } = createMockReqRes();
+
+    await searchTheme(req as unknown as Request, res as unknown as Response);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "この接続先で使う埋め込みのモデルは embedding-deploy-01 です。",
+    });
+    expect(searchVectors).not.toHaveBeenCalled();
+  });
+
+  test("クラスタリング: 接続先で登録したモデルの指定を受け付け、そのコレクションで分けること", async () => {
+    const { req, res } = createMockReqRes(
+      { themeId: テーマID },
+      { itemType: "problem", model: "embedding-deploy-01" }
+    );
+
+    await clusterTheme(req as unknown as Request, res as unknown as Response);
+
+    expect(res.status).not.toHaveBeenCalledWith(400);
+    expect(clusterVectors).toHaveBeenCalledWith(
+      expect.anything(),
+      "kmeans",
+      { n_clusters: 5 },
+      接続先つきコレクション名
     );
   });
 });

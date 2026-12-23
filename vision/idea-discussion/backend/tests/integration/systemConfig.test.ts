@@ -182,6 +182,7 @@ describe("接続先の保存と表示", () => {
       kind: "openrouter",
       baseUrl: null,
       hasApiKey: false,
+      apiKeyUnreadable: false,
       apiKeyMasked: null,
     });
     expect(res.body.models).toEqual({
@@ -209,6 +210,7 @@ describe("接続先の保存と表示", () => {
         // 末尾の / は除いて保存する
         baseUrl: "https://llm-gateway.example.com/v1",
         hasApiKey: true,
+        apiKeyUnreadable: false,
         apiKeyMasked: "...6789",
       });
       expect(body.models).toEqual({
@@ -331,8 +333,15 @@ describe("使われていない .env の LLM の設定の案内", () => {
   });
 
   it(".env に LLM の設定が残っていれば、その名前を返す（値は返さない）", async () => {
-    // 前提: v1.0 から更新し、.env に LLM_BASE_URL が残っている
+    // 前提: v1.0 から更新し、.env に LLM_BASE_URL が残っている。設定はもう DB にある
     process.env.LLM_BASE_URL = "https://llm-gateway.example.com/v1";
+    await (await api(app))
+      .put("/api/system-config")
+      .set("Authorization", adminAuth)
+      .send({
+        llm: { kind: "openrouter", apiKey: "sk-or-v1-いどばたの鍵-abcd" },
+      })
+      .expect(200);
 
     const res = await (await api(app))
       .get("/api/system-config")
@@ -341,6 +350,17 @@ describe("使われていない .env の LLM の設定の案内", () => {
 
     expect(res.body.unusedEnvNames).toContain("LLM_BASE_URL");
     expect(JSON.stringify(res.body)).not.toContain("llm-gateway.example.com");
+  });
+
+  it("DB に設定が無い（起動時の取り込みに失敗した）ときは、.env の名前を返さない（移行元を消させないため）", async () => {
+    process.env.LLM_BASE_URL = "https://llm-gateway.example.com/v1";
+
+    const res = await (await api(app))
+      .get("/api/system-config")
+      .set("Authorization", adminAuth)
+      .expect(200);
+
+    expect(res.body.unusedEnvNames).toEqual([]);
   });
 
   it("対照: .env に LLM の設定が無ければ、空の一覧を返す", async () => {

@@ -22,9 +22,13 @@ import {
   type LlmProviderKind,
   isLlmProviderKind,
 } from "../constants/llmProviders.js";
-import { DEFAULT_EMBEDDING_MODEL } from "../constants/pipelineStages.js";
+import {
+  ALLOWED_EMBEDDING_MODELS,
+  DEFAULT_EMBEDDING_MODEL,
+} from "../constants/pipelineStages.js";
 import SystemConfig from "../models/SystemConfig.js";
 import type { ISystemConfig } from "../types/index.js";
+import { deriveCollectionName } from "../utils/embeddingCollectionName.js";
 import { decrypt, encrypt } from "./encryptionService.js";
 
 /** 設定のキャッシュの有効期間 */
@@ -70,6 +74,16 @@ export class LlmModelNotConfiguredError extends Error {
     );
     this.name = "LlmModelNotConfiguredError";
     this.tier = tier;
+  }
+}
+
+/**
+ * 検索・クラスタリングで指定した埋め込みのモデルが、今の接続先で使えないことを表すエラー（API は 400 で断る）
+ */
+export class EmbeddingModelNotAllowedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EmbeddingModelNotAllowedError";
   }
 }
 
@@ -207,6 +221,30 @@ const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
   envImportedAt: doc?.envImportedAt ?? null,
 });
 
+/**
+ * DB の文書から、接続先の種類・URL と、キーを保存しているかだけを読む（キーは復号しない）
+ * 保存の検査と、管理画面の表示に使う。
+ */
+const toStoredState = (doc: ISystemConfig | null) => ({
+  llm: {
+    kind: doc?.llmProvider ?? ("openrouter" as LlmProviderKind),
+    baseUrl: doc?.llmBaseUrl ?? null,
+    hasKey: Boolean(
+      doc?.openrouterApiKey ||
+        doc?.openrouterApiKeyIv ||
+        doc?.openrouterApiKeyTag
+    ),
+  },
+  embedding: {
+    useLlmConnection: !doc?.embeddingUseSeparateConnection,
+    kind: doc?.embeddingProvider ?? null,
+    baseUrl: doc?.embeddingBaseUrl ?? null,
+    hasKey: Boolean(
+      doc?.embeddingApiKey || doc?.embeddingApiKeyIv || doc?.embeddingApiKeyTag
+    ),
+  },
+});
+
 /** 設定を読む（60 秒キャッシュする） */
 const loadSettings = async (): Promise<LlmSettings> => {
   if (cache && cache.expiresAt > Date.now()) {
@@ -326,6 +364,60 @@ export async function resolveEmbeddingModel(
   throw new EmbeddingModelNotConfiguredError();
 }
 
+/**
+ * 埋め込みを作る・探すときのモデルと、保存先のコレクション名を返す
+ * @param themeId - テーマの ID
+ * @param themeModel - テーマで選んだ埋め込みモデル（OpenRouter の ID）
+ * @param requestedModel - 検索・クラスタリングの画面が指定したモデル（省略できる）
+ * @throws EmbeddingModelNotAllowedError 指定したモデルが今の接続先で使えない場合
+ * @throws EmbeddingModelNotConfiguredError OpenRouter 以外で埋め込みのモデルが無い場合
+ * 注意: OpenRouter 以外では、コレクション名に接続先も入れる。同じモデル名で接続先を変えたとき、
+ *       前の接続先で作ったベクトルと混ぜず、作り直しを「生成済み」として飛ばさないため。
+ */
+export async function resolveEmbeddingTarget(
+  themeId: string,
+  themeModel: string | null | undefined,
+  requestedModel?: string
+): Promise<{ model: string; collectionName: string }> {
+  const settings = await loadSettings();
+  const kind = embeddingKind(settings);
+  if (kind === "openrouter") {
+    if (
+      requestedModel !== undefined &&
+      !(ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(requestedModel)
+    ) {
+      throw new EmbeddingModelNotAllowedError(
+        `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`
+      );
+    }
+    const model = requestedModel ?? themeModel ?? DEFAULT_EMBEDDING_MODEL;
+    return { model, collectionName: deriveCollectionName(themeId, model) };
+  }
+
+  const registered = settings.embedding.model;
+  if (!registered) throw new EmbeddingModelNotConfiguredError();
+  if (requestedModel !== undefined && requestedModel !== registered) {
+    throw new EmbeddingModelNotAllowedError(
+      `この接続先で使う埋め込みのモデルは ${registered} です。model には ${registered} を指定するか、省略してください。`
+    );
+  }
+  const baseUrl = settings.embedding.useLlmConnection
+    ? settings.llm.baseUrl
+    : settings.embedding.baseUrl;
+  return {
+    model: registered,
+    collectionName: deriveCollectionName(themeId, registered, {
+      kind,
+      baseUrl: baseUrl ?? "",
+    }),
+  };
+}
+
+/** LLM の接続先の種類を返す（OpenRouter の利用額を問い合わせるかの判定に使う。キーが無くても返す） */
+export async function getLlmProviderKind(): Promise<LlmProviderKind> {
+  return (await loadSettings()).llm.kind;
+}
+
 /** 入力を検査し、保存する接続先の欄（種類・URL・暗号化したキー）を作る */
 const buildConnectionFields = (
   input: ConnectionInput,
@@ -391,7 +483,8 @@ export async function updateLlmSettings(
   update: LlmSettingsUpdate
 ): Promise<void> {
   const doc = await SystemConfig.findOne().lean<ISystemConfig>();
-  const current = toSettings(doc);
+  // 保存済みのキーは復号しない（暗号化の鍵が変わって読めなくても、新しいキーで登録し直せるようにするため）
+  const current = toStoredState(doc);
   const set: Record<string, unknown> = {};
   const unset: Record<string, ""> = {};
   const assign = (field: string, value: unknown) => {
@@ -405,7 +498,7 @@ export async function updateLlmSettings(
       {
         kind: current.llm.kind,
         baseUrl: current.llm.baseUrl,
-        hasKey: current.llm.apiKey !== null,
+        hasKey: current.llm.hasKey,
       },
       "LLM "
     );
@@ -447,7 +540,7 @@ export async function updateLlmSettings(
             ? null
             : current.embedding.kind,
           baseUrl: current.embedding.baseUrl,
-          hasKey: current.embedding.apiKey !== null,
+          hasKey: current.embedding.hasKey,
         },
         "埋め込みの"
       );
@@ -515,6 +608,8 @@ export interface LlmSettingsDisplay {
     kind: LlmProviderKind;
     baseUrl: string | null;
     hasApiKey: boolean;
+    /** キーを保存しているが復号できない（暗号化の鍵が変わったなど。入れ直してもらう） */
+    apiKeyUnreadable: boolean;
     apiKeyMasked: string | null;
   };
   models: Record<LlmModelTier, string | null>;
@@ -523,6 +618,8 @@ export interface LlmSettingsDisplay {
     kind: LlmProviderKind | null;
     baseUrl: string | null;
     hasApiKey: boolean;
+    /** キーを保存しているが復号できない */
+    apiKeyUnreadable: boolean;
     apiKeyMasked: string | null;
     model: string | null;
   };
@@ -530,30 +627,76 @@ export interface LlmSettingsDisplay {
   envImportedAt: string | null;
 }
 
-/** 管理画面に出す設定を返す */
+/**
+ * 管理画面に出すキーの状態を作る
+ * 復号できないキー（暗号化の鍵が変わったなど）は、エラーにせず「読めない」と返す。
+ * 管理者がキーを入れ直して復旧できるようにするため（呼び出しに使う getLlmConnection は、読めなければエラーで止める）。
+ */
+const readKeyForDisplay = (
+  label: string,
+  encrypted: string | undefined,
+  iv: string | undefined,
+  tag: string | undefined
+): {
+  hasApiKey: boolean;
+  apiKeyUnreadable: boolean;
+  apiKeyMasked: string | null;
+} => {
+  if (!encrypted && !iv && !tag) {
+    return { hasApiKey: false, apiKeyUnreadable: false, apiKeyMasked: null };
+  }
+  try {
+    return {
+      hasApiKey: true,
+      apiKeyUnreadable: false,
+      apiKeyMasked: maskApiKey(decryptTriple(label, encrypted, iv, tag)),
+    };
+  } catch (error) {
+    console.error(
+      "[SystemConfig] 保存済みの%sを復号できません（SYSTEM_CONFIG_ENCRYPTION_KEY が変わった可能性があります）: %s",
+      label,
+      error instanceof Error ? error.message : String(error)
+    );
+    return { hasApiKey: true, apiKeyUnreadable: true, apiKeyMasked: null };
+  }
+};
+
+/** 管理画面に出す設定を返す（キーの復号に失敗してもエラーにしない） */
 export async function readLlmSettingsForDisplay(): Promise<LlmSettingsDisplay> {
-  const settings = await loadSettings();
+  const doc = await SystemConfig.findOne().lean<ISystemConfig>();
+  const stored = toStoredState(doc);
+  const embeddingKey = readKeyForDisplay(
+    "埋め込みの API キー",
+    doc?.embeddingApiKey,
+    doc?.embeddingApiKeyIv,
+    doc?.embeddingApiKeyTag
+  );
   return {
     llm: {
-      kind: settings.llm.kind,
-      baseUrl: settings.llm.baseUrl,
-      hasApiKey: settings.llm.apiKey !== null,
-      apiKeyMasked: maskApiKey(settings.llm.apiKey),
+      kind: stored.llm.kind,
+      baseUrl: stored.llm.baseUrl,
+      ...readKeyForDisplay(
+        "LLM の API キー",
+        doc?.openrouterApiKey,
+        doc?.openrouterApiKeyIv,
+        doc?.openrouterApiKeyTag
+      ),
     },
-    models: { ...settings.models },
+    models: {
+      standard: doc?.llmModelStandard ?? null,
+      pro: doc?.llmModelPro ?? null,
+      visual: doc?.llmModelVisual ?? null,
+    },
     embedding: {
-      useLlmConnection: settings.embedding.useLlmConnection,
-      kind: settings.embedding.useLlmConnection
+      useLlmConnection: stored.embedding.useLlmConnection,
+      kind: stored.embedding.useLlmConnection ? null : stored.embedding.kind,
+      baseUrl: stored.embedding.useLlmConnection
         ? null
-        : settings.embedding.kind,
-      baseUrl: settings.embedding.useLlmConnection
-        ? null
-        : settings.embedding.baseUrl,
-      hasApiKey: settings.embedding.apiKey !== null,
-      apiKeyMasked: maskApiKey(settings.embedding.apiKey),
-      model: settings.embedding.model,
+        : stored.embedding.baseUrl,
+      ...embeddingKey,
+      model: doc?.embeddingModel ?? null,
     },
-    envImportedAt: settings.envImportedAt?.toISOString() ?? null,
+    envImportedAt: doc?.envImportedAt?.toISOString() ?? null,
   };
 }
 
