@@ -265,6 +265,35 @@ describe("設定の保存", () => {
   });
 });
 
+describe("保存中の入力", () => {
+  test("保存の応答を待つ間は、入力欄と削除のボタンを使えない（保存の応答で入力を消さないため）", async () => {
+    loginAs("admin");
+    // 前提: 保存の応答はまだ届かない
+    let resolveSave: () => void = () => {};
+    vi.mocked(apiClient.updateSystemConfig).mockReturnValue(
+      new Promise((resolve) => {
+        resolveSave = () => resolve(ok(openRouterConfig));
+      }) as ReturnType<typeof apiClient.updateSystemConfig>
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(await screen.findByRole("button", { name: "設定を保存" }));
+
+    // 検証: 保存中は変えられない
+    expect(screen.getByLabelText("標準のモデル")).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "LLM の API キーを削除" })
+    ).toBeDisabled();
+
+    resolveSave();
+    // 検証: 保存が終われば、また変えられる（対照）
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("標準のモデル")).toBeEnabled()
+    );
+  });
+});
+
 describe("http: の接続先の注意（Issue #552）", () => {
   test("URL が http: なら、暗号化されないことを知らせ、https: なら知らせない", async () => {
     loginAs("admin");
@@ -344,6 +373,61 @@ describe("埋め込みの作り直しの案内（Issue #552）", () => {
 });
 
 describe("モデルの一覧の取得", () => {
+  test("一覧の取得中に URL を変えたら、前の接続先の結果を新しい接続先の下に出さない", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    // 前提: 一覧の応答は、URL を変えた後で届く
+    let resolveList: (models: string[]) => void = () => {};
+    vi.mocked(apiClient.listProviderModels).mockReturnValue(
+      new Promise((resolve) => {
+        resolveList = (models) => resolve(ok({ models }));
+      }) as ReturnType<typeof apiClient.listProviderModels>
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(
+      await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
+    );
+    await user.type(screen.getByLabelText("LLM の接続先の URL"), "-other");
+    resolveList(["社内-標準モデル"]);
+
+    // 検証: 前の接続先の結果（接続できた・候補）は出さない
+    await vi.waitFor(() =>
+      expect(apiClient.listProviderModels).toHaveBeenCalledTimes(1)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
+      0
+    );
+  });
+
+  test("一覧を取った後で接続先を変えたら、結果と候補を消す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    vi.mocked(apiClient.listProviderModels).mockResolvedValue(
+      ok({ models: ["社内-標準モデル"] })
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(
+      await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
+    );
+    expect(
+      await screen.findByText("接続できました。モデルが 1 件あります。")
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("LLM の API キー"), "sk-別のキー");
+
+    // 検証: 変えた後の接続先は確かめていないので、結果と候補を消す
+    expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
+    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
+      0
+    );
+  });
+
   test("入力した接続先とキーで一覧を取り、件数を知らせて、モデルの候補にする", async () => {
     loginAs("admin");
     vi.mocked(apiClient.listProviderModels).mockResolvedValue(

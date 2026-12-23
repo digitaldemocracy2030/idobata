@@ -10,7 +10,7 @@
  *       admin には、接続先が OpenRouter のとき OpenRouter API の利用状況も表示する（issue #256）。
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FC } from "react";
 import OpenRouterUsageCard from "../components/dashboard/OpenRouterUsageCard";
 import { useAuth } from "../contexts/AuthContext";
@@ -259,6 +259,11 @@ const SystemConfigEdit: FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [needsEmbeddingRebuild, setNeedsEmbeddingRebuild] = useState(false);
+  /**
+   * 接続先の入力を変えた回数（LLM・埋め込みごと）。
+   * 一覧の応答が届いたとき、問い合わせた後で接続先が変わっていれば、その結果を出さないために使う
+   */
+  const connectionEdits = useRef({ llm: 0, embedding: 0 });
 
   /** サーバーが返した設定で、表示と入力欄を作り直す */
   const applyConfig = (next: SystemConfig) => {
@@ -283,17 +288,34 @@ const SystemConfigEdit: FC = () => {
     fetchConfig();
   }, []);
 
+  /**
+   * 接続先の入力を変える
+   * 確かめた接続先と違うものになるので、一覧の結果（接続できた・候補）を消す
+   */
+  const changeConnection = (
+    target: "llm" | "embedding",
+    nextForms: NonNullable<typeof forms>,
+    setResult: (result: ListResult) => void
+  ) => {
+    connectionEdits.current[target] += 1;
+    setResult({ kind: "idle" });
+    setForms(nextForms);
+  };
+
   /** 入力した接続先のモデルの一覧を取る */
   const listModels = async (
     target: "llm" | "embedding",
     form: ConnectionForm,
     setResult: (result: ListResult) => void
   ) => {
+    const editsAtRequest = connectionEdits.current[target];
     setResult({ kind: "loading" });
     const result = await apiClient.listProviderModels({
       target,
       ...toConnectionPayload(form),
     });
+    // 問い合わせた後で接続先を変えていれば、この結果は今の入力の接続先のものではないので出さない
+    if (connectionEdits.current[target] !== editsAtRequest) return;
     result.match(
       (data) => setResult({ kind: "loaded", models: data.models }),
       (error) => setResult({ kind: "failed", message: error.message })
@@ -404,128 +426,139 @@ const SystemConfigEdit: FC = () => {
           </div>
         )}
 
-        <section>
-          <h2 className="text-lg font-semibold mb-3">LLM の接続先</h2>
-          <ConnectionFields
-            idPrefix="llm"
-            labelPrefix="LLM の"
-            value={forms.llm}
-            onChange={(llm) => setForms({ ...forms, llm })}
-            savedKeyMasked={config.llm.apiKeyMasked}
-            listResult={llmList}
-            onListModels={() => listModels("llm", forms.llm, setLlmList)}
-          />
-          {config.llm.hasApiKey && (
-            <button
-              type="button"
-              onClick={handleDeleteKey}
-              disabled={deleting}
-              className="mt-3 bg-red-100 text-red-700 px-3 py-2 rounded text-sm hover:bg-red-200 disabled:opacity-50"
-            >
-              {deleting ? "削除中..." : "LLM の API キーを削除"}
-            </button>
-          )}
-        </section>
-
-        <section>
-          <h2 className="text-lg font-semibold mb-1">段ごとのモデル</h2>
-          <p className="text-xs text-gray-500 mb-3">
-            {isOpenRouter
-              ? "空欄の段は、処理ごとの既定のモデルを使います。"
-              : "OpenRouter 以外の接続先では、3 つとも登録してください。登録していない段の処理は、エラーで止まります。"}
-            テーマごとにパイプライン設定でモデルを選んでいる処理は、接続先に関わらず、そのモデルの名前を送ります。
-          </p>
-          <div className="space-y-3">
-            {TIER_FIELDS.map(({ tier, label, usage }) => (
-              <div key={tier}>
-                <label
-                  htmlFor={`model-${tier}`}
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  {label}
-                </label>
-                <input
-                  id={`model-${tier}`}
-                  type="text"
-                  list="llm-model-options"
-                  value={forms.models[tier]}
-                  onChange={(e) =>
-                    setForms({
-                      ...forms,
-                      models: { ...forms.models, [tier]: e.target.value },
-                    })
-                  }
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-                  autoComplete="off"
-                />
-                <p className="text-xs text-gray-500 mt-1">{usage}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <h2 className="text-lg font-semibold mb-3">埋め込み</h2>
-          <div className="flex items-center gap-2 mb-3">
-            <input
-              id="embedding-uses-llm"
-              type="checkbox"
-              checked={forms.embeddingUsesLlm}
-              onChange={(e) =>
-                setForms({ ...forms, embeddingUsesLlm: e.target.checked })
+        {/* 保存・削除の応答を待つ間は入力させない（応答で入力欄を作り直すので、その間の入力が消えるため） */}
+        <fieldset disabled={saving || deleting} className="space-y-8">
+          <section>
+            <h2 className="text-lg font-semibold mb-3">LLM の接続先</h2>
+            <ConnectionFields
+              idPrefix="llm"
+              labelPrefix="LLM の"
+              value={forms.llm}
+              onChange={(llm) =>
+                changeConnection("llm", { ...forms, llm }, setLlmList)
               }
+              savedKeyMasked={config.llm.apiKeyMasked}
+              listResult={llmList}
+              onListModels={() => listModels("llm", forms.llm, setLlmList)}
             />
-            <label htmlFor="embedding-uses-llm" className="text-sm">
-              埋め込みも LLM と同じ接続先を使う
-            </label>
-          </div>
-          {!forms.embeddingUsesLlm && (
-            <div className="mb-3">
-              <ConnectionFields
-                idPrefix="embedding"
-                labelPrefix="埋め込みの"
-                value={forms.embedding}
-                onChange={(embedding) => setForms({ ...forms, embedding })}
-                savedKeyMasked={
-                  config.embedding.useLlmConnection
-                    ? null
-                    : config.embedding.apiKeyMasked
-                }
-                listResult={embeddingList}
-                onListModels={() =>
-                  listModels("embedding", forms.embedding, setEmbeddingList)
+            {config.llm.hasApiKey && (
+              <button
+                type="button"
+                onClick={handleDeleteKey}
+                disabled={deleting}
+                className="mt-3 bg-red-100 text-red-700 px-3 py-2 rounded text-sm hover:bg-red-200 disabled:opacity-50"
+              >
+                {deleting ? "削除中..." : "LLM の API キーを削除"}
+              </button>
+            )}
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold mb-1">段ごとのモデル</h2>
+            <p className="text-xs text-gray-500 mb-3">
+              {isOpenRouter
+                ? "空欄の段は、処理ごとの既定のモデルを使います。"
+                : "OpenRouter 以外の接続先では、3 つとも登録してください。登録していない段の処理は、エラーで止まります。"}
+              テーマごとにパイプライン設定でモデルを選んでいる処理は、接続先に関わらず、そのモデルの名前を送ります。
+            </p>
+            <div className="space-y-3">
+              {TIER_FIELDS.map(({ tier, label, usage }) => (
+                <div key={tier}>
+                  <label
+                    htmlFor={`model-${tier}`}
+                    className="block text-sm font-medium text-gray-700 mb-1"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`model-${tier}`}
+                    type="text"
+                    list="llm-model-options"
+                    value={forms.models[tier]}
+                    onChange={(e) =>
+                      setForms({
+                        ...forms,
+                        models: { ...forms.models, [tier]: e.target.value },
+                      })
+                    }
+                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
+                    autoComplete="off"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">{usage}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold mb-3">埋め込み</h2>
+            <div className="flex items-center gap-2 mb-3">
+              <input
+                id="embedding-uses-llm"
+                type="checkbox"
+                checked={forms.embeddingUsesLlm}
+                onChange={(e) =>
+                  setForms({ ...forms, embeddingUsesLlm: e.target.checked })
                 }
               />
+              <label htmlFor="embedding-uses-llm" className="text-sm">
+                埋め込みも LLM と同じ接続先を使う
+              </label>
             </div>
-          )}
-          <label
-            htmlFor="embedding-model"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            埋め込みのモデル
-          </label>
-          <input
-            id="embedding-model"
-            type="text"
-            list={
-              forms.embeddingUsesLlm
-                ? "llm-model-options"
-                : "embedding-model-options"
-            }
-            value={forms.embeddingModel}
-            onChange={(e) =>
-              setForms({ ...forms, embeddingModel: e.target.value })
-            }
-            className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-            autoComplete="off"
-          />
-          <p className="text-xs text-gray-500 mt-1">
-            {embeddingIsOpenRouter
-              ? "OpenRouter では、テーマごとに選んだ埋め込みモデルを使います（この欄は使いません）。"
-              : "OpenRouter 以外の接続先では、この欄のモデルを使い、テーマごとの選択は使いません。"}
-            埋め込みのモデルを変えると、作り直すまで以前の埋め込みは検索に使われません。
-          </p>
-        </section>
+            {!forms.embeddingUsesLlm && (
+              <div className="mb-3">
+                <ConnectionFields
+                  idPrefix="embedding"
+                  labelPrefix="埋め込みの"
+                  value={forms.embedding}
+                  onChange={(embedding) =>
+                    changeConnection(
+                      "embedding",
+                      { ...forms, embedding },
+                      setEmbeddingList
+                    )
+                  }
+                  savedKeyMasked={
+                    config.embedding.useLlmConnection
+                      ? null
+                      : config.embedding.apiKeyMasked
+                  }
+                  listResult={embeddingList}
+                  onListModels={() =>
+                    listModels("embedding", forms.embedding, setEmbeddingList)
+                  }
+                />
+              </div>
+            )}
+            <label
+              htmlFor="embedding-model"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              埋め込みのモデル
+            </label>
+            <input
+              id="embedding-model"
+              type="text"
+              list={
+                forms.embeddingUsesLlm
+                  ? "llm-model-options"
+                  : "embedding-model-options"
+              }
+              value={forms.embeddingModel}
+              onChange={(e) =>
+                setForms({ ...forms, embeddingModel: e.target.value })
+              }
+              className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
+              autoComplete="off"
+            />
+            <p className="text-xs text-gray-500 mt-1">
+              {embeddingIsOpenRouter
+                ? "OpenRouter では、テーマごとに選んだ埋め込みモデルを使います（この欄は使いません）。"
+                : "OpenRouter 以外の接続先では、この欄のモデルを使い、テーマごとの選択は使いません。"}
+              埋め込みのモデルを変えると、作り直すまで以前の埋め込みは検索に使われません。
+            </p>
+          </section>
+        </fieldset>
 
         <div className="flex items-center gap-3">
           <button
