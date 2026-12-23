@@ -3,18 +3,19 @@
  *
  * 目的: OpenRouter の GET /api/v1/key の応答から、APIキーの利用上限に達しているかを判定できること（issue #255）と、
  *       管理画面のダッシュボードに出す利用額・上限・次のリセット日時を返せること（issue #256）を検証する。
- * 前提: axios と apiKeyService はモックし、OpenRouter には実際に通信しない。
+ * 前提: axios と LLM の接続先（llmConnectionService）はモックし、OpenRouter には実際に通信しない。
  */
 import axios from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("axios", () => ({ default: { get: vi.fn() } }));
-vi.mock("./apiKeyService.js", () => ({
-  getOpenRouterApiKey: vi.fn(),
+vi.mock("./llmConnectionService.js", () => ({
+  getLlmConnection: vi.fn(),
 }));
 
-import { getOpenRouterApiKey } from "./apiKeyService.js";
+import { getLlmConnection } from "./llmConnectionService.js";
 import {
+  NotOpenRouterConnectionError,
   getOpenRouterCreditStatus,
   getOpenRouterUsage,
 } from "./openRouterKeyStatusService.js";
@@ -39,7 +40,37 @@ const keyResponse = (data: Record<string, unknown>) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getOpenRouterApiKey).mockResolvedValue("sk-or-v1-いどばた本番用");
+  vi.mocked(getLlmConnection).mockResolvedValue({
+    kind: "openrouter",
+    baseURL: "https://openrouter.ai/api/v1",
+    apiKey: "sk-or-v1-いどばた本番用",
+  });
+});
+
+describe("OpenRouter 以外の接続先（Issue #552）", () => {
+  // 前提: LLM の接続先に、社内の OpenAI 互換の窓口を選んでいる
+  beforeEach(() => {
+    vi.mocked(getLlmConnection).mockResolvedValue({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "sk-社内の窓口のキー",
+    });
+  });
+
+  it("上限の状態は、OpenRouter に問い合わせず NotOpenRouterConnectionError にする", async () => {
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    // 検証: ほかの接続先のキーを OpenRouter へ送らない
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("利用額も、OpenRouter に問い合わせず NotOpenRouterConnectionError にする", async () => {
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    expect(axios.get).not.toHaveBeenCalled();
+  });
 });
 
 describe("getOpenRouterCreditStatus", () => {

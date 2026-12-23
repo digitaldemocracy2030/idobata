@@ -123,6 +123,8 @@ interface LlmSettings {
     apiKey: string | null;
     model: string | null;
   };
+  /** 起動時に .env の設定を取り込んだ日時（取り込んでいなければ null） */
+  envImportedAt: Date | null;
 }
 
 let cache: { settings: LlmSettings; expiresAt: number } | null = null;
@@ -183,6 +185,7 @@ const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
     ),
     model: doc?.embeddingModel ?? null,
   },
+  envImportedAt: doc?.envImportedAt ?? null,
 });
 
 /** 設定を読む（60 秒キャッシュする） */
@@ -485,6 +488,8 @@ export interface LlmSettingsDisplay {
     apiKeyMasked: string | null;
     model: string | null;
   };
+  /** 起動時に .env の設定を取り込んだ日時（ISO 8601。取り込んでいなければ null） */
+  envImportedAt: string | null;
 }
 
 /** 管理画面に出す設定を返す */
@@ -510,6 +515,7 @@ export async function readLlmSettingsForDisplay(): Promise<LlmSettingsDisplay> {
       apiKeyMasked: maskApiKey(settings.embedding.apiKey),
       model: settings.embedding.model,
     },
+    envImportedAt: settings.envImportedAt?.toISOString() ?? null,
   };
 }
 

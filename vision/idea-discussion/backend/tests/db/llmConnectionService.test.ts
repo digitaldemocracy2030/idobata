@@ -419,3 +419,38 @@ describe("画面に出す設定", () => {
     });
   });
 });
+
+describe("設定の読み込み", () => {
+  it("API キーの暗号化の欄が一部しか無ければ、キーが無いとは扱わずにエラーで止める", async () => {
+    // 前提: DB を直接書き換え、暗号文だけが残り、IV と認証タグが無い
+    await SystemConfig.collection.insertOne({
+      openrouterApiKey: "暗号文だけが残っている",
+    });
+
+    const result = getLlmConnection();
+
+    await expect(result).rejects.toThrow("暗号化の欄が不完全");
+    await expect(getLlmConnection()).rejects.not.toBeInstanceOf(
+      LlmApiKeyNotConfiguredError
+    );
+  });
+
+  it("設定は読み込んだものを使い回し、invalidateLlmSettingsCache の後で DB から読み直す", async () => {
+    // 前提: OpenRouter のキーを登録して一度読む
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-最初のキー" },
+    });
+    await getLlmConnection();
+
+    // DB だけを直接書き換える（updateLlmSettings はキャッシュを捨てるので使わない）
+    await SystemConfig.updateOne({}, { $unset: { openrouterApiKey: "" } });
+    // 検証: キャッシュを使い回すので、書き換えはまだ見えない
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      apiKey: "sk-or-最初のキー",
+    });
+
+    invalidateLlmSettingsCache();
+    // 検証: 読み直すと、欄が欠けたことに気づいてエラーで止める
+    await expect(getLlmConnection()).rejects.toThrow("暗号化の欄が不完全");
+  });
+});
