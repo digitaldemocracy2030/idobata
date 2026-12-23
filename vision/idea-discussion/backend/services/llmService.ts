@@ -95,6 +95,28 @@ const outputFormatParams = (
  *       対応するプロバイダーがないモデルでは、OpenRouter がエラーを返す。
  *       スキーマの守られ方はプロバイダーによって異なるため、呼び出し元は応答を検証すること。
  */
+/**
+ * LLM の返した JSON を読む（本家 PR #541 の積み直し）。
+ * 長い出力で、末尾に余分な "}" が 1 つ付くことがあるので、そのまま読めないときだけ、
+ * それを外して読み直す。
+ * @param jsonString - LLM が返した JSON の文字列
+ * @returns 読んだ値
+ * @throws 余分な "}" を外しても読めないとき（元の JSON.parse のエラーを投げる。原因が分かるため）
+ */
+function parseLLMJson(jsonString: string): string | object {
+  try {
+    return JSON.parse(jsonString);
+  } catch (error) {
+    const trimmed = jsonString.replace(/\}\s*$/, "");
+    if (trimmed === jsonString) throw error;
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      throw error;
+    }
+  }
+}
+
 async function callLLM(
   messages: LLMMessage[],
   jsonOutput = false,
@@ -162,7 +184,7 @@ async function callLLM(
         }
 
         // Try to parse the extracted or raw content
-        return JSON.parse(jsonString);
+        return parseLLMJson(jsonString);
       } catch (e) {
         console.error("Failed to parse LLM JSON response:", content, e);
         // Return the raw content if JSON parsing fails, maybe it's just text
