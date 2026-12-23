@@ -112,6 +112,54 @@ beforeEach(() => {
 });
 
 describe("保存済みの設定の表示", () => {
+  test("モデルの欄を「用途ごとのモデル」と呼び、「段」という言葉を画面に出さない", async () => {
+    // 前提: OpenRouter の設定（空欄の欄は既定のモデルを使う）
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(
+      ok(openRouterConfig)
+    );
+
+    const { unmount } = render(<SystemConfigEdit />);
+
+    expect(
+      await screen.findByRole("heading", { name: "用途ごとのモデル" })
+    ).toBeInTheDocument();
+    expect(
+      // 説明は、テーマごとのモデルの注意と同じ段落にあるので、部分一致で探す
+      screen.getByText(/空欄の用途は、処理ごとの既定のモデルを使います。/)
+    ).toBeInTheDocument();
+    // 検証: テーマで選んだモデルの扱いを、画面の名前（AI パイプライン）で説明する
+    expect(
+      screen.getByText(
+        /テーマの AI パイプラインでモデルを選んでいる処理は、接続先に関わらず、そのモデルを使います。/
+      )
+    ).toBeInTheDocument();
+    // 検証: OpenAI 互換の例は、具体的な名前だけを挙げる
+    expect(
+      screen.getByRole("option", {
+        name: "OpenAI 互換（OpenAI・LiteLLM・Ollama など）",
+      })
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("段");
+    unmount();
+
+    // 前提: OpenAI 互換の窓口（3 つとも登録が要る）
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    render(<SystemConfigEdit />);
+
+    expect(
+      await screen.findByText(
+        /OpenRouter 以外の接続先では、3 つとも登録してください。登録していない用途の処理は、エラーで止まります。/
+      )
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("段");
+    expect(
+      screen.getByText(
+        "OpenAI と同じ形式の API の URL を入れてください（例: https://api.openai.com/v1）。"
+      )
+    ).toBeInTheDocument();
+  });
+
   test("OpenAI 互換の接続先の種類・URL・キーの末尾・段のモデルを表示する", async () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
@@ -481,6 +529,12 @@ describe("http: の接続先の注意（Issue #552）", () => {
         /http: の接続先には、API キーと意見の文が暗号化されずに送られます/
       )
     ).toBeInTheDocument();
+    // 検証: どこの接続先なら使ってよいかを、分かる言葉で示す
+    expect(
+      screen.getByText(
+        /同じコンピューター上か、外部とつながらないネットワークの中の接続先/
+      )
+    ).toBeInTheDocument();
 
     await user.clear(url);
     await user.type(url, "https://llm-gateway.example.com/v1");
@@ -519,6 +573,10 @@ describe("埋め込みの作り直しの案内（Issue #552）", () => {
     await user.click(await screen.findByRole("button", { name: "設定を保存" }));
 
     expect(await screen.findByText(rebuildNotice)).toBeInTheDocument();
+    // 検証: 作り直す場所を、テーマの画面の実際の名前（埋め込み生成）で案内する
+    expect(screen.getByText(rebuildNotice)).toHaveTextContent(
+      "テーマの「埋め込み生成」で作り直してください"
+    );
   });
 
   test("対照: 埋め込みの接続先もモデルも変わらなければ、案内しない", async () => {

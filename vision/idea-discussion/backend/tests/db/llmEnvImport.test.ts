@@ -110,6 +110,9 @@ describe("v1.0 の .env の LLM の設定を取り込む", () => {
     if (result.status !== "imported") throw new Error("取り込まれていない");
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain("google/gemini-3.8-flash");
+    // 検証: 管理画面の見出し（用途ごとのモデル）の名前で知らせる
+    expect(result.warnings[0]).toContain("用途ごとのモデル");
+    expect(result.warnings[0]).not.toContain("段");
   });
 
   it("対照: OpenRouter なら、LLM_MODEL などが無い段は登録しない（処理ごとの既定のモデルを使う）", async () => {

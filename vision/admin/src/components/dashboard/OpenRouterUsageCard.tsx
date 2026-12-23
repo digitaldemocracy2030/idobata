@@ -145,9 +145,10 @@ const OpenRouterUsageCard: React.FC = () => {
         <>
           <UsageDetails usage={state.usage} />
           <p className="text-gray-500 text-sm mt-4">
-            金額は OpenRouter の値（米ドル）です。当月の利用額は UTC
-            の暦月で集計されます。次のリセット日時は、OpenRouter
-            のリセットの規則（UTC の暦）から計算した予定です。
+            金額は OpenRouter
+            の値（米ドル）です。当月の利用額は、UTC（協定世界時）の月ごとに集計されます。次のリセット日時は、OpenRouter
+            のリセットの規則（日付は
+            UTC（協定世界時）で数えます）から計算した予定です。
           </p>
         </>
       )}

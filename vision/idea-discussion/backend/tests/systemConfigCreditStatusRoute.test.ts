@@ -144,6 +144,10 @@ describe("GET /api/system-config/usage", () => {
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("OPENROUTER_API_KEY_NOT_CONFIGURED");
+    // 検証: 画面にそのまま出す案内（「API キー」の表記はほかの画面とそろえる）
+    expect(res.body.message).toBe(
+      "LLM の API キーが設定されていません。システム設定で登録してください。"
+    );
   });
 
   test("OpenRouter から取得できない場合は 502 を返す", async () => {

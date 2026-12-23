@@ -162,7 +162,7 @@ export const createThemeDraft = async (req: Request, res: Response) => {
       if (error instanceof LlmModelNotConfiguredError) {
         return res.status(503).json({
           message:
-            "AIで下書きを作るモデルが登録されていません。管理画面のシステム設定で、標準の段のモデルを登録してください。",
+            "AIで下書きを作るモデルが登録されていません。管理画面のシステム設定の「用途ごとのモデル」で、標準のモデルを登録してください。",
         });
       }
       return res.status(502).json({
