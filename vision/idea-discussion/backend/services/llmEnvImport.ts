@@ -4,7 +4,7 @@
  * 目的: 以前の版（v1.0）は、LLM と埋め込みの接続先・キー・モデルを .env で決めていた。
  *       この版では管理画面のシステム設定（DB）で決めるので、
  *       - 起動時に1回だけ、.env の設定を DB に取り込む（importLlmSettingsFromEnv）
- *       - .env に残った設定の名前を管理画面に知らせる（listSetLlmEnvNames）
+ *       - .env に残った設定の名前を管理画面に知らせる（listUnusedLlmEnvNames）
  * 注意: 取り込むのは、DB に LLM の設定が無く、まだ一度も取り込んでいないときだけ。
  *       一度取り込んだ後は、管理者がキーを消しても .env から戻さない（管理画面の設定だけを使う）。
  *       値（URL やキー）は返さず、ログにも出さない。名前だけを扱う。
@@ -35,7 +35,7 @@ const LLM_ENV_NAMES = [
  * この版は、起動時に1回だけ取り込んだあとはこれらを読まないので、管理画面は「.env から消してよい」と案内する。
  * @param env - 環境変数（テストで差し替えるために受け取る）
  */
-export function listSetLlmEnvNames(
+function listSetLlmEnvNames(
   env: NodeJS.ProcessEnv = process.env
 ): string[] {
   return LLM_ENV_NAMES.filter((name) => Boolean(env[name]?.trim()));
