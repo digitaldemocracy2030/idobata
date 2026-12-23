@@ -31,7 +31,7 @@ import { decrypt, encrypt } from "./encryptionService.js";
 const CACHE_TTL_MS = 60 * 1000;
 
 /** OpenRouter の API の URL（OpenRouter のときは固定） */
-export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 /** Azure OpenAI の v1 API の、リソースの URL に続くパス */
 const AZURE_OPENAI_V1_PATH = "/openai/v1";

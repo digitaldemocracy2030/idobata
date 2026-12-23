@@ -220,7 +220,7 @@ export type LlmProviderKind =
 export type LlmModelTier = "standard" | "pro" | "visual";
 
 /** 保存済みの接続先（API キーは実値を返さず、末尾だけを見せる） */
-export interface SavedConnection {
+interface SavedConnection {
   kind: LlmProviderKind;
   /** OpenAI 互換・Azure OpenAI の URL。OpenRouter なら null */
   baseUrl: string | null;

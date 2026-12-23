@@ -18,7 +18,7 @@ import {
 } from "./llmConnectionService.js";
 
 /** 以前の版が LLM・埋め込みの設定に使っていた環境変数の名前 */
-export const LLM_ENV_NAMES = [
+const LLM_ENV_NAMES = [
   "OPENROUTER_API_KEY",
   "LLM_BASE_URL",
   "LLM_API_KEY",
