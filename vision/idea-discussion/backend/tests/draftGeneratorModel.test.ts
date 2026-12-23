@@ -41,6 +41,12 @@ vi.mock("../models/DigestDraft.js", () => ({
 }));
 
 // LLM サービスのモック
+// 接続先の段のモデル。OpenRouter で段のモデルを登録していない状態（ステージの既定モデルを返す。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveTierModel: vi.fn(
+    async (_tier: string, openRouterDefault: string) => openRouterDefault
+  ),
+}));
 vi.mock("../services/llmService.js", () => ({
   callLLM: vi.fn(),
 }));

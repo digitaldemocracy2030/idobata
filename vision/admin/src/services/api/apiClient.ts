@@ -12,11 +12,13 @@ import type {
   DraftQuestionsPublicationResponse,
   EmergencyUpdatePipelineConfigPayload,
   InitializeAdminResponse,
+  ListProviderModelsPayload,
   LoginCredentials,
   LoginResponse,
   OpenRouterUsage,
   OtherOpinions,
   PipelineStageDefault,
+  ProviderModels,
   Question,
   QuestionClusterMap,
   QuestionRegenerationResponse,
@@ -102,7 +104,9 @@ export class ApiClient {
             errorType = ApiErrorType.UNKNOWN_ERROR;
         }
 
-        return err(new ApiError(errorType, message, response.status));
+        const code =
+          typeof errorData.code === "string" ? errorData.code : undefined;
+        return err(new ApiError(errorType, message, response.status, code));
       }
 
       // 本文のない成功（204 No Content。削除など）は、本文を読まずに成功として返す
@@ -283,6 +287,16 @@ export class ApiClient {
   async deleteSystemConfig(): Promise<ApiResult<SystemConfig>> {
     return this.request<SystemConfig>("/system-config", {
       method: "DELETE",
+    });
+  }
+
+  /** 接続先のモデルの一覧を取得する（接続の確認も兼ねる。admin のみ） */
+  async listProviderModels(
+    payload: ListProviderModelsPayload
+  ): Promise<ApiResult<ProviderModels>> {
+    return this.request<ProviderModels>("/system-config/models", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 

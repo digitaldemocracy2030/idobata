@@ -7,11 +7,29 @@
  * 注意: GET /api/v1/key は通常の APIキーで呼べる（管理キーは不要）。
  *       金額は USD 建てで、上限が未設定なら limit / limit_remaining / limit_reset は null になる。
  *       上限は UTC の暦で区切ってリセットされる（日: 毎日 00:00、週: 月曜 00:00、月: 1日 00:00）。
+ *       LLM の接続先が OpenRouter でないときは、ほかの接続先のキーを OpenRouter へ送らないよう、
+ *       問い合わせずに NotOpenRouterConnectionError を投げる（Issue #552）。
  *       参考: https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key
  *             https://openrouter.ai/docs/api-reference/limits
  */
 import axios from "axios";
-import { getOpenRouterApiKey } from "./apiKeyService.js";
+import {
+  getLlmConnection,
+  getLlmProviderKind,
+} from "./llmConnectionService.js";
+
+/**
+ * LLM の接続先が OpenRouter でないため、OpenRouter の利用額・上限を問い合わせられないことを表すエラー
+ * 呼び出し元は、障害ではなく「この接続先には当てはまらない」として扱う。
+ */
+export class NotOpenRouterConnectionError extends Error {
+  constructor() {
+    super(
+      "LLM の接続先が OpenRouter ではないため、OpenRouter の利用額・上限はありません"
+    );
+    this.name = "NotOpenRouterConnectionError";
+  }
+}
 
 /** 呼び出しに使っている APIキー自身の情報を返す OpenRouter のエンドポイント */
 const OPENROUTER_KEY_ENDPOINT = "https://openrouter.ai/api/v1/key";
@@ -141,12 +159,17 @@ function parseKeyInfo(data: Record<string, unknown>): OpenRouterKeyInfo {
 
 /**
  * 設定済みの APIキーで GET /api/v1/key を呼び、応答の data を返す
+ * @throws NotOpenRouterConnectionError LLM の接続先が OpenRouter でない場合（問い合わせない）
  * @throws APIキーが未設定・OpenRouter への通信に失敗・応答に data が無い場合
  */
 async function fetchKeyData(): Promise<Record<string, unknown>> {
-  const apiKey = await getOpenRouterApiKey();
+  // キーの有無より先に種類を見る（OpenRouter 以外の接続先でキーを消した後も、「当てはまらない」と返すため）
+  if ((await getLlmProviderKind()) !== "openrouter") {
+    throw new NotOpenRouterConnectionError();
+  }
+  const connection = await getLlmConnection();
   const response = await axios.get(OPENROUTER_KEY_ENDPOINT, {
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: { Authorization: `Bearer ${connection.apiKey}` },
     timeout: OPENROUTER_KEY_TIMEOUT_MS,
   });
   return extractKeyData(response.data);

@@ -1,8 +1,8 @@
 /**
  * システム設定ルート
  *
- * 目的: OpenRouter APIキーなどのシステム設定を管理するエンドポイントを定義する。
- * 注意: 設定の取得・更新・削除は admin 権限が必要。
+ * 目的: LLM と埋め込みの接続先・モデル・API キーなどのシステム設定を管理するエンドポイントを定義する（Issue #552）。
+ * 注意: 設定の取得・更新・削除と、接続先のモデルの一覧の取得は admin 権限が必要。
  *       利用上限の状態（credit-status）は、AI の処理を実行する editor もバナーで見られるよう、ログインしていれば取得できる。
  */
 
@@ -12,6 +12,7 @@ import {
   getCreditStatus,
   getSystemConfig,
   getUsage,
+  listProviderModels,
   updateSystemConfig,
 } from "../controllers/systemConfigController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
@@ -31,5 +32,8 @@ router.get("/usage", protect, admin, getUsage);
 router.put("/", protect, admin, express.json(), updateSystemConfig);
 
 router.delete("/", protect, admin, deleteOpenrouterApiKey);
+
+// 接続先のモデルの一覧（入力した URL・キーで問い合わせる。接続の確認も兼ねる）
+router.post("/models", protect, admin, express.json(), listProviderModels);
 
 export default router;

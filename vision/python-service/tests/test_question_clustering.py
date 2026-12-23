@@ -223,7 +223,10 @@ class TestClusterQuestionsEndpoint:
                     "model": "openai/text-embedding-3-small",
                     "seed": 0,
                 },
-                headers={"X-OpenRouter-API-Key": "sk-or-test-key"},
+                headers={
+                    "X-Embedding-Base-URL": "https://openrouter.ai/api/v1",
+                    "X-Embedding-API-Key": "sk-or-test-key",
+                },
             )
 
         assert response.status_code == 200
@@ -243,10 +246,11 @@ class TestClusterQuestionsEndpoint:
         assert member_sets == sorted(
             sorted(f"problem-{i}" for i in range(t * 10, t * 10 + 10)) for t in range(3)
         )
-        # 埋め込みには、受け取った文・モデル・ヘッダーのキーをそのまま渡す
+        # 埋め込みには、受け取った文・モデル・ヘッダーの接続先の URL とキーをそのまま渡す（Issue #552）
         fake_embed.assert_awaited_once_with(
             [item["text"] for item in items],
             model="openai/text-embedding-3-small",
+            base_url="https://openrouter.ai/api/v1",
             api_key="sk-or-test-key",
         )
 

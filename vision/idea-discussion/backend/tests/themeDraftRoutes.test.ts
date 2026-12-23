@@ -64,6 +64,19 @@ vi.mock("../models/ThemeDocument.js", () => ({
 }));
 
 vi.mock("../services/llmService.js", () => ({ callLLM: vi.fn() }));
+// 接続先の段のモデル。既定は、OpenRouter で段のモデルを登録していない状態（ステージの既定モデルを返す。Issue #552）
+vi.mock("../services/llmConnectionService.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../services/llmConnectionService.js")
+    >();
+  return {
+    LlmModelNotConfiguredError: actual.LlmModelNotConfiguredError,
+    resolveTierModel: vi.fn(
+      async (_tier: string, openRouterDefault: string) => openRouterDefault
+    ),
+  };
+});
 
 vi.mock("../services/auth/authService.js", () => ({
   default: {
@@ -94,6 +107,10 @@ import {
   THEME_DRAFT_INSTRUCTION,
 } from "../constants/themeDraft.js";
 import themeDraftRoutes from "../routes/themeDraftRoutes.js";
+import {
+  LlmModelNotConfiguredError,
+  resolveTierModel,
+} from "../services/llmConnectionService.js";
 import { LlmCreditLimitExceededError } from "../services/llmErrors.js";
 import { callLLM } from "../services/llmService.js";
 
@@ -206,6 +223,37 @@ describe("POST /api/themes/:themeId/draft（テーマの情報から下書きを
     expect(allContent).toContain(
       "在宅勤務の日数の上限を変えるべきか、社員の意見を聞きたい"
     );
+  });
+
+  test("標準の段にモデルを登録していれば、そのモデルで下書きを作る（Issue #552）", async () => {
+    // 前提: OpenRouter 以外の接続先で、標準の段にモデルを登録している
+    vi.mocked(resolveTierModel).mockImplementationOnce(
+      async (tier) => `${tier} の段のモデル`
+    );
+    givenDocument("就業規則.md", "在宅勤務は週2日まで認められています。", 0);
+    vi.mocked(callLLM).mockResolvedValue(validDraftOutput);
+
+    const res = await postDraft({ purpose: "在宅勤務の日数について聞きたい" });
+
+    expect(res.status).toBe(200);
+    const [, , model] = vi.mocked(callLLM).mock.calls[0];
+    expect(model).toBe("standard の段のモデル");
+  });
+
+  test("OpenRouter 以外の接続先で標準の段のモデルが無ければ、再試行ではなくシステム設定での登録を案内する（Issue #552）", async () => {
+    // 前提: 社内の窓口を選んだが、段ごとのモデルを登録していない
+    vi.mocked(resolveTierModel).mockRejectedValueOnce(
+      new LlmModelNotConfiguredError("standard")
+    );
+    givenDocument("就業規則.md", "在宅勤務は週2日まで認められています。", 0);
+
+    const res = await postDraft({ purpose: "在宅勤務の日数について聞きたい" });
+
+    expect(res.status).toBe(503);
+    expect(res.body.message).toContain("システム設定");
+    expect(res.body.message).not.toContain("時間をおいて");
+    // 検証: モデルが無いので AI を呼ばない
+    expect(callLLM).not.toHaveBeenCalled();
   });
 
   describe("資料の合計が全文方式の上限（10万字）を超えるテーマ（issue #273）", () => {

@@ -139,6 +139,31 @@ describe("Dashboard の OpenRouter API の利用状況", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  test("LLM の接続先が OpenRouter でなければ、利用状況のカードを出さない（Issue #552）", async () => {
+    // 前提: 社内の OpenAI 互換の窓口を使っている（バックエンドは 404 と LLM_PROVIDER_NOT_OPENROUTER を返す）
+    loginAs("admin");
+    vi.mocked(apiClient.getUsage).mockResolvedValue(
+      err(
+        new ApiError(
+          ApiErrorType.NOT_FOUND,
+          "LLM の接続先が OpenRouter ではないため、OpenRouter の利用額はありません。",
+          404,
+          "LLM_PROVIDER_NOT_OPENROUTER"
+        )
+      )
+    );
+
+    render(<Dashboard />);
+
+    // 検証: 問い合わせの後、カードが消える
+    await vi.waitFor(() => expect(apiClient.getUsage).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "OpenRouter API の利用状況" })
+      ).not.toBeInTheDocument()
+    );
+  });
+
   test("editor には利用状況を表示せず、利用額の API も呼ばない", () => {
     loginAs("editor");
 

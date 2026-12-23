@@ -153,6 +153,12 @@ vi.mock("../models/Solution.js", () =>
   ])
 );
 vi.mock("../services/llmService.js", () => ({ callLLM: vi.fn() }));
+// 接続先の段のモデル。既定は、OpenRouter で段のモデルを登録していない状態（ステージの既定モデルを返す。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveTierModel: vi.fn(
+    async (_tier: string, openRouterDefault: string) => openRouterDefault
+  ),
+}));
 vi.mock("../services/pipelineConfigService.js", () => ({
   resolveStageConfig: vi.fn().mockResolvedValue({
     model: "openai/gpt-5.4-mini",
@@ -161,6 +167,7 @@ vi.mock("../services/pipelineConfigService.js", () => ({
 }));
 
 import { generateDebateAnalysis } from "../services/debateAnalysisGenerator.js";
+import { resolveTierModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 import { generateQuestionVisualReport } from "../services/questionVisualReportGenerator.js";
 import { generateDigestDraft } from "../workers/digestGenerator.js";
@@ -245,5 +252,33 @@ describe.each(generators)("$name の生成", (generator) => {
     expect(input).not.toContain(statements.weakProblem);
     expect(input).not.toContain(statements.unscoredProblem);
     expect(input).not.toContain(statements.weakSolution);
+  });
+});
+
+describe.each([
+  {
+    name: "ダイジェスト",
+    run: () => generateDigestDraft(ids.questionId),
+    llmOutput: { title: "通信費の負担", content: SUMMARY },
+  },
+  {
+    name: "政策ドラフト",
+    run: () => generatePolicyDraft(ids.questionId),
+    llmOutput: { title: "通信費の負担", content: SUMMARY },
+  },
+])("$name のモデル（Issue #552）", (generator) => {
+  test("標準の段にモデルを登録していれば、そのモデルで LLM を呼ぶこと", async () => {
+    // 前提: OpenRouter 以外の接続先で、標準の段にモデルを登録している
+    vi.mocked(resolveTierModel).mockImplementationOnce(
+      async (tier) => `${tier} の段のモデル`
+    );
+    (callLLM as ReturnType<typeof vi.fn>).mockResolvedValue(
+      generator.llmOutput
+    );
+
+    await generator.run();
+
+    const [, , model] = (callLLM as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(model).toBe("standard の段のモデル");
   });
 });
