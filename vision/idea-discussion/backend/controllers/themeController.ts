@@ -39,6 +39,10 @@ import { parseThemeInput } from "../utils/parseThemeInput.js";
 /** MongoDB の一意制約違反のエラーコード */
 const DUPLICATE_KEY_ERROR_CODE = 11000;
 
+/** タイトルが別のテーマと重なったときに返す文。管理者が入力し直せるよう理由を伝える */
+const DUPLICATE_THEME_TITLE_MESSAGE =
+  "同じタイトルのテーマがあります。別のタイトルを入力してください。";
+
 /** 値が MongoDB の一意制約違反のエラーかを判定する */
 const isDuplicateKeyError = (error: unknown): boolean =>
   typeof error === "object" &&
@@ -251,10 +255,7 @@ export const createTheme = async (req: Request, res: Response) => {
   } catch (error) {
     // タイトルは一意。管理者がタイトルを入力して作るため、重なったときは入力し直せる理由を返す
     if (isDuplicateKeyError(error)) {
-      return res.status(409).json({
-        message:
-          "同じタイトルのテーマがあります。別のタイトルを入力してください。",
-      });
+      return res.status(409).json({ message: DUPLICATE_THEME_TITLE_MESSAGE });
     }
     console.error("Error creating theme:", error);
     return res.status(500).json({
@@ -356,6 +357,10 @@ export const updateTheme = async (req: Request, res: Response) => {
 
     return res.status(200).json(updatedTheme);
   } catch (error) {
+    // 別のテーマと同じタイトルに変えようとした（本家 PR #537 と同じ不具合。作成と同じく 409 で返す）
+    if (isDuplicateKeyError(error)) {
+      return res.status(409).json({ message: DUPLICATE_THEME_TITLE_MESSAGE });
+    }
     console.error("Error updating theme %s:", themeId, error);
     return res.status(500).json({
       message: "Error updating theme",

@@ -179,6 +179,26 @@ describe("llmService", () => {
       );
     });
 
+    // 本家 PR #541 の積み直し。長い出力で、末尾に余分な "}" が 1 つ付くことがある
+    it("末尾に余分な閉じ括弧が 1 つ付いた JSON を読む", async () => {
+      const expected = { title: "題", content: "本文 {括弧} を含む" };
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: `${JSON.stringify(expected)}\n}` } }],
+      });
+
+      await expect(callLLM(messages, true)).resolves.toEqual(expected);
+    });
+
+    it("途中で切れた JSON は、括弧を外しても読めないのでエラーにする", async () => {
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: '{"title": "題", "content": {}' } }],
+      });
+
+      await expect(callLLM(messages, true)).rejects.toThrow(
+        "LLM did not return valid JSON."
+      );
+    });
+
     it("should throw an error if LLM returns empty content", async () => {
       const mockResponse = {
         choices: [{ message: { content: null } }],

@@ -185,16 +185,21 @@ class TestAssignToNearestCluster:
 
 
 @pytest.fixture
-def client():
-    """ChromaDB と OpenAI クライアントを差し替えて app.main を読み込み、テスト用クライアントを返す"""
+def client(monkeypatch):
+    """ChromaDB と OpenAI クライアントを差し替えて app.main を読み込み、テスト用クライアントを返す
+
+    /api/* は共有の鍵（PYTHON_SERVICE_API_KEY）を求めるので、鍵を設定し、ヘッダーに付けて呼ぶ。
+    """
     import sys
 
+    service_key = "test-service-key"
+    monkeypatch.setenv("PYTHON_SERVICE_API_KEY", service_key)
     if "app.main" in sys.modules:
         del sys.modules["app.main"]
     with patch("chromadb.PersistentClient"), patch("openai.OpenAI"):
         from app import main
 
-        yield main, TestClient(main.app)
+        yield main, TestClient(main.app, headers={"x-service-key": service_key})
     if "app.main" in sys.modules:
         del sys.modules["app.main"]
 

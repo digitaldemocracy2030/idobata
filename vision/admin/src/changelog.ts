@@ -45,6 +45,24 @@ export interface ChangelogDateGroup {
  */
 export const changelogEntries: readonly ChangelogEntry[] = [
   {
+    date: "2026-12-23",
+    category: "fix",
+    description:
+      "テーマの編集で、ほかのテーマと同じタイトルにして保存すると「エラーが発生しました」とだけ出ていた問題を直しました。同じタイトルのテーマがあることを、フォームの上に表示します。",
+  },
+  {
+    date: "2026-12-23",
+    category: "improvement",
+    description:
+      "参加者がチャットを短い間に送りすぎて制限にかかったとき、「メッセージの送信が多すぎます。しばらく待ってから送ってください。」と表示するようにしました。これまでは一般的なエラーの文しか出ていませんでした。サーバーの設定で、1日あたりの送信の上限も決められます（既定は制限なし）。",
+  },
+  {
+    date: "2026-12-23",
+    category: "fix",
+    description:
+      "Mac の Safari で、日本語の変換を確定する Enter でチャットが送信されてしまう問題を直しました。",
+  },
+  {
     date: "2026-12-22",
     category: "improvement",
     description:

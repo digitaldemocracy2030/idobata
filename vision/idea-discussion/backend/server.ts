@@ -1,25 +1,19 @@
 /**
  * サーバーエントリーポイント
  *
- * 目的: Express アプリと Socket.IO サーバーを初期化し、全ルートを登録する。
+ * 目的: MongoDB に接続し、Express アプリ（app.ts）と Socket.IO サーバーを起動する。
  * 注意: MongoDB 接続後に既存テーマの status フィールドを一度だけマイグレーションし、
  *       廃止した slug の一意インデックス（slug_1）が残っていれば消す。
  *       WebSocket のみに限定し polling フォールバックを無効化している（スケール性能上の理由）。
+ *       ルートやミドルウェアは app.ts に足す。このファイルは読み込むだけで DB につなぎ、ポートを開く。
  */
 
 // 他のモジュールが読み込み時に process.env を参照するため（レート制限の上限値など）、最初に .env を読む
 import "dotenv/config";
 import { createServer } from "node:http";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import cors from "cors";
-import express from "express";
-import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
-import { rateLimiters } from "./middleware/rateLimiters.js";
-import { serveUploads } from "./middleware/serveUploads.js";
-import themeRoutes from "./routes/themeRoutes.js";
+import app from "./app.js";
 import {
   authorizeThreadSubscription,
   initSocketService,
@@ -28,11 +22,7 @@ import {
   LEGACY_THEME_SLUG_INDEX_NAME,
   dropLegacyThemeSlugIndex,
 } from "./utils/dropLegacyThemeSlugIndex.js";
-import { parseTrustProxy } from "./utils/parseTrustProxy.js";
 
-// Get __dirname equivalent in ES modules
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 // --- Database Connection ---
 const mongoUri = process.env.MONGODB_URI;
 
@@ -90,10 +80,7 @@ try {
   console.warn("Continuing without MongoDB for testing purposes");
 }
 
-// --- Express App Setup ---
-const app = express();
-// リバースプロキシの後ろでは、X-Forwarded-For から利用者の IP を得る（レート制限が IP ごとに数えるため）
-app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
+// --- HTTP Server and Socket.IO ---
 const httpServer = createServer(app);
 const io = new Server(httpServer, {
   cors: {
@@ -112,154 +99,6 @@ const PORT = process.env.PORT || 3000;
 
 // Socket.IO インスタンスを socketService に注入する（循環依存解消のための DI）
 initSocketService(io);
-
-// --- Middleware ---
-// CORS: Allow requests from the frontend development server
-app.use(
-  cors({
-    origin: process.env.IDEA_CORS_ORIGIN
-      ? process.env.IDEA_CORS_ORIGIN.split(",")
-      : ["http://localhost:5173", "http://localhost:5175"],
-    // Add other origins (e.g., production frontend URL) if needed
-  })
-);
-
-// --- API Routes ---
-// Health Check Endpoint
-app.get("/api/health", (req: Request, res: Response) => {
-  res.json({ status: "ok", timestamp: new Date() });
-});
-
-// API 全体のレート制限（IP ごと）。ヘルスチェックは監視が頻繁に呼ぶため対象外にする
-app.use("/api", rateLimiters.api);
-
-import { getThemeTransparency } from "./controllers/transparencyController.js"; // テーマ別透明性エンドポイント
-import authRoutes from "./routes/authRoutes.js"; // 追加: 認証ルート
-import likeRoutes from "./routes/likeRoutes.js"; // Import like routes
-import questionEmbeddingRoutes from "./routes/questionEmbeddingRoutes.js";
-import siteConfigRoutes from "./routes/siteConfigRoutes.js";
-import systemConfigRoutes from "./routes/systemConfigRoutes.js";
-import themeChatRoutes from "./routes/themeChatRoutes.js";
-import themeDigestRoutes from "./routes/themeDigestRoutes.js";
-import themeDocumentRoutes from "./routes/themeDocumentRoutes.js";
-import themeDraftRoutes from "./routes/themeDraftRoutes.js";
-import themeEmbeddingRoutes from "./routes/themeEmbeddingRoutes.js";
-import themeGenerateQuestionsRoutes from "./routes/themeGenerateQuestionsRoutes.js";
-import themeImportRoutes from "./routes/themeImportRoutes.js";
-import themeOtherOpinionsRoutes from "./routes/themeOtherOpinionsRoutes.js";
-import themePolicyRoutes from "./routes/themePolicyRoutes.js";
-import themeProblemRoutes from "./routes/themeProblemRoutes.js";
-// Import theme-based routes
-import themeQuestionRoutes from "./routes/themeQuestionRoutes.js";
-import themeReferenceDocumentRoutes from "./routes/themeReferenceDocumentRoutes.js";
-import themeSolutionRoutes from "./routes/themeSolutionRoutes.js";
-import topPageRoutes from "./routes/topPageRoutes.js"; // Import top page routes
-import transparencyRoutes from "./routes/transparencyRoutes.js"; // Import transparency routes
-import userRoutes from "./routes/userRoutes.js"; // Import user routes
-
-// Theme management routes
-app.use("/api/themes", themeRoutes);
-// 参考資料からテーマ設定の下書きを作る API（issue #201）
-app.use("/api/themes", themeDraftRoutes);
-
-app.use("/api/auth", authRoutes);
-
-app.use("/api/themes/:themeId/questions", themeQuestionRoutes);
-app.use("/api/themes/:themeId/problems", themeProblemRoutes);
-app.use("/api/themes/:themeId/solutions", themeSolutionRoutes);
-app.use(
-  "/api/themes/:themeId/generate-questions",
-  themeGenerateQuestionsRoutes
-);
-app.use(
-  "/api/themes/:themeId/generate-other-opinions",
-  themeOtherOpinionsRoutes
-);
-app.use("/api/themes/:themeId/policy-drafts", themePolicyRoutes);
-app.use("/api/themes/:themeId/digest-drafts", themeDigestRoutes);
-app.use("/api/themes/:themeId/import", themeImportRoutes);
-app.use("/api/themes/:themeId/chat", themeChatRoutes);
-app.use("/api/themes/:themeId/documents", themeDocumentRoutes);
-app.use(
-  "/api/themes/:themeId/reference-documents",
-  themeReferenceDocumentRoutes
-);
-app.use("/api/themes/:themeId", themeEmbeddingRoutes);
-app.use("/api/questions/:questionId", questionEmbeddingRoutes);
-
-app.use("/api/transparency", transparencyRoutes);
-app.get("/api/themes/:themeId/transparency", getThemeTransparency);
-
-app.use("/api/site-config", siteConfigRoutes);
-app.use("/api/system-config", systemConfigRoutes);
-app.use("/api/top-page-data", topPageRoutes);
-app.use("/api/users", userRoutes);
-app.use("/api/likes", likeRoutes);
-// 画像の拡張子のファイルだけを、nosniff と CSP の sandbox を付けて配信する（本家 GHSA-p8gm-fmm7-r62w）
-app.use("/uploads", serveUploads(path.join(__dirname, "uploads")));
-
-// --- Serve static files in production ---
-if (process.env.NODE_ENV === "production") {
-  const frontendBuildPath = path.join(__dirname, "../frontend/dist");
-  app.use(express.static(frontendBuildPath));
-
-  app.get("/{*path}", (req: Request, res: Response) => {
-    res.sendFile(path.join(frontendBuildPath, "index.html"));
-  });
-}
-
-// For development, add a fallback route to handle non-API requests
-app.use((req: Request, res: Response, next: NextFunction) => {
-  // If this is an API request, continue to the API routes
-  if (req.path.startsWith("/api")) {
-    return next();
-  }
-
-  const userIdProfileImageRegex = /^\/([0-9a-f-]+)\/profile-image$/;
-  const match = req.path.match(userIdProfileImageRegex);
-  if (match && req.method === "POST") {
-    console.log(
-      `Redirecting request from ${req.path} to /api/users${req.path}`
-    );
-    req.url = `/api/users${req.path}`;
-    return next();
-  }
-
-  // For all other routes in development, respond with a message
-  res.status(200).send(`
-<html>
-    <head><title>Development Mode</title></head>
-    <body>
-        <h1>Backend Development Server</h1>
-        <p>This is the backend server running in development mode.</p>
-        <p>For client-side routing to work properly in development:</p>
-        <ul>
-            <li>Make sure your frontend Vite dev server is running (npm run dev in the frontend directory)</li>
-            <li>Access your app through the Vite dev server URL (typically http://localhost:5173)</li>
-            <li>The Vite dev server will proxy API requests to this backend server</li>
-        </ul>
-    </body>
-</html>
-`);
-});
-
-// --- Error Handling Middleware ---
-app.use(
-  (
-    err: Error & { status?: number; type?: string },
-    req: Request,
-    res: Response,
-    _next: NextFunction
-  ) => {
-    // express.json() の PayloadTooLargeError を 413 として明示的に返す
-    if (err.status === 413 || err.type === "entity.too.large") {
-      res.status(413).json({ error: "Payload too large" });
-      return;
-    }
-    console.error(err.stack);
-    res.status(500).send("Something broke!");
-  }
-);
 
 // --- Socket.IO Setup ---
 io.on("connection", (socket) => {
