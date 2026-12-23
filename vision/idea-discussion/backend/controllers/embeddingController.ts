@@ -6,10 +6,7 @@
  */
 
 import type { Request, Response } from "express";
-import {
-  ALLOWED_EMBEDDING_MODELS,
-  DEFAULT_EMBEDDING_MODEL,
-} from "../constants/pipelineStages.js";
+import { ALLOWED_EMBEDDING_MODELS } from "../constants/pipelineStages.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -22,6 +19,7 @@ import {
   generateTransientEmbedding,
   searchVectors,
 } from "../services/embedding/embeddingService.js";
+import { resolveEmbeddingModel } from "../services/llmConnectionService.js";
 import { deriveCollectionName } from "../utils/embeddingCollectionName.js";
 
 /** python-service のベクトル検索レスポンス型 */
@@ -92,7 +90,7 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
     }
 
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel = theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+    const embeddingModel = await resolveEmbeddingModel(theme?.embeddingModel);
     const collectionName = deriveCollectionName(themeId, embeddingModel);
 
     const generationResult = await generateEmbeddings(
@@ -201,7 +199,7 @@ const generateQuestionEmbeddings = async (req: Request, res: Response) => {
     const themeId = question.themeId;
 
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel = theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+    const embeddingModel = await resolveEmbeddingModel(theme?.embeddingModel);
     const collectionName = deriveCollectionName(
       themeId.toString(),
       embeddingModel
@@ -354,7 +352,7 @@ const searchTheme = async (req: Request, res: Response) => {
   try {
     const theme = await Theme.findById(themeId).lean();
     const embeddingModel =
-      modelParam ?? theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+      modelParam ?? (await resolveEmbeddingModel(theme?.embeddingModel));
     const collectionName = deriveCollectionName(themeId, embeddingModel);
 
     const queryEmbedding = await generateTransientEmbedding(
@@ -453,7 +451,7 @@ const searchQuestion = async (req: Request, res: Response) => {
 
     const theme = await Theme.findById(themeId).lean();
     const embeddingModel =
-      modelParam ?? theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+      modelParam ?? (await resolveEmbeddingModel(theme?.embeddingModel));
     const collectionName = deriveCollectionName(
       themeId.toString(),
       embeddingModel
@@ -603,8 +601,7 @@ const clusterTheme = async (req: Request, res: Response) => {
     const clusterThemeDoc = await Theme.findById(themeId).lean();
     const clusterEmbeddingModel =
       (model as string | undefined) ??
-      clusterThemeDoc?.embeddingModel ??
-      DEFAULT_EMBEDDING_MODEL;
+      (await resolveEmbeddingModel(clusterThemeDoc?.embeddingModel));
     const clusterCollectionName = deriveCollectionName(
       themeId,
       clusterEmbeddingModel
@@ -802,8 +799,7 @@ const clusterQuestion = async (req: Request, res: Response) => {
     const clusterQuestionTheme = await Theme.findById(themeId).lean();
     const clusterQuestionEmbeddingModel =
       (model as string | undefined) ??
-      clusterQuestionTheme?.embeddingModel ??
-      DEFAULT_EMBEDDING_MODEL;
+      (await resolveEmbeddingModel(clusterQuestionTheme?.embeddingModel));
     const clusterQuestionCollectionName = deriveCollectionName(
       themeId.toString(),
       clusterQuestionEmbeddingModel

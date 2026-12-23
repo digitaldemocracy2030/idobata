@@ -25,9 +25,12 @@ vi.mock("dotenv", () => ({
   config: vi.fn(),
 }));
 
-// apiKeyServiceをモックしてDBアクセスなしにテストする
-vi.mock("../services/apiKeyService.js", () => ({
-  getOpenRouterApiKey: vi.fn().mockResolvedValue("sk-or-test-key"),
+// 埋め込みの接続先をモックしてDBアクセスなしにテストする（エラーの型は本物を使う）
+vi.mock("../services/llmConnectionService.js", async (importOriginal) => ({
+  LlmApiKeyNotConfiguredError: (
+    await importOriginal<typeof import("../services/llmConnectionService.js")>()
+  ).LlmApiKeyNotConfiguredError,
+  getEmbeddingConnection: vi.fn(),
 }));
 
 import axios from "axios";
@@ -40,6 +43,10 @@ import {
   generateTransientEmbedding,
   searchVectors,
 } from "../services/embedding/embeddingService.js";
+import {
+  LlmApiKeyNotConfiguredError,
+  getEmbeddingConnection,
+} from "../services/llmConnectionService.js";
 
 const mockPost = vi.mocked(axios.create({} as never).post);
 
@@ -257,6 +264,15 @@ describe("python-service の共有の鍵", () => {
   ).mock.calls[0]?.[0];
   const originalServiceKey = process.env.PYTHON_SERVICE_API_KEY;
 
+  beforeEach(() => {
+    // 既定は、OpenRouter のキーを登録している状態
+    vi.mocked(getEmbeddingConnection).mockResolvedValue({
+      kind: "openrouter",
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: "sk-or-test-key",
+    });
+  });
+
   afterEach(() => {
     if (originalServiceKey === undefined) {
       // biome-ignore lint/performance/noDelete: 環境変数を未設定に戻すには delete が要る
@@ -275,6 +291,53 @@ describe("python-service の共有の鍵", () => {
     expect(config.headers["x-service-key"]).toBe("共有の鍵-backend-python");
   });
 
+  test("埋め込みの接続先の URL と API キーをヘッダーで渡すこと（Issue #552）", async () => {
+    // 前提: python-service は送り先を環境変数で決めず、呼び出しごとに受け取る
+    process.env.PYTHON_SERVICE_API_KEY = "shared-key-backend-python";
+    vi.mocked(getEmbeddingConnection).mockResolvedValue({
+      kind: "openai-compatible",
+      baseURL: "https://api.openai.com/v1",
+      apiKey: "sk-openai-embedding-key",
+    });
+    if (!requestInterceptor) throw new Error("interceptor が登録されていない");
+
+    const config = await requestInterceptor({ headers: {} } as never);
+
+    expect(config.headers["X-Embedding-Base-URL"]).toBe(
+      "https://api.openai.com/v1"
+    );
+    expect(config.headers["X-Embedding-API-Key"]).toBe(
+      "sk-openai-embedding-key"
+    );
+  });
+
+  test("埋め込みの API キーが登録されていなければ、接続先のヘッダーを付けずに送ること", async () => {
+    // 前提: ベクトルの検索・クラスタリングは埋め込みを作らないので、キーが無くても使える。
+    //       埋め込みを作る API は、python-service がキーの無いことを理由に断る
+    process.env.PYTHON_SERVICE_API_KEY = "shared-key-backend-python";
+    vi.mocked(getEmbeddingConnection).mockRejectedValue(
+      new LlmApiKeyNotConfiguredError("埋め込み")
+    );
+    if (!requestInterceptor) throw new Error("interceptor が登録されていない");
+
+    const config = await requestInterceptor({ headers: {} } as never);
+
+    expect(config.headers["x-service-key"]).toBe("shared-key-backend-python");
+    expect(config.headers).not.toHaveProperty("X-Embedding-API-Key");
+  });
+
+  test("設定を読めない（DB の障害など）ときは、送らずにエラーにすること", async () => {
+    process.env.PYTHON_SERVICE_API_KEY = "shared-key-backend-python";
+    vi.mocked(getEmbeddingConnection).mockRejectedValue(
+      new Error("SYSTEM_CONFIG_ENCRYPTION_KEY が設定されていません")
+    );
+    if (!requestInterceptor) throw new Error("interceptor が登録されていない");
+
+    await expect(requestInterceptor({ headers: {} } as never)).rejects.toThrow(
+      "SYSTEM_CONFIG_ENCRYPTION_KEY"
+    );
+  });
+
   test("鍵が設定されていない場合は、送る前にエラーで止まること", async () => {
     // biome-ignore lint/performance/noDelete: 環境変数を未設定にするには delete が要る
     delete process.env.PYTHON_SERVICE_API_KEY;
@@ -289,7 +352,7 @@ describe("python-service の共有の鍵", () => {
 /**
  * python-service のエラーに、送ったヘッダーの鍵を残さない（本家 PR #532 の積み直し）
  *
- * 前提: axios のエラーは、送ったヘッダー（x-service-key・X-OpenRouter-API-Key）を config と request に持つ。
+ * 前提: axios のエラーは、送ったヘッダー（x-service-key・X-Embedding-API-Key）を config と request に持つ。
  *       呼び出し元がエラーをそのままログに出すと、鍵がログに残る。
  * 検証: 投げ直すエラーは PythonServiceError で、状態コードと応答の本文だけを持ち、鍵の値を含まないこと。
  */
@@ -301,12 +364,12 @@ describe("python-service のエラー", () => {
       config: {
         headers: {
           "x-service-key": "共有の鍵-漏れてはいけない",
-          "X-OpenRouter-API-Key": "sk-or-漏れてはいけない",
+          "X-Embedding-API-Key": "sk-or-漏れてはいけない",
         },
       },
       request: {
         _header:
-          "x-service-key: 共有の鍵-漏れてはいけない\r\nX-OpenRouter-API-Key: sk-or-漏れてはいけない\r\n",
+          "x-service-key: 共有の鍵-漏れてはいけない\r\nX-Embedding-API-Key: sk-or-漏れてはいけない\r\n",
       },
       response,
     });

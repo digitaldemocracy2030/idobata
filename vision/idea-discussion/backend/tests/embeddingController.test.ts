@@ -58,6 +58,14 @@ vi.mock("../models/QuestionLink.js", () => ({
   },
 }));
 
+// 埋め込みモデルの解決のモック。既定は OpenRouter（テーマの選択か既定のモデルを使う。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveEmbeddingModel: vi.fn(
+    async (themeModel: string | null | undefined) =>
+      themeModel ?? "openai/text-embedding-3-small"
+  ),
+}));
+
 // embeddingService のモック
 vi.mock("../services/embedding/embeddingService.js", () => ({
   generateEmbeddings: vi.fn(),
@@ -76,6 +84,7 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import { generateEmbeddings } from "../services/embedding/embeddingService.js";
+import { resolveEmbeddingModel } from "../services/llmConnectionService.js";
 import {
   type FakeQuestionLink,
   fakeQuery,
@@ -440,6 +449,31 @@ describe("generateThemeEmbeddings", () => {
       modifiedCount: 0,
     });
     (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>).mockResolvedValue({});
+  });
+
+  test("OpenRouter 以外の接続先では、登録した埋め込みモデルで作り、コレクション名もそのモデルから作ること（Issue #552）", async () => {
+    // 前提: Azure OpenAI の接続先で、埋め込みのデプロイ名を登録している。テーマの選択（OpenRouter の ID）は使わない
+    vi.mocked(resolveEmbeddingModel).mockResolvedValueOnce(
+      "embedding-deploy-01"
+    );
+    const { req, res } = createMockReqRes(
+      { themeId: テーマID },
+      { itemType: "problem" }
+    );
+
+    await generateThemeEmbeddings(
+      req as unknown as Request,
+      res as unknown as Response
+    );
+
+    expect(resolveEmbeddingModel).toHaveBeenCalledWith(
+      "openai/text-embedding-3-small"
+    );
+    expect(generateEmbeddings).toHaveBeenCalledWith(
+      expect.anything(),
+      "embedding-deploy-01",
+      `${テーマID}_embedding-deploy-01`
+    );
   });
 
   test("Problem.updateManyが$addToSetでコレクション名を追加すること", async () => {

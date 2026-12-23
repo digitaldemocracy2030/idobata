@@ -18,10 +18,11 @@ import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Theme from "../models/Theme.js";
+import { resolveTierModel } from "../services/llmConnectionService.js";
 import { type LLMMessage, callLLM } from "../services/llmService.js";
 import type { IOtherOpinions } from "../types/index.js";
 
-/** 「その他の意見」の生成に使うモデル（政策ドラフト・レポート例と同じ） */
+/** 「その他の意見」の生成に使う、OpenRouter のときの既定モデル（政策ドラフト・レポート例と同じ）。標準の段のモデルを登録していればそちらを使う */
 const OTHER_OPINIONS_MODEL = "google/gemini-3.8-flash";
 
 /** LLM に渡す1件の意見 */
@@ -133,7 +134,11 @@ export const generateOtherOpinions = async (
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: JSON.stringify({ opinions }) },
     ];
-    const response = await callLLM(messages, true, OTHER_OPINIONS_MODEL);
+    const response = await callLLM(
+      messages,
+      true,
+      await resolveTierModel("standard", OTHER_OPINIONS_MODEL)
+    );
     if (!isGroupsOutput(response)) {
       throw new Error(
         "Invalid response format from LLM for other opinions generation."

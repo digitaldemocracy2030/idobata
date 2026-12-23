@@ -12,6 +12,7 @@ import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
+import { resolveTierModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 
 /** ダイジェスト生成 LLM レスポンスの型 */
@@ -145,7 +146,8 @@ Please provide the output as a JSON object with "title" and "content" keys. The 
     const llmResponse = (await callLLM(
       messages,
       true,
-      "google/gemini-3.8-flash"
+      // 標準の段のモデル（OpenRouter で未登録なら Gemini 3.8 Flash。Issue #552）
+      await resolveTierModel("standard", "google/gemini-3.8-flash")
     )) as DigestLLMResponse;
     if (
       !llmResponse ||

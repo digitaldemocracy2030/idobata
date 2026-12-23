@@ -1,0 +1,421 @@
+/**
+ * LLM・埋め込みの接続先の設定（llmConnectionService）のテスト（Issue #552）
+ *
+ * 目的: 管理画面で選んだ接続先（OpenRouter・OpenAI 互換・Azure OpenAI）とモデルを、本物の MongoDB に
+ *       暗号化して保存し、LLM と埋め込みの呼び出しに使う値として読み出せることを確かめる。
+ * 前提: globalSetup.ts が起動した mongod に、このファイル専用のデータベースで接続する。
+ *       暗号化には本物の encryptionService を使う（鍵はテスト用の値）。
+ * 検証:
+ *   - 接続先ごとのベース URL（OpenRouter は固定、Azure はリソースの URL から /openai/v1/ を作る）
+ *   - API キーは平文で DB に残らない
+ *   - 接続先の種類か URL を変えたときは、API キーを入れ直さないと保存できない（キーを別の送り先へ持ち出させない）
+ *   - 段（標準・上位・図表）のモデル: 登録すればそれを使い、OpenRouter で未登録ならステージの既定、
+ *     それ以外で未登録ならエラーで止める（OpenRouter の ID を黙って送らない）
+ *   - 埋め込み: 既定では LLM と同じ接続先。OpenRouter 以外ではモデルの登録が必要
+ */
+import mongoose from "mongoose";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import SystemConfig from "../../models/SystemConfig.js";
+import {
+  EmbeddingModelNotConfiguredError,
+  LlmApiKeyNotConfiguredError,
+  LlmModelNotConfiguredError,
+  LlmSettingsValidationError,
+  getEmbeddingConnection,
+  getLlmConnection,
+  invalidateLlmSettingsCache,
+  readLlmSettingsForDisplay,
+  resolveEmbeddingModel,
+  resolveTierModel,
+  updateLlmSettings,
+} from "../../services/llmConnectionService.js";
+import {
+  DB_STARTUP_TIMEOUT_MS,
+  connectTestDb,
+  disconnectTestDb,
+} from "./realMongo.js";
+
+/** テスト用の暗号化の鍵（32 バイトを Base64 にしたもの） */
+const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+
+/** OpenRouter のステージの既定モデル（pipelineStages.ts の値の例） */
+const OPENROUTER_STAGE_DEFAULT = "google/gemini-3.8-flash";
+
+beforeAll(async () => {
+  process.env.SYSTEM_CONFIG_ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
+  await connectTestDb();
+}, DB_STARTUP_TIMEOUT_MS);
+
+afterAll(async () => {
+  await disconnectTestDb();
+});
+
+beforeEach(async () => {
+  await SystemConfig.deleteMany({});
+  invalidateLlmSettingsCache();
+});
+
+describe("LLM の接続先", () => {
+  it("何も登録していなければ、API キーが無いことを表すエラーにする", async () => {
+    await expect(getLlmConnection()).rejects.toBeInstanceOf(
+      LlmApiKeyNotConfiguredError
+    );
+  });
+
+  it("OpenRouter のキーを登録すると、OpenRouter の URL とそのキーで呼ぶ", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(getLlmConnection()).resolves.toEqual({
+      kind: "openrouter",
+      baseURL: "https://openrouter.ai/api/v1",
+      apiKey: "sk-or-テスト用のキー",
+    });
+  });
+
+  it("API キーは平文で DB に保存しない", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    const stored = await mongoose.connection
+      .collection("systemconfigs")
+      .findOne({});
+    expect(JSON.stringify(stored)).not.toContain("sk-or-テスト用のキー");
+  });
+
+  it("以前の版で保存した OpenRouter のキー（種類の欄が無い）は、OpenRouter のキーとして読む", async () => {
+    // 前提: この版より前は、種類を持たず openrouterApiKey だけを保存していた
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-以前のキー" },
+    });
+    await SystemConfig.updateOne({}, { $unset: { llmProvider: "" } });
+    invalidateLlmSettingsCache();
+
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      kind: "openrouter",
+      apiKey: "sk-or-以前のキー",
+    });
+  });
+
+  it("OpenAI 互換の接続先は、入力した URL（末尾の / を除く）で呼ぶ", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1/",
+        apiKey: "組織のゲートウェイのキー",
+      },
+    });
+
+    await expect(getLlmConnection()).resolves.toEqual({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "組織のゲートウェイのキー",
+    });
+  });
+
+  it("Azure OpenAI は、リソースの URL から v1 API の URL を作る", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "azure-openai",
+        baseUrl: "https://my-resource.openai.azure.com",
+        apiKey: "Azure のキー",
+      },
+    });
+
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      kind: "azure-openai",
+      baseURL: "https://my-resource.openai.azure.com/openai/v1",
+    });
+  });
+
+  it("Azure OpenAI に v1 API の URL をそのまま入れても、同じ URL になる", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "azure-openai",
+        baseUrl: "https://my-resource.openai.azure.com/openai/v1/",
+        apiKey: "Azure のキー",
+      },
+    });
+
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      baseURL: "https://my-resource.openai.azure.com/openai/v1",
+    });
+  });
+
+  it.each([
+    ["http と https 以外", "ftp://llm.example.com/v1"],
+    ["URL として読めない", "社内のゲートウェイ"],
+  ])("OpenAI 互換の URL が %s なら保存しない", async (_label, baseUrl) => {
+    await expect(
+      updateLlmSettings({
+        llm: { kind: "openai-compatible", baseUrl, apiKey: "キー" },
+      })
+    ).rejects.toBeInstanceOf(LlmSettingsValidationError);
+  });
+
+  it("OpenAI 互換で URL が無ければ保存しない", async () => {
+    await expect(
+      updateLlmSettings({
+        llm: { kind: "openai-compatible", apiKey: "キー" },
+      })
+    ).rejects.toBeInstanceOf(LlmSettingsValidationError);
+  });
+
+  it("接続先を変えたのに API キーを入れ直さなければ、保存しない（キーを別の送り先へ送らせない）", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(
+      updateLlmSettings({
+        llm: {
+          kind: "openai-compatible",
+          baseUrl: "https://attacker.example.com/v1",
+        },
+      })
+    ).rejects.toBeInstanceOf(LlmSettingsValidationError);
+    // 元の設定のまま残っている
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      kind: "openrouter",
+      apiKey: "sk-or-テスト用のキー",
+    });
+  });
+
+  it("同じ接続先なら、API キーを入れずにほかの設定だけを保存でき、キーは残る", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1",
+        apiKey: "組織のゲートウェイのキー",
+      },
+    });
+
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1/",
+      },
+      models: { standard: "gpt-4.1-mini" },
+    });
+
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      apiKey: "組織のゲートウェイのキー",
+    });
+    await expect(
+      resolveTierModel("standard", OPENROUTER_STAGE_DEFAULT)
+    ).resolves.toBe("gpt-4.1-mini");
+  });
+});
+
+describe("段のモデル", () => {
+  it("OpenRouter で段のモデルを登録していなければ、ステージの既定モデルを使う", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(
+      resolveTierModel("pro", OPENROUTER_STAGE_DEFAULT)
+    ).resolves.toBe(OPENROUTER_STAGE_DEFAULT);
+  });
+
+  it("OpenRouter でも段のモデルを登録すれば、それを使う", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+      models: { pro: "anthropic/claude-sonnet-4.6" },
+    });
+
+    await expect(
+      resolveTierModel("pro", OPENROUTER_STAGE_DEFAULT)
+    ).resolves.toBe("anthropic/claude-sonnet-4.6");
+  });
+
+  it("OpenRouter 以外で段のモデルを登録していなければ、OpenRouter の ID を送らずにエラーで止める", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "azure-openai",
+        baseUrl: "https://my-resource.openai.azure.com",
+        apiKey: "Azure のキー",
+      },
+      models: { standard: "標準のデプロイ" },
+    });
+
+    await expect(
+      resolveTierModel("standard", OPENROUTER_STAGE_DEFAULT)
+    ).resolves.toBe("標準のデプロイ");
+    const error = await resolveTierModel(
+      "visual",
+      OPENROUTER_STAGE_DEFAULT
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LlmModelNotConfiguredError);
+    expect((error as LlmModelNotConfiguredError).tier).toBe("visual");
+  });
+
+  it("段のモデルを空にすると、登録を消す", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+      models: { standard: "openai/gpt-5.4-mini" },
+    });
+    await updateLlmSettings({ models: { standard: null } });
+
+    await expect(
+      resolveTierModel("standard", OPENROUTER_STAGE_DEFAULT)
+    ).resolves.toBe(OPENROUTER_STAGE_DEFAULT);
+  });
+});
+
+describe("埋め込みの接続先とモデル", () => {
+  it("既定では、LLM と同じ接続先とキーを使う", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1",
+        apiKey: "組織のゲートウェイのキー",
+      },
+    });
+
+    await expect(getEmbeddingConnection()).resolves.toEqual({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "組織のゲートウェイのキー",
+    });
+  });
+
+  it("「埋め込みは別の接続先を使う」を選ぶと、そちらの URL とキーを使う", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+      embedding: {
+        useLlmConnection: false,
+        kind: "openai-compatible",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-OpenAI のキー",
+        model: "text-embedding-3-small",
+      },
+    });
+
+    await expect(getEmbeddingConnection()).resolves.toEqual({
+      kind: "openai-compatible",
+      baseURL: "https://api.openai.com/v1",
+      apiKey: "sk-OpenAI のキー",
+    });
+    // LLM の接続先は変わらない
+    await expect(getLlmConnection()).resolves.toMatchObject({
+      kind: "openrouter",
+    });
+  });
+
+  it("埋め込みの接続先を変えたのにキーを入れ直さなければ、保存しない", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+      embedding: {
+        useLlmConnection: false,
+        kind: "openai-compatible",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-OpenAI のキー",
+        model: "text-embedding-3-small",
+      },
+    });
+
+    await expect(
+      updateLlmSettings({
+        embedding: {
+          useLlmConnection: false,
+          kind: "openai-compatible",
+          baseUrl: "https://attacker.example.com/v1",
+        },
+      })
+    ).rejects.toBeInstanceOf(LlmSettingsValidationError);
+  });
+
+  it("OpenRouter では、テーマで選んだ埋め込みモデル（無ければ既定）を使う", async () => {
+    await updateLlmSettings({
+      llm: { kind: "openrouter", apiKey: "sk-or-テスト用のキー" },
+    });
+
+    await expect(
+      resolveEmbeddingModel("qwen/qwen3-embedding-8b")
+    ).resolves.toBe("qwen/qwen3-embedding-8b");
+    await expect(resolveEmbeddingModel(undefined)).resolves.toBe(
+      "openai/text-embedding-3-small"
+    );
+  });
+
+  it("OpenRouter 以外では、登録した埋め込みモデルを使い、テーマの選択（OpenRouter の ID）は使わない", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "azure-openai",
+        baseUrl: "https://my-resource.openai.azure.com",
+        apiKey: "Azure のキー",
+      },
+      embedding: { useLlmConnection: true, model: "埋め込みのデプロイ" },
+    });
+
+    await expect(
+      resolveEmbeddingModel("openai/text-embedding-3-large")
+    ).resolves.toBe("埋め込みのデプロイ");
+  });
+
+  it("OpenRouter 以外で埋め込みモデルを登録していなければ、エラーで止める", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1",
+        apiKey: "組織のゲートウェイのキー",
+      },
+    });
+
+    await expect(resolveEmbeddingModel(undefined)).rejects.toBeInstanceOf(
+      EmbeddingModelNotConfiguredError
+    );
+  });
+});
+
+describe("画面に出す設定", () => {
+  it("API キーは末尾だけを見せ、キーの全体は返さない", async () => {
+    await updateLlmSettings({
+      llm: {
+        kind: "openai-compatible",
+        baseUrl: "https://llm-gateway.example.com/v1",
+        apiKey: "gateway-key-0123456789abcdef",
+      },
+      models: { standard: "gpt-4.1-mini" },
+    });
+
+    const display = await readLlmSettingsForDisplay();
+
+    expect(display.llm).toEqual({
+      kind: "openai-compatible",
+      baseUrl: "https://llm-gateway.example.com/v1",
+      hasApiKey: true,
+      apiKeyMasked: "...cdef",
+    });
+    expect(display.models).toEqual({
+      standard: "gpt-4.1-mini",
+      pro: null,
+      visual: null,
+    });
+    expect(display.embedding).toEqual({
+      useLlmConnection: true,
+      kind: null,
+      baseUrl: null,
+      hasApiKey: false,
+      apiKeyMasked: null,
+      model: null,
+    });
+    expect(JSON.stringify(display)).not.toContain(
+      "gateway-key-0123456789abcdef"
+    );
+  });
+
+  it("何も登録していなければ、OpenRouter でキーが無い状態を返す", async () => {
+    const display = await readLlmSettingsForDisplay();
+
+    expect(display.llm).toEqual({
+      kind: "openrouter",
+      baseUrl: null,
+      hasApiKey: false,
+      apiKeyMasked: null,
+    });
+  });
+});

@@ -4,7 +4,8 @@
  * 目的: テーマIDとEmbeddingモデルIDから ChromaDB コレクション名を生成する。
  * 命名規則: {themeId}_{sanitizedModelId}
  *   例: 507f1f77bcf86cd799439011_openai_text-embedding-3-small
- * 注意: ChromaDB のコレクション名に '/' は使えないため '_' に置換する。
+ * 注意: ChromaDB のコレクション名に使えるのは英数字・「.」「_」「-」だけなので、ほかの文字（'/' や ':'）は '_' に置換する。
+ *       OpenRouter のモデル ID は '/' を含むだけなので、以前の版と同じ名前になる。
  */
 
 /**
@@ -14,6 +15,6 @@
  * @returns ChromaDB コレクション名
  */
 export function deriveCollectionName(themeId: string, model: string): string {
-  const sanitizedModel = model.replace(/\//g, "_");
+  const sanitizedModel = model.replace(/[^A-Za-z0-9._-]/g, "_");
   return `${themeId}_${sanitizedModel}`;
 }

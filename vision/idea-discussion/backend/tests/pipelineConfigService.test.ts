@@ -14,26 +14,38 @@ vi.mock("../constants/pipelineStages.js", () => ({
   getPipelineStageById: vi.fn((stageId: string) => {
     const stages: Record<
       string,
-      { id: string; defaultModel: string; defaultPrompt: string }
+      { id: string; tier: string; defaultModel: string; defaultPrompt: string }
     > = {
       chat: {
         id: "chat",
+        tier: "standard",
         defaultModel: "デフォルトモデル/chat",
         defaultPrompt: "チャットのデフォルトプロンプトです。",
       },
       question_generation: {
         id: "question_generation",
+        tier: "standard",
         defaultModel: "デフォルトモデル/question_generation",
         defaultPrompt: "重要論点生成のデフォルトプロンプトです。",
       },
       linking: {
         id: "linking",
+        tier: "pro",
         defaultModel: "デフォルトモデル/linking",
         defaultPrompt: "リンキングのデフォルトプロンプトです。",
       },
     };
     return stages[stageId];
   }),
+}));
+
+// 段のモデルの解決のモック。既定は、OpenRouter で段のモデルを登録していない状態（ステージの既定モデルを返す）
+vi.mock("../services/llmConnectionService.js", async (importOriginal) => ({
+  // エラーの型は本物を使う
+  LlmModelNotConfiguredError: (
+    await importOriginal<typeof import("../services/llmConnectionService.js")>()
+  ).LlmModelNotConfiguredError,
+  resolveTierModel: vi.fn(),
 }));
 
 // Theme モデルのモック
@@ -44,6 +56,10 @@ vi.mock("../models/Theme.js", () => ({
 }));
 
 import Theme from "../models/Theme.js";
+import {
+  LlmModelNotConfiguredError,
+  resolveTierModel,
+} from "../services/llmConnectionService.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 
 /**
@@ -78,6 +94,55 @@ const createMockTheme = (
 describe("resolveStageConfig", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(resolveTierModel).mockImplementation(
+      async (_tier, openRouterDefault) => openRouterDefault
+    );
+  });
+
+  describe("接続先の段のモデル（Issue #552）", () => {
+    test("テーマで上書きしていなければ、ステージの段に登録したモデルを使う", async () => {
+      // 前提: 管理画面で、上位の段（pro）にモデルを登録している
+      vi.mocked(resolveTierModel).mockImplementation(async (tier, def) =>
+        tier === "pro" ? "gpt-4.1" : def
+      );
+      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
+        createMockTheme()
+      );
+
+      const result = await resolveStageConfig("テーマID001", "linking");
+
+      expect(result.model).toBe("gpt-4.1");
+      expect(resolveTierModel).toHaveBeenCalledWith(
+        "pro",
+        "デフォルトモデル/linking"
+      );
+    });
+
+    test("テーマでモデルを上書きしていれば、段のモデルより優先する", async () => {
+      vi.mocked(resolveTierModel).mockResolvedValue("gpt-4.1");
+      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
+        createMockTheme({
+          pipelineConfig: { linking: { model: "テーマのモデル" } },
+        })
+      );
+
+      const result = await resolveStageConfig("テーマID001", "linking");
+
+      expect(result.model).toBe("テーマのモデル");
+    });
+
+    test("段のモデルが未登録（OpenRouter 以外）なら、既定のモデルにせずエラーをそのまま投げる", async () => {
+      vi.mocked(resolveTierModel).mockRejectedValue(
+        new LlmModelNotConfiguredError("pro")
+      );
+      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
+        createMockTheme()
+      );
+
+      await expect(
+        resolveStageConfig("テーマID001", "linking")
+      ).rejects.toBeInstanceOf(LlmModelNotConfiguredError);
+    });
   });
 
   describe("デフォルト値へのフォールバック", () => {

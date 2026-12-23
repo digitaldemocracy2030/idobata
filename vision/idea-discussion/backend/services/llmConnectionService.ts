@@ -1,0 +1,556 @@
+/**
+ * LLM・埋め込みの接続先の設定サービス（Issue #552）
+ *
+ * 目的: 管理画面で選んだ接続先（OpenRouter・OpenAI 互換・Azure OpenAI）とモデルを、SystemConfig に
+ *       暗号化して保存し、LLM と埋め込みの呼び出しに使う値（URL・API キー・モデル名）として返す。
+ * 内容:
+ *   - getLlmConnection / getEmbeddingConnection: 呼び出しに使う接続先
+ *   - resolveTierModel: ステージの段（標準・上位・図表）に使うモデル
+ *   - resolveEmbeddingModel: 埋め込みに使うモデル
+ *   - updateLlmSettings: 設定の保存（管理画面と、起動時の .env の取り込みが使う）
+ *   - readLlmSettingsForDisplay: 管理画面に出す設定（API キーは末尾だけ）
+ * 注意:
+ *   - 設定は 60 秒キャッシュする。保存したら invalidateLlmSettingsCache を呼ぶ（updateLlmSettings は自分で呼ぶ）
+ *   - 接続先の種類か URL を変えるときは、API キーを入れ直さないと保存しない。
+ *     保存済みのキーを、別の送り先へ持ち出させないため
+ *   - OpenRouter 以外で段のモデルが未登録なら、OpenRouter のモデル ID を黙って送らず、エラーで止める
+ *   - LLM の API キーは、以前の版と同じ openrouterApiKey の欄に保存する（以前の版の DB をそのまま読むため）
+ */
+
+import {
+  type LlmModelTier,
+  type LlmProviderKind,
+  isLlmProviderKind,
+} from "../constants/llmProviders.js";
+import { DEFAULT_EMBEDDING_MODEL } from "../constants/pipelineStages.js";
+import SystemConfig from "../models/SystemConfig.js";
+import type { ISystemConfig } from "../types/index.js";
+import { decrypt, encrypt } from "./encryptionService.js";
+
+/** 設定のキャッシュの有効期間 */
+const CACHE_TTL_MS = 60 * 1000;
+
+/** OpenRouter の API の URL（OpenRouter のときは固定） */
+export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+
+/** Azure OpenAI の v1 API の、リソースの URL に続くパス */
+const AZURE_OPENAI_V1_PATH = "/openai/v1";
+
+/** 画面に見せる API キーの末尾の文字数 */
+const MASKED_KEY_SUFFIX_LENGTH = 4;
+
+/** LLM か埋め込みの呼び出しに使う接続先 */
+export interface LlmConnection {
+  kind: LlmProviderKind;
+  /** OpenAI SDK の baseURL に渡す URL（末尾の / は付けない） */
+  baseURL: string;
+  apiKey: string;
+}
+
+/**
+ * LLM の API キーが登録されていないことを表すエラー
+ * 導入直後など、障害ではない状態を呼び出し元が見分けるために使う。
+ */
+export class LlmApiKeyNotConfiguredError extends Error {
+  constructor(target: "LLM" | "埋め込み" = "LLM") {
+    super(
+      `${target}の接続先の API キーが設定されていません。管理画面のシステム設定で登録してください。`
+    );
+    this.name = "LlmApiKeyNotConfiguredError";
+  }
+}
+
+/** OpenRouter 以外の接続先で、段のモデルが登録されていないことを表すエラー */
+export class LlmModelNotConfiguredError extends Error {
+  readonly tier: LlmModelTier;
+
+  constructor(tier: LlmModelTier) {
+    super(
+      `モデルの段「${tier}」のモデル名が設定されていません。OpenRouter 以外の接続先では、管理画面のシステム設定で段ごとのモデル名を登録してください。`
+    );
+    this.name = "LlmModelNotConfiguredError";
+    this.tier = tier;
+  }
+}
+
+/** OpenRouter 以外の接続先で、埋め込みのモデルが登録されていないことを表すエラー */
+export class EmbeddingModelNotConfiguredError extends Error {
+  constructor() {
+    super(
+      "埋め込みのモデル名が設定されていません。OpenRouter 以外の接続先では、管理画面のシステム設定で埋め込みのモデル名を登録してください。"
+    );
+    this.name = "EmbeddingModelNotConfiguredError";
+  }
+}
+
+/** 保存しようとした設定の誤り（管理画面に理由を出す） */
+export class LlmSettingsValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LlmSettingsValidationError";
+  }
+}
+
+/** 接続先の入力（API キーを省くと、同じ接続先なら保存済みのキーを残す） */
+export interface ConnectionInput {
+  kind: LlmProviderKind;
+  baseUrl?: string | null;
+  apiKey?: string;
+}
+
+/** 埋め込みの設定の入力 */
+export type EmbeddingInput =
+  | { useLlmConnection: true; model?: string | null }
+  | ({ useLlmConnection: false; model?: string | null } & ConnectionInput);
+
+/** 保存する設定（省いた項目は変えない。モデルに null を渡すと登録を消す） */
+export interface LlmSettingsUpdate {
+  llm?: ConnectionInput;
+  models?: Partial<Record<LlmModelTier, string | null>>;
+  embedding?: EmbeddingInput;
+  /** 起動時の .env の取り込みが付ける */
+  envImportedAt?: Date;
+}
+
+/** 復号した設定 */
+interface LlmSettings {
+  llm: { kind: LlmProviderKind; baseUrl: string | null; apiKey: string | null };
+  models: Record<LlmModelTier, string | null>;
+  embedding: {
+    useLlmConnection: boolean;
+    kind: LlmProviderKind | null;
+    baseUrl: string | null;
+    apiKey: string | null;
+    model: string | null;
+  };
+}
+
+let cache: { settings: LlmSettings; expiresAt: number } | null = null;
+
+/** 設定のキャッシュを捨て、次の呼び出しで DB から読み直させる */
+export function invalidateLlmSettingsCache(): void {
+  cache = null;
+}
+
+/**
+ * 暗号化した値の3つの欄（暗号文・IV・認証タグ）を復号する
+ * @returns どの欄も無ければ null
+ * @throws 一部の欄だけがある場合（保存の不整合。黙ってキーが無い扱いにしない）
+ */
+const decryptTriple = (
+  label: string,
+  encrypted: string | undefined,
+  iv: string | undefined,
+  tag: string | undefined
+): string | null => {
+  const setCount = [encrypted, iv, tag].filter(Boolean).length;
+  if (setCount === 0) return null;
+  if (setCount < 3 || !encrypted || !iv || !tag) {
+    throw new Error(
+      `SystemConfig の ${label} の暗号化の欄が不完全です（暗号文・IV・認証タグの3つが必要）`
+    );
+  }
+  return decrypt(encrypted, iv, tag);
+};
+
+/** DB の文書から、復号した設定を作る */
+const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
+  llm: {
+    // 種類の欄が無いのは、OpenRouter に固定だった以前の版で保存した設定
+    kind: doc?.llmProvider ?? "openrouter",
+    baseUrl: doc?.llmBaseUrl ?? null,
+    apiKey: decryptTriple(
+      "LLM の API キー",
+      doc?.openrouterApiKey,
+      doc?.openrouterApiKeyIv,
+      doc?.openrouterApiKeyTag
+    ),
+  },
+  models: {
+    standard: doc?.llmModelStandard ?? null,
+    pro: doc?.llmModelPro ?? null,
+    visual: doc?.llmModelVisual ?? null,
+  },
+  embedding: {
+    useLlmConnection: !doc?.embeddingUseSeparateConnection,
+    kind: doc?.embeddingProvider ?? null,
+    baseUrl: doc?.embeddingBaseUrl ?? null,
+    apiKey: decryptTriple(
+      "埋め込みの API キー",
+      doc?.embeddingApiKey,
+      doc?.embeddingApiKeyIv,
+      doc?.embeddingApiKeyTag
+    ),
+    model: doc?.embeddingModel ?? null,
+  },
+});
+
+/** 設定を読む（60 秒キャッシュする） */
+const loadSettings = async (): Promise<LlmSettings> => {
+  if (cache && cache.expiresAt > Date.now()) {
+    return cache.settings;
+  }
+  const doc = await SystemConfig.findOne().lean<ISystemConfig>();
+  const settings = toSettings(doc);
+  cache = { settings, expiresAt: Date.now() + CACHE_TTL_MS };
+  return settings;
+};
+
+/**
+ * 入力した URL を検査し、保存する形（末尾の / を除いたもの）にする
+ * @throws http・https 以外、URL として読めない、空の場合
+ */
+const normalizeBaseUrl = (kind: LlmProviderKind, raw: string): string => {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw new LlmSettingsValidationError(
+      `接続先の URL として読めません: ${raw}`
+    );
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new LlmSettingsValidationError(
+      "接続先の URL は http: か https: で始めてください。"
+    );
+  }
+  if (kind === "azure-openai") {
+    // リソースの URL（https://<resource>.openai.azure.com）か v1 API の URL のどちらを入れても、v1 API の URL にする
+    return `${url.origin}${AZURE_OPENAI_V1_PATH}`;
+  }
+  return url.href.replace(/\/+$/, "");
+};
+
+/** 種類と保存済みの URL から、呼び出しに使う URL を作る */
+const toBaseURL = (kind: LlmProviderKind, baseUrl: string | null): string => {
+  if (kind === "openrouter") return OPENROUTER_BASE_URL;
+  if (!baseUrl) {
+    // 保存時に URL を必須にしているので、ここに来るのは DB を直接書き換えたとき
+    throw new Error(
+      `SystemConfig の接続先（${kind}）に URL がありません。管理画面のシステム設定で登録し直してください。`
+    );
+  }
+  return baseUrl;
+};
+
+/** LLM の呼び出しに使う接続先を返す */
+export async function getLlmConnection(): Promise<LlmConnection> {
+  const { llm } = await loadSettings();
+  if (!llm.apiKey) throw new LlmApiKeyNotConfiguredError();
+  return {
+    kind: llm.kind,
+    baseURL: toBaseURL(llm.kind, llm.baseUrl),
+    apiKey: llm.apiKey,
+  };
+}
+
+/** 埋め込みの呼び出しに使う接続先を返す（既定では LLM と同じ） */
+export async function getEmbeddingConnection(): Promise<LlmConnection> {
+  const { embedding } = await loadSettings();
+  if (embedding.useLlmConnection) return getLlmConnection();
+  if (!embedding.apiKey || !embedding.kind) {
+    throw new LlmApiKeyNotConfiguredError("埋め込み");
+  }
+  return {
+    kind: embedding.kind,
+    baseURL: toBaseURL(embedding.kind, embedding.baseUrl),
+    apiKey: embedding.apiKey,
+  };
+}
+
+/**
+ * ステージの段に使うモデルを返す
+ * @param tier - ステージの段
+ * @param openRouterDefault - ステージの既定モデル（OpenRouter のモデル ID）
+ * @returns 段のモデルが登録されていればそれ。無ければ、OpenRouter のときだけステージの既定
+ * @throws OpenRouter 以外で段のモデルが無い場合は LlmModelNotConfiguredError
+ */
+export async function resolveTierModel(
+  tier: LlmModelTier,
+  openRouterDefault: string
+): Promise<string> {
+  const { llm, models } = await loadSettings();
+  const registered = models[tier];
+  if (registered) return registered;
+  if (llm.kind === "openrouter") return openRouterDefault;
+  throw new LlmModelNotConfiguredError(tier);
+}
+
+/** 埋め込みの接続先の種類 */
+const embeddingKind = (settings: LlmSettings): LlmProviderKind =>
+  settings.embedding.useLlmConnection
+    ? settings.llm.kind
+    : (settings.embedding.kind ?? settings.llm.kind);
+
+/**
+ * 埋め込みに使うモデルを返す
+ * @param themeModel - テーマで選んだ埋め込みモデル（OpenRouter の ID）
+ * @returns 埋め込みのモデルを登録していればそれ。無ければ、OpenRouter のときだけテーマの選択か既定
+ * @throws OpenRouter 以外で埋め込みのモデルが無い場合は EmbeddingModelNotConfiguredError
+ * 注意: OpenRouter 以外では、テーマの選択（OpenRouter の ID）は使わない
+ */
+export async function resolveEmbeddingModel(
+  themeModel: string | null | undefined
+): Promise<string> {
+  const settings = await loadSettings();
+  if (embeddingKind(settings) === "openrouter") {
+    return themeModel ?? DEFAULT_EMBEDDING_MODEL;
+  }
+  if (settings.embedding.model) return settings.embedding.model;
+  throw new EmbeddingModelNotConfiguredError();
+}
+
+/** 入力を検査し、保存する接続先の欄（種類・URL・暗号化したキー）を作る */
+const buildConnectionFields = (
+  input: ConnectionInput,
+  current: {
+    kind: LlmProviderKind | null;
+    baseUrl: string | null;
+    hasKey: boolean;
+  },
+  label: string
+): {
+  kind: LlmProviderKind;
+  baseUrl: string | null;
+  encryptedKey: ReturnType<typeof encrypt> | null;
+} => {
+  if (!isLlmProviderKind(input.kind)) {
+    throw new LlmSettingsValidationError(
+      `${label}の接続先の種類が正しくありません。`
+    );
+  }
+  let baseUrl: string | null = null;
+  if (input.kind !== "openrouter") {
+    if (!input.baseUrl?.trim()) {
+      throw new LlmSettingsValidationError(
+        `${label}の接続先の URL を入力してください。`
+      );
+    }
+    baseUrl = normalizeBaseUrl(input.kind, input.baseUrl);
+  }
+  const apiKey = input.apiKey?.trim();
+  if (apiKey) {
+    return { kind: input.kind, baseUrl, encryptedKey: encrypt(apiKey) };
+  }
+  // キーを入れていない: 同じ接続先で、保存済みのキーがあるときだけ認める
+  const sameDestination =
+    current.kind === input.kind && current.baseUrl === baseUrl;
+  if (!sameDestination || !current.hasKey) {
+    throw new LlmSettingsValidationError(
+      sameDestination
+        ? `${label}の接続先の API キーを入力してください。`
+        : `${label}の接続先を変えたので、API キーを入れ直してください（保存済みのキーを別の送り先へ送らないため）。`
+    );
+  }
+  return { kind: input.kind, baseUrl, encryptedKey: null };
+};
+
+/** モデル名の入力を保存する形にする（空なら登録を消す） */
+const normalizeModelName = (value: string | null | undefined): string | null =>
+  value?.trim() ? value.trim() : null;
+
+/** 段のモデルを保存する欄の名前 */
+const TIER_FIELDS: Record<LlmModelTier, keyof ISystemConfig> = {
+  standard: "llmModelStandard",
+  pro: "llmModelPro",
+  visual: "llmModelVisual",
+};
+
+/**
+ * 設定を保存する
+ * @throws 入力に誤りがある場合は LlmSettingsValidationError（何も保存しない）
+ */
+export async function updateLlmSettings(
+  update: LlmSettingsUpdate
+): Promise<void> {
+  const doc = await SystemConfig.findOne().lean<ISystemConfig>();
+  const current = toSettings(doc);
+  const set: Record<string, unknown> = {};
+  const unset: Record<string, ""> = {};
+  const assign = (field: string, value: unknown) => {
+    if (value === null || value === undefined) unset[field] = "";
+    else set[field] = value;
+  };
+
+  if (update.llm) {
+    const fields = buildConnectionFields(
+      update.llm,
+      {
+        kind: current.llm.kind,
+        baseUrl: current.llm.baseUrl,
+        hasKey: current.llm.apiKey !== null,
+      },
+      "LLM "
+    );
+    set.llmProvider = fields.kind;
+    assign("llmBaseUrl", fields.baseUrl);
+    if (fields.encryptedKey) {
+      set.openrouterApiKey = fields.encryptedKey.encrypted;
+      set.openrouterApiKeyIv = fields.encryptedKey.iv;
+      set.openrouterApiKeyTag = fields.encryptedKey.tag;
+    }
+  }
+
+  for (const [tier, value] of Object.entries(update.models ?? {})) {
+    assign(TIER_FIELDS[tier as LlmModelTier], normalizeModelName(value));
+  }
+
+  if (update.embedding) {
+    const embedding = update.embedding;
+    if (embedding.model !== undefined) {
+      assign("embeddingModel", normalizeModelName(embedding.model));
+    }
+    if (embedding.useLlmConnection) {
+      // LLM と同じ接続先を使う: 別の接続先の欄は消す（使わないキーを残さない）
+      set.embeddingUseSeparateConnection = false;
+      for (const field of [
+        "embeddingProvider",
+        "embeddingBaseUrl",
+        "embeddingApiKey",
+        "embeddingApiKeyIv",
+        "embeddingApiKeyTag",
+      ]) {
+        unset[field] = "";
+      }
+    } else {
+      const fields = buildConnectionFields(
+        embedding,
+        {
+          kind: current.embedding.useLlmConnection
+            ? null
+            : current.embedding.kind,
+          baseUrl: current.embedding.baseUrl,
+          hasKey: current.embedding.apiKey !== null,
+        },
+        "埋め込みの"
+      );
+      set.embeddingUseSeparateConnection = true;
+      set.embeddingProvider = fields.kind;
+      assign("embeddingBaseUrl", fields.baseUrl);
+      if (fields.encryptedKey) {
+        set.embeddingApiKey = fields.encryptedKey.encrypted;
+        set.embeddingApiKeyIv = fields.encryptedKey.iv;
+        set.embeddingApiKeyTag = fields.encryptedKey.tag;
+      }
+    }
+  }
+
+  if (update.envImportedAt) set.envImportedAt = update.envImportedAt;
+
+  // findOneAndUpdate + upsert で、1件だけの文書をアトミックに更新する
+  await SystemConfig.findOneAndUpdate(
+    {},
+    {
+      ...(Object.keys(set).length > 0 ? { $set: set } : {}),
+      ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
+    },
+    { upsert: true }
+  );
+  invalidateLlmSettingsCache();
+}
+
+/** LLM の API キーを消す（管理画面の「削除」） */
+export async function deleteLlmApiKey(): Promise<void> {
+  await SystemConfig.findOneAndUpdate(
+    {},
+    {
+      $unset: {
+        openrouterApiKey: "",
+        openrouterApiKeyIv: "",
+        openrouterApiKeyTag: "",
+      },
+    }
+  );
+  invalidateLlmSettingsCache();
+}
+
+/** API キーの末尾だけを見せる（例: "...cdef"） */
+const maskApiKey = (key: string | null): string | null =>
+  key ? `...${key.slice(-MASKED_KEY_SUFFIX_LENGTH)}` : null;
+
+/** 管理画面に出す設定（API キーの全体は含めない） */
+export interface LlmSettingsDisplay {
+  llm: {
+    kind: LlmProviderKind;
+    baseUrl: string | null;
+    hasApiKey: boolean;
+    apiKeyMasked: string | null;
+  };
+  models: Record<LlmModelTier, string | null>;
+  embedding: {
+    useLlmConnection: boolean;
+    kind: LlmProviderKind | null;
+    baseUrl: string | null;
+    hasApiKey: boolean;
+    apiKeyMasked: string | null;
+    model: string | null;
+  };
+}
+
+/** 管理画面に出す設定を返す */
+export async function readLlmSettingsForDisplay(): Promise<LlmSettingsDisplay> {
+  const settings = await loadSettings();
+  return {
+    llm: {
+      kind: settings.llm.kind,
+      baseUrl: settings.llm.baseUrl,
+      hasApiKey: settings.llm.apiKey !== null,
+      apiKeyMasked: maskApiKey(settings.llm.apiKey),
+    },
+    models: { ...settings.models },
+    embedding: {
+      useLlmConnection: settings.embedding.useLlmConnection,
+      kind: settings.embedding.useLlmConnection
+        ? null
+        : settings.embedding.kind,
+      baseUrl: settings.embedding.useLlmConnection
+        ? null
+        : settings.embedding.baseUrl,
+      hasApiKey: settings.embedding.apiKey !== null,
+      apiKeyMasked: maskApiKey(settings.embedding.apiKey),
+      model: settings.embedding.model,
+    },
+  };
+}
+
+/**
+ * 保存済みの接続先と同じかを返す（モデルの一覧の取得で、保存済みのキーを使ってよいかの判定に使う）
+ * @returns 同じ接続先なら保存済みの接続先。違えば null
+ */
+export async function findSavedConnectionFor(
+  target: "llm" | "embedding",
+  kind: LlmProviderKind,
+  baseUrl: string | null | undefined
+): Promise<LlmConnection | null> {
+  const normalized =
+    kind === "openrouter"
+      ? null
+      : baseUrl
+        ? normalizeBaseUrl(kind, baseUrl)
+        : null;
+  const settings = await loadSettings();
+  const saved =
+    target === "llm" || settings.embedding.useLlmConnection
+      ? settings.llm
+      : {
+          kind: settings.embedding.kind,
+          baseUrl: settings.embedding.baseUrl,
+          apiKey: settings.embedding.apiKey,
+        };
+  if (saved.kind !== kind || saved.baseUrl !== normalized || !saved.apiKey) {
+    return null;
+  }
+  return { kind, baseURL: toBaseURL(kind, normalized), apiKey: saved.apiKey };
+}
+
+/** 入力した接続先から、呼び出しに使う URL を作る（モデルの一覧の取得で使う） */
+export function connectionBaseURL(
+  kind: LlmProviderKind,
+  baseUrl: string | null | undefined
+): string {
+  if (kind === "openrouter") return OPENROUTER_BASE_URL;
+  if (!baseUrl?.trim()) {
+    throw new LlmSettingsValidationError("接続先の URL を入力してください。");
+  }
+  return normalizeBaseUrl(kind, baseUrl);
+}

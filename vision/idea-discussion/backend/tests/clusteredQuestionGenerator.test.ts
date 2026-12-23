@@ -125,6 +125,13 @@ vi.mock("../services/embedding/embeddingService.js", async (importOriginal) => {
     clusterProblems: vi.fn(),
   };
 });
+// 埋め込みモデルの解決（OpenRouter: テーマの選択か既定のモデル。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveEmbeddingModel: vi.fn(
+    async (themeModel: string | null | undefined) =>
+      themeModel ?? "openai/text-embedding-3-small"
+  ),
+}));
 vi.mock("../services/opinionAuthors.js", () => ({
   resolveAuthorIds: vi.fn(),
 }));

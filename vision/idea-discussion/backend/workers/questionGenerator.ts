@@ -25,7 +25,6 @@
  *       戻り値は保存した論点（同じ文ですでにあった論点を含む）の ID の一覧で、作り直しで残す論点を決めるのに使う。
  */
 
-import { DEFAULT_EMBEDDING_MODEL } from "../constants/pipelineStages.js";
 import { DEFAULT_QUESTION_GENERATION_METHOD } from "../constants/questionGenerationMethods.js";
 import Problem from "../models/Problem.js";
 import QuestionClusterMap from "../models/QuestionClusterMap.js";
@@ -45,6 +44,7 @@ import {
   PythonServiceError,
   clusterProblems,
 } from "../services/embedding/embeddingService.js";
+import { resolveEmbeddingModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 import { resolveAuthorIds } from "../services/opinionAuthors.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
@@ -304,7 +304,8 @@ async function generateQuestionsFromClusters(
 
   // 1. 課題の最初の1文をクラスタに分け、解決策の最初の1文を最も近いクラスタに割り当てる
   //    （埋め込みモデルはテーマの設定、無ければ既定）
-  const embeddingModel = theme.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+  // 埋め込みのモデル（OpenRouter 以外の接続先では、登録したモデル。Issue #552）
+  const embeddingModel = await resolveEmbeddingModel(theme.embeddingModel);
   const clustering = await clusterProblems(
     problems.map((problem) => ({
       id: String(problem._id),

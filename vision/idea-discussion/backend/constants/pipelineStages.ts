@@ -14,6 +14,7 @@
  * 個別のステージ定義には記載しない。
  */
 
+import type { LlmModelTier } from "./llmProviders.js";
 import { MIN_QUESTION_LINK_RELEVANCE_SCORE } from "./questionLinkRelevance.js";
 
 /** パイプラインステージの型定義 */
@@ -21,6 +22,12 @@ export interface IPipelineStage {
   id: string;
   name: string;
   description: string;
+  /**
+   * モデルの段（Issue #552）。OpenRouter 以外の接続先では、管理画面でこの段に登録したモデルを使う。
+   * OpenRouter でも段にモデルを登録すれば、defaultModel の代わりにそれを使う
+   */
+  tier: LlmModelTier;
+  /** OpenRouter のときの既定モデル（OpenRouter のモデル ID） */
   defaultModel: string;
   defaultPrompt: string;
   sourceFile: string;
@@ -28,9 +35,10 @@ export interface IPipelineStage {
   order: number;
 }
 
-const _STAGES = [
+const _STAGES: Omit<IPipelineStage, "order">[] = [
   {
     id: "chat",
+    tier: "standard",
     name: "チャット対話",
     description:
       "ユーザーとAIが対話し、課題や解決策を深掘りする。テーマごとにカスタムプロンプトを設定可能。",
@@ -51,6 +59,7 @@ const _STAGES = [
   },
   {
     id: "extraction_chat",
+    tier: "pro",
     name: "課題/解決策抽出（チャット）",
     description:
       "チャット会話から課題（Problem）と解決策（Solution）を自動抽出し、データベースに保存する。",
@@ -79,6 +88,7 @@ Guidelines for Effective Solution Statements:
   },
   {
     id: "extraction_import",
+    tier: "pro",
     name: "課題/解決策抽出（インポート）",
     description:
       "インポートされたテキスト（SNS投稿・記事等）から課題と解決策を自動抽出する。",
@@ -117,6 +127,7 @@ Guidelines for Effective Solution Statements:
   },
   {
     id: "question_generation",
+    tier: "standard",
     name: "重要論点生成",
     description:
       "収集された課題から「How Might We...」形式の重要論点（シャープクエスチョン）を6個生成する。",
@@ -142,6 +153,7 @@ Guidelines for Effective Solution Statements:
   },
   {
     id: "cluster_stance",
+    tier: "standard",
     name: "立場の判定（クラスタごと）",
     description:
       "クラスタリングの方式で重要論点を作るとき、論点にするグループごとに、意見の分かれる具体的な案を見つけ、課題・解決策の1件ずつがその案を進めたい側か慎重な側かを分類する。分類した件数から、論点を両方の声を示す形にするかを決める。テーマの重要論点の生成方法でクラスタリングの方式を選んだときだけ使う。",
@@ -173,6 +185,7 @@ Guidelines for Effective Solution Statements:
   },
   {
     id: "question_generation_cluster",
+    tier: "standard",
     name: "重要論点生成（クラスタごと）",
     description:
       "課題を内容の近さでグループに分け、一定の規模（意見の件数）以上のグループごとに重要論点を1つずつ生成する。立場の判定で意見が分かれていたグループは、両方の声を示して、どうしていくかを問う形（争点提示型）にする。テーマの重要論点の生成方法でクラスタリングの方式を選んだときだけ使う。",
@@ -203,6 +216,7 @@ Guidelines for Effective Solution Statements:
   },
   {
     id: "linking",
+    tier: "pro",
     name: "リンキング判定",
     description:
       "課題・解決策と重要論点の関連性をAIが判定し、リンク（QuestionLink）を作成する。",
@@ -248,6 +262,7 @@ relevanceScore が ${MIN_QUESTION_LINK_RELEVANCE_SCORE} 未満の場合は、is_
   },
   {
     id: "report",
+    tier: "standard",
     name: "レポート生成",
     description:
       "重要論点に関連する課題と解決策をまとめ、市民向けの構造化レポートを生成する。",
@@ -270,6 +285,7 @@ JSON構造外に他のテキストや説明を含めないでください。`,
   },
   {
     id: "debate_analysis",
+    tier: "standard",
     name: "論点分析",
     description:
       "重要論点に関連する課題と解決策から、主要な対立軸・合意点・対立点を分析する。",
@@ -303,6 +319,7 @@ JSON形式で返してください:
   },
   {
     id: "visual_report",
+    tier: "visual",
     name: "ビジュアルレポート",
     description:
       "重要論点の内容をグラフィックレコーディング風のHTMLインフォグラフィックに変換する。",
@@ -322,6 +339,7 @@ JSON形式で返してください:
   },
   {
     id: "source_guide",
+    tier: "standard",
     name: "参考資料のソースガイド生成",
     description:
       "テーマの参考資料ごとに、参加者向けの要約と主なトピック（ソースガイド）を生成する。",
