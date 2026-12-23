@@ -11,7 +11,6 @@
  *       - tags の null は、従来の挙動に合わせて空配列として扱う
  *       - embeddingModel は ALLOWED_EMBEDDING_MODELS のいずれかだけを受け付ける（issue #291）
  *       - questionGenerationMethod は QUESTION_GENERATION_METHODS のいずれかだけを受け付ける（issue #296）
- *       - 廃止した最小寄与人数 minContributors は、以前の管理画面が送ってきても受け取らずに捨てる
  */
 import { type Result, err, ok } from "neverthrow";
 import {

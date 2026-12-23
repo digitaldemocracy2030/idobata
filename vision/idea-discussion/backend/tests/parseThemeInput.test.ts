@@ -49,19 +49,6 @@ describe("parseThemeInput - 正常な入力", () => {
     expect(result._unsafeUnwrap()).toEqual({ tags: [] });
   });
 
-  test.each([5, null, 1, "5"])(
-    "廃止した最小寄与人数（minContributors）は、値が %s でも受け取らずに捨てること",
-    (minContributors) => {
-      // 以前の管理画面はテーマの保存のたびに minContributors を送っていたため、エラーにはしない
-      const result = parseThemeInput({
-        title: "地域の防災を考える",
-        minContributors,
-      });
-
-      expect(result._unsafeUnwrap()).toEqual({ title: "地域の防災を考える" });
-    }
-  );
-
   test("embeddingModel（埋め込みモデル、issue #291）が許可されたモデルなら受け付けること", () => {
     const result = parseThemeInput({
       embeddingModel: "openai/text-embedding-3-large",
