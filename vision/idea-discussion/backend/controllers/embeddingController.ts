@@ -130,38 +130,45 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
     }
 
     // availableEmbeddingCollections を upsert（同一モデルのエントリを更新または追加）
-    await Theme.findByIdAndUpdate(themeId, [
-      {
-        $set: {
-          availableEmbeddingCollections: {
-            $let: {
-              vars: {
-                existing: {
-                  $filter: {
-                    input: { $ifNull: ["$availableEmbeddingCollections", []] },
-                    as: "col",
-                    cond: { $ne: ["$$col.model", embeddingModel] },
+    // 注意: mongoose 9 は、更新パイプライン（配列）を updatePipeline の指定なしでは拒否する（Issue #556）
+    await Theme.findByIdAndUpdate(
+      themeId,
+      [
+        {
+          $set: {
+            availableEmbeddingCollections: {
+              $let: {
+                vars: {
+                  existing: {
+                    $filter: {
+                      input: {
+                        $ifNull: ["$availableEmbeddingCollections", []],
+                      },
+                      as: "col",
+                      cond: { $ne: ["$$col.model", embeddingModel] },
+                    },
                   },
                 },
-              },
-              in: {
-                $concatArrays: [
-                  "$$existing",
-                  [
-                    {
-                      model: embeddingModel,
-                      collectionName: collectionName,
-                      generatedAt: new Date(),
-                      itemCount: generationResult.collectionCount,
-                    },
+                in: {
+                  $concatArrays: [
+                    "$$existing",
+                    [
+                      {
+                        model: embeddingModel,
+                        collectionName: collectionName,
+                        generatedAt: new Date(),
+                        itemCount: generationResult.collectionCount,
+                      },
+                    ],
                   ],
-                ],
+                },
               },
             },
           },
         },
-      },
-    ]);
+      ],
+      { updatePipeline: true }
+    );
 
     return res.status(200).json({
       status: "success",
