@@ -103,16 +103,17 @@ const outputFormatParams = (
 };
 
 /**
- * OpenRouter API 経由で LLM を呼び出す
+ * システム設定の接続先（OpenRouter・OpenAI 互換・Azure OpenAI）で LLM を呼び出す
  * @param messages - メッセージオブジェクトの配列（role と content を持つ）
  * @param jsonOutput - JSON 出力を要求するかどうか
  * @param model - 使用するモデル ID（デフォルト: google/gemini-3.1-flash-lite）
  * @param options - jsonSchema を渡すと、そのスキーマに従う出力（structured output）を要求する
  * @returns jsonOutput=true の場合はパース済みオブジェクト、それ以外は文字列
  * @throws jsonSchema を渡したのに jsonOutput が false の場合（LLM は呼ばない）
- * 注意: jsonSchema を渡すと、スキーマ指定に対応するプロバイダーだけに送る（require_parameters）。
- *       対応しないプロバイダーに回ると、スキーマが黙って無視されるため。
+ * 注意: 接続先が OpenRouter のとき、jsonSchema を渡すと、スキーマ指定に対応するプロバイダーだけに送る
+ *       （require_parameters）。対応しないプロバイダーに回ると、スキーマが黙って無視されるため。
  *       対応するプロバイダーがないモデルでは、OpenRouter がエラーを返す。
+ *       ほかの接続先には require_parameters を送らない（OpenRouter だけの指定で、知らない引数として断られるため）。
  *       スキーマの守られ方はプロバイダーによって異なるため、呼び出し元は応答を検証すること。
  */
 /**
