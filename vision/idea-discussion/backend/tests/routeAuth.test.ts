@@ -7,6 +7,8 @@
  * 内容:
  *   - 書き込み（GET 以外）は、参加者の操作とログイン・初期化（PUBLIC_WRITES）を除き、管理者に限る
  *   - 読み出しでも費用がかかるもの（ADMIN_READS）は管理者に限る
+ *   - protect より前に置いてよいのは、本文を読むだけの処理（ALLOWED_BEFORE_PROTECT）に限る。
+ *     本体の処理が認証より前に置かれると、admin の後に関数があっても認証のない要求で本体が動くため
  * 注意:
  *   - mount の位置は app.ts と同じにする（app の内部の情報から mount のパスを読み出すより、書き写す方が読みやすいため）
  *   - 参加者の書き込みは、それぞれの経路のテストで、本人のものしか操作できないことを確かめている
@@ -89,6 +91,16 @@ const ADMIN_READS = new Set<string>([
   "GET /api/questions/:questionId/search",
 ]);
 
+/**
+ * 認証（protect）より前に通ってよい関数の名前
+ *
+ * 本体の処理が認証より前に置かれると、認証のない要求でも本体が動いてしまう。
+ * そのため protect より前にあるのは、要求の本文を読むだけの処理に限る。
+ * express.json() は呼ぶたびに別の関数を作るので、関数そのものではなく名前で見る。
+ * 名前の無い関数（無名の関数）は一覧に無いので、protect より前にあれば落ちる。
+ */
+const ALLOWED_BEFORE_PROTECT = new Set<string>(["jsonParser"]);
+
 /** Express の内部のレイヤーのうち、このテストで読むところ */
 interface RouteLayer {
   handle: RequestHandler;
@@ -156,6 +168,13 @@ describe("ルートの認証", () => {
       expect(adminAt).toBeGreaterThan(protectAt);
       // admin の後に、本体の処理が続くこと
       expect(adminAt).toBeLessThan(r.handles.length - 1);
+      // protect より前に、本体などの処理が置かれていないこと（本文を読むだけの処理は通してよい）
+      const beforeProtect = r.handles
+        .slice(0, protectAt)
+        .map((handle) => handle.name || "(無名の関数)");
+      expect(
+        beforeProtect.filter((name) => !ALLOWED_BEFORE_PROTECT.has(name))
+      ).toEqual([]);
     }
   );
 
