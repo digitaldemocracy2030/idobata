@@ -1,14 +1,14 @@
 /**
  * ルートの認証の網羅テスト（本家 PR #527 の routeAuth.test.js を TypeScript 版に移したもの）
  *
- * 目的: server.ts に mount したすべてのルーターを調べ、管理用の書き込み API が
+ * 目的: app.ts に mount したすべてのルーターを調べ、管理用の書き込み API が
  *       protect → admin の順に認証と管理者の確認を通ることを確かめる。
  *       新しいルートを足したときに、認証を付け忘れると落ちる。
  * 内容:
  *   - 書き込み（GET 以外）は、参加者の操作とログイン・初期化（PUBLIC_WRITES）を除き、管理者に限る
  *   - 読み出しでも費用がかかるもの（ADMIN_READS）は管理者に限る
  * 注意:
- *   - mount の位置は server.ts と同じにする。server.ts を読み込むとサーバーが起動するため、ここに書き写す
+ *   - mount の位置は app.ts と同じにする（app の内部の情報から mount のパスを読み出すより、書き写す方が読みやすいため）
  *   - 参加者の書き込みは、それぞれの経路のテストで、本人のものしか操作できないことを確かめている
  *   - 本家の版はルートに直接付けたミドルウェアだけを見ていた。フォークの版は router.use でルーター全体に
  *     付けているところがあるため、それも並びに含める
@@ -47,7 +47,7 @@ import topPageRoutes from "../routes/topPageRoutes.js";
 import transparencyRoutes from "../routes/transparencyRoutes.js";
 import userRoutes from "../routes/userRoutes.js";
 
-/** server.ts と同じ mount の位置 */
+/** app.ts と同じ mount の位置 */
 const MOUNTED_ROUTERS: ReadonlyArray<readonly [string, Router]> = [
   ["/api/themes", themeRoutes],
   ["/api/themes", themeDraftRoutes],
