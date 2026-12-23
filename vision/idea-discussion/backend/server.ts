@@ -4,6 +4,7 @@
  * 目的: MongoDB に接続し、Express アプリ（app.ts）と Socket.IO サーバーを起動する。
  * 注意: MongoDB 接続後に既存テーマの status フィールドを一度だけマイグレーションし、
  *       廃止した slug の一意インデックス（slug_1）が残っていれば消す。
+ *       DB に LLM の設定が無ければ、.env の LLM・埋め込みの設定を1回だけ取り込む（Issue #552）。
  *       WebSocket のみに限定し polling フォールバックを無効化している（スケール性能上の理由）。
  *       ルートやミドルウェアは app.ts に足す。このファイルは読み込むだけで DB につなぎ、ポートを開く。
  */
@@ -14,6 +15,7 @@ import { createServer } from "node:http";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
 import app from "./app.js";
+import { importLlmSettingsFromEnv } from "./services/llmEnvImport.js";
 import {
   authorizeThreadSubscription,
   initSocketService,
@@ -78,6 +80,31 @@ try {
 } catch (err) {
   console.error("MongoDB connection error:", err);
   console.warn("Continuing without MongoDB for testing purposes");
+}
+
+// 以前の版（v1.0）の .env の LLM・埋め込みの設定を、DB に1回だけ取り込む。ログには環境変数の名前だけを出す
+try {
+  const result = await importLlmSettingsFromEnv();
+  if (result.status === "imported") {
+    for (const warning of result.warnings) {
+      console.warn(`[Migration] ${warning}`);
+    }
+    if (result.importedEnvNames.length > 0) {
+      console.log(
+        `[Migration] .env の LLM・埋め込みの設定（${result.importedEnvNames.join(", ")}）を、システム設定に取り込みました。これからは管理画面のシステム設定を使うので、これらは .env から消してかまいません。`
+      );
+    }
+  } else if (result.status === "already-configured") {
+    console.warn(
+      `[Migration] .env の ${result.unusedEnvNames.join(", ")} は使われていません。LLM・埋め込みの設定は、管理画面のシステム設定を使います。.env から消してかまいません。`
+    );
+  }
+} catch (err) {
+  // .env の URL が正しくない場合など。取り込まずに起動を続け、管理画面での登録を促す。
+  // URL に認証情報が入っていることがあるので、エラーの文言（URL を含む）はログに出さない
+  console.error(
+    `[Migration] .env の LLM・埋め込みの設定を取り込めませんでした（${err instanceof Error ? err.name : "不明なエラー"}）。LLM_BASE_URL・OPENAI_BASE_URL の URL を確かめるか、管理画面のシステム設定で登録してください。`
+  );
 }
 
 // --- HTTP Server and Socket.IO ---
