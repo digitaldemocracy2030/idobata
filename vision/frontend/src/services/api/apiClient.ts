@@ -426,6 +426,7 @@ export class ApiClient {
       _id: string;
       title: string;
       aboutMessage: string;
+      requireLogin: boolean;
     }>
   > {
     return this.withRetry(() =>
@@ -433,8 +434,25 @@ export class ApiClient {
         _id: string;
         title: string;
         aboutMessage: string;
+        requireLogin: boolean;
       }>("/site-config")
     );
+  }
+
+  /**
+   * ログイン必須の利用者画面に、共有アカウントのメールアドレスとパスワードでログインする
+   *
+   * 注意: 再試行はしない（失敗の回数がサーバーのログイン回数制限に数えられるため）。
+   *       返されたトークンの保存は呼び出し元が siteTokenStore で行う。
+   */
+  async loginToSite(
+    email: string,
+    password: string
+  ): Promise<HttpResult<{ token: string }>> {
+    return this.httpClient.post<{ token: string }>("/auth/login", {
+      email,
+      password,
+    });
   }
 
   async getUserInfo(
