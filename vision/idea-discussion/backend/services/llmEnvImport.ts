@@ -41,6 +41,9 @@ export function listSetLlmEnvNames(
   return LLM_ENV_NAMES.filter((name) => Boolean(env[name]?.trim()));
 }
 
+/** v1.0 が LLM_MODEL・LLM_PRO_MODEL・LLM_VISUAL_MODEL の無いときに送っていたモデル */
+const V1_DEFAULT_LLM_MODEL = "google/gemini-3.8-flash";
+
 /** v1.0 の python-service が埋め込みに使っていた送り先（OpenAI の SDK の既定） */
 const V1_EMBEDDING_BASE_URL = "https://api.openai.com/v1";
 
@@ -129,11 +132,25 @@ export async function importLlmSettingsFromEnv(
     ["pro", "LLM_PRO_MODEL"],
     ["visual", "LLM_VISUAL_MODEL"],
   ] as const;
+  // OpenRouter 以外では、段のモデルが無いと処理が止まる。v1.0 は無い段に V1_DEFAULT_LLM_MODEL を送っていたので、
+  // 更新しても同じモデルで動き続けるよう、無い段にはそれを登録する
+  const fillV1Default =
+    update.llm !== undefined && update.llm.kind !== "openrouter";
+  const filledNames: string[] = [];
   for (const [tier, name] of tierModels) {
     const model = readEnv(env, name);
-    if (!model) continue;
-    update.models = { ...update.models, [tier]: model };
-    imported.add(name);
+    if (model) {
+      update.models = { ...update.models, [tier]: model };
+      imported.add(name);
+    } else if (fillV1Default) {
+      update.models = { ...update.models, [tier]: V1_DEFAULT_LLM_MODEL };
+      filledNames.push(name);
+    }
+  }
+  if (filledNames.length > 0) {
+    warnings.push(
+      `.env に ${filledNames.join(", ")} が無いため、v1.0 と同じ ${V1_DEFAULT_LLM_MODEL} を段のモデルに登録しました。接続先で使えるモデルか、管理画面のシステム設定で確かめてください。`
+    );
   }
 
   // 埋め込み: v1.0 の python-service は、OPENAI_API_KEY で OpenAI の API（OPENAI_BASE_URL があればそこ）に頼んでいた

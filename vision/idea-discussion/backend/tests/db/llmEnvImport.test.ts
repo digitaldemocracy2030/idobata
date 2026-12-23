@@ -90,6 +90,39 @@ describe("v1.0 の .env の LLM の設定を取り込む", () => {
     expect(settings.envImportedAt).toEqual(expect.any(String));
   });
 
+  it("OpenRouter 以外の接続先で LLM_MODEL などが無ければ、v1.0 が送っていた既定のモデルを段に登録し、warnings で知らせる", async () => {
+    // 前提: v1.0 は LLM_MODEL・LLM_PRO_MODEL・LLM_VISUAL_MODEL が無いとき、google/gemini-3.8-flash を送っていた
+    const result = await importLlmSettingsFromEnv({
+      LLM_BASE_URL: "https://llm-gateway.example.com/v1",
+      LLM_API_KEY: "sk-company-gateway-key",
+      LLM_PRO_MODEL: "社内-上位モデル",
+    });
+
+    const settings = await readBack();
+    expect(settings.models).toEqual({
+      standard: "google/gemini-3.8-flash",
+      pro: "社内-上位モデル",
+      visual: "google/gemini-3.8-flash",
+    });
+    if (result.status !== "imported") throw new Error("取り込まれていない");
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain("google/gemini-3.8-flash");
+  });
+
+  it("対照: OpenRouter なら、LLM_MODEL などが無い段は登録しない（処理ごとの既定のモデルを使う）", async () => {
+    const result = await importLlmSettingsFromEnv({
+      OPENROUTER_API_KEY: "sk-or-v1-key",
+    });
+
+    const settings = await readBack();
+    expect(settings.models).toEqual({
+      standard: null,
+      pro: null,
+      visual: null,
+    });
+    expect(result).toMatchObject({ warnings: [] });
+  });
+
   it("OPENROUTER_API_KEY だけなら、OpenRouter の接続先にする", async () => {
     await importLlmSettingsFromEnv({ OPENROUTER_API_KEY: "sk-or-v1-key" });
 
