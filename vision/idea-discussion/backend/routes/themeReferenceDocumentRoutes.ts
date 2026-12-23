@@ -4,7 +4,6 @@
  * 目的: /api/themes/:themeId/reference-documents 以下に、参加者が参考資料を読むためのAPIを置く。
  * 注意: 管理者専用の themeDocumentRoutes（/documents）とは別のルーターにする。
  *       参加者に見せていないテーマ（draft・archived）は hideUnpublishedTheme が 404 にする（管理者は読める）。
- *       ログイン必須設定は server.ts の requireSiteLogin が /api 全体に掛けている。
  */
 import express from "express";
 import {

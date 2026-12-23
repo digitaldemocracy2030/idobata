@@ -8,7 +8,6 @@
 
 import { Document, Types } from "mongoose";
 import type { Model } from "mongoose";
-import type { AdminUserRole } from "../constants/adminUserRoles.js";
 import type { LikeTargetType } from "../constants/likeTargetTypes.js";
 import type { QuestionGenerationMethod } from "../constants/questionGenerationMethods.js";
 import type {
@@ -246,7 +245,7 @@ export interface IAdminUser extends BaseDocument {
   name: string;
   email: string;
   password: string;
-  role: AdminUserRole;
+  role: "admin" | "editor";
   googleId: string | null;
   lastLogin: Date | null;
 }
@@ -263,8 +262,6 @@ export interface ISiteConfig extends BaseDocument {
   title: string;
   aboutMessage?: string;
   showTransparency: boolean;
-  /** ポータルの利用にログインを必須にするかどうか */
-  requireLogin: boolean;
 }
 
 // =====================

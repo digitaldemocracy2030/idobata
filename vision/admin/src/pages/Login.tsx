@@ -66,23 +66,11 @@ const Login: React.FC = () => {
     setIsLoading(true);
 
     try {
-      const outcome = await login(email, password);
-      switch (outcome) {
-        case "success":
-          navigate("/");
-          break;
-        case "invalid_credentials":
-          setError("メールアドレスまたはパスワードが正しくありません");
-          break;
-        case "portal_only_account":
-          setError(
-            "ポータル閲覧用のアカウントでは管理画面にログインできません"
-          );
-          break;
-        default: {
-          const _exhaustive: never = outcome;
-          throw new Error(`想定外のログイン結果です: ${_exhaustive}`);
-        }
+      const success = await login(email, password);
+      if (success) {
+        navigate("/");
+      } else {
+        setError("メールアドレスまたはパスワードが正しくありません");
       }
     } catch (err) {
       setError("ログイン処理中にエラーが発生しました。");

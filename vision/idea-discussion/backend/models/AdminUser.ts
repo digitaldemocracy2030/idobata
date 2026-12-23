@@ -1,15 +1,13 @@
 /**
  * 管理者ユーザーモデル
  *
- * 目的: 管理画面にアクセスする管理者・編集者ユーザーと、ポータル閲覧用の共有アカウント（viewer）の
- *       認証情報を管理する。役割の意味は constants/adminUserRoles.ts を参照する。
+ * 目的: 管理画面にアクセスする管理者・編集者ユーザーの認証情報を管理する。
  * 注意: password フィールドは select: false のためデフォルトクエリには含まれない。
  *       comparePassword メソッドを使用してパスワード照合を行うこと。
  */
 
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
-import { ADMIN_USER_ROLES } from "../constants/adminUserRoles.js";
 import type {
   IAdminUser,
   IAdminUserMethods,
@@ -40,7 +38,7 @@ const adminUserSchema = new mongoose.Schema<
     },
     role: {
       type: String,
-      enum: ADMIN_USER_ROLES,
+      enum: ["admin", "editor"],
       default: "editor",
     },
     googleId: {

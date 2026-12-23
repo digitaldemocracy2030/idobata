@@ -8,8 +8,6 @@ interface SiteConfig {
   _id: string;
   title: string;
   aboutMessage: string;
-  /** ポータルの利用にログインを必須にするかどうか（管理画面のサイト設定で切り替える） */
-  requireLogin: boolean;
 }
 
 interface SiteConfigContextType {
@@ -53,9 +51,6 @@ export const SiteConfigProvider: React.FC<{ children: React.ReactNode }> = ({
           setSiteConfig({
             _id: "default",
             title: DEFAULT_TITLE,
-            // 取得に失敗した場合はログイン不要として表示を続ける。ログイン必須だった場合は、
-            // 中身の API が 401 を返した時点で SiteLoginGate がログイン画面に切り替える
-            requireLogin: false,
             aboutMessage: `# XX党みんなの政策フォーラムとは
 
 XX党みんなの政策フォーラムは、市民の声を政策に反映させるためのオンラインプラットフォームです。

@@ -1,10 +1,3 @@
-/**
- * サイト設定の編集フォーム
- *
- * 目的: サイト名・サイト説明と、ポータルの閲覧にログインを必須にするかどうかを編集する。
- * 注意: ログイン必須を ON にすると、ポータル閲覧用（viewer）などのアカウントでログインするまで
- *       参加者はポータルを使えなくなる。ON にする前にアカウントを作成しておく必要がある。
- */
 import React, { useState, useEffect } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
@@ -26,7 +19,6 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
   const [formData, setFormData] = useState<UpdateSiteConfigPayload>({
     title: "",
     aboutMessage: "",
-    requireLogin: false,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -36,7 +28,6 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
       setFormData({
         title: siteConfig.title,
         aboutMessage: siteConfig.aboutMessage || "",
-        requireLogin: siteConfig.requireLogin,
       });
     }
   }, [siteConfig]);
@@ -141,33 +132,6 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
         />
         <p className="text-sm text-muted-foreground mt-1">
           マークダウン形式で入力できます。
-        </p>
-      </div>
-
-      <div className="mb-6">
-        <div className="flex items-center gap-2">
-          <input
-            id="requireLogin"
-            name="requireLogin"
-            type="checkbox"
-            checked={formData.requireLogin}
-            onChange={(e) =>
-              setFormData((prev) => ({
-                ...prev,
-                requireLogin: e.target.checked,
-              }))
-            }
-            className="h-4 w-4"
-          />
-          <label htmlFor="requireLogin" className="text-foreground font-medium">
-            ポータルの閲覧にログインを必須にする
-          </label>
-        </div>
-        <p className="text-sm text-muted-foreground mt-1">
-          ON
-          にすると、参加者はメールアドレスとパスワードでログインするまでポータルを利用できません。
-          ON
-          にする前に、ユーザー管理で「ポータル閲覧用（viewer）」のアカウントを作成してください。
         </p>
       </div>
 

@@ -18,7 +18,7 @@ type StoredUser = {
   name: string;
   email: string;
   password: string;
-  role: "admin" | "editor" | "viewer";
+  role: "admin" | "editor";
   lastLogin: Date | null;
   createdAt: Date;
 };
@@ -29,15 +29,11 @@ const fixtures = vi.hoisted(() => ({
     "token-of-office-admin": "6500000000000000000000aa",
     "token-of-second-admin": "650000000000000000000011",
     "token-of-editor": "650000000000000000000012",
-    "token-of-viewer": "650000000000000000000013",
   } as Record<string, string>,
   // 大文字・小文字の違う ID でも同じユーザーと判定されることを確かめるため、英字を含める
   officeAdminId: "6500000000000000000000aa",
   secondAdminId: "650000000000000000000011",
   editorId: "650000000000000000000012",
-  viewerId: "650000000000000000000013",
-  // POST で作成したユーザーに振る ID
-  createdUserId: "650000000000000000000020",
   missingUserId: "650000000000000000000099",
 }));
 
@@ -72,39 +68,7 @@ const store = vi.hoisted(() => {
     return doc;
   };
 
-  /**
-   * new AdminUser({...}).save() で作成するユーザー。
-   * 実物と同じく、save() したときに保存される（スキーマの enum 検証は再現しない）。
-   */
-  class FakeAdminUser {
-    _id = fixtures.createdUserId;
-    name: string;
-    email: string;
-    password: string;
-    role: StoredUser["role"];
-    constructor(
-      data: Pick<StoredUser, "name" | "email" | "password" | "role">
-    ) {
-      this.name = data.name;
-      this.email = data.email;
-      this.password = data.password;
-      this.role = data.role;
-    }
-    async save() {
-      state.users.push({
-        _id: this._id,
-        name: this.name,
-        email: this.email,
-        password: this.password,
-        role: this.role,
-        lastLogin: null,
-        createdAt: new Date("2026-12-01T00:00:00Z"),
-      });
-      return this;
-    }
-  }
-
-  const model = Object.assign(FakeAdminUser, {
+  const model = {
     // 実物の findById は ID を ObjectId に変換するため、大文字の16進数も同じユーザーを指す
     findById: vi.fn(async (id: unknown) => {
       const found = state.users.find((u) => u._id === String(id).toLowerCase());
@@ -142,7 +106,7 @@ const store = vi.hoisted(() => {
           (u) => filter.role === undefined || u.role === filter.role
         ).length
     ),
-  });
+  };
 
   return { state, model };
 });
@@ -200,20 +164,6 @@ const seedUsers = () => {
 const asOfficeAdmin = { Authorization: "Bearer token-of-office-admin" };
 const asSecondAdmin = { Authorization: "Bearer token-of-second-admin" };
 const asEditor = { Authorization: "Bearer token-of-editor" };
-const asViewer = { Authorization: "Bearer token-of-viewer" };
-
-/** ポータル閲覧用の共有アカウント（viewer）を追加する */
-const addPortalViewer = () => {
-  store.state.users.push({
-    _id: fixtures.viewerId,
-    name: "研修参加者 共有アカウント",
-    email: "participants@training.invalid",
-    password: "ハッシュ済みのパスワード（共有）",
-    role: "viewer",
-    lastLogin: null,
-    createdAt: new Date("2026-04-01T00:00:00Z"),
-  });
-};
 
 const findStored = (id: string) => store.state.users.find((u) => u._id === id);
 
@@ -313,34 +263,9 @@ describe("管理者ユーザーの管理 API", () => {
       expect(response.status).toBe(401);
     });
 
-    test("ポータル閲覧用（viewer）には 403 を返すこと", async () => {
-      addPortalViewer();
-
-      const response = await request(await listenOnLoopback(app))
-        .get("/api/auth/users")
-        .set(asViewer);
-
-      expect(response.status).toBe(403);
-    });
   });
 
   describe("POST /api/auth/users（作成）", () => {
-    test("ポータル閲覧用（viewer）のユーザーを作成できること", async () => {
-      const response = await request(await listenOnLoopback(app))
-        .post("/api/auth/users")
-        .set(asOfficeAdmin)
-        .send({
-          name: "研修参加者 共有アカウント",
-          email: "participants@training.invalid",
-          password: "共有パスワード2026",
-          role: "viewer",
-        });
-
-      expect(response.status).toBe(201);
-      expect(response.body.user.role).toBe("viewer");
-      expect(findStored(fixtures.createdUserId)?.role).toBe("viewer");
-    });
-
     test("役割を省略すると editor として作成されること", async () => {
       const response = await request(await listenOnLoopback(app))
         .post("/api/auth/users")
@@ -355,7 +280,7 @@ describe("管理者ユーザーの管理 API", () => {
       expect(findStored(fixtures.createdUserId)?.role).toBe("editor");
     });
 
-    test("役割が admin / editor / viewer 以外なら 400 を返し、作成しないこと", async () => {
+    test("役割が admin / editor 以外なら 400 を返し、作成しないこと", async () => {
       const response = await request(await listenOnLoopback(app))
         .post("/api/auth/users")
         .set(asOfficeAdmin)
@@ -503,62 +428,6 @@ describe("管理者ユーザーの管理 API", () => {
       expect(findStored(fixtures.officeAdminId)?.role).toBe("admin");
     });
 
-    test("editor をポータル閲覧用（viewer）に変更できること", async () => {
-      const response = await request(await listenOnLoopback(app))
-        .put(`/api/auth/users/${fixtures.editorId}`)
-        .set(asOfficeAdmin)
-        .send({
-          name: "広報 鈴木",
-          email: "suzuki@example.com",
-          role: "viewer",
-        });
-
-      expect(response.status).toBe(200);
-      expect(findStored(fixtures.editorId)?.role).toBe("viewer");
-    });
-
-    test("自分自身を viewer に変更しようとすると 400 を返し、役割は変わらないこと", async () => {
-      // 前提: viewer への変更も admin 権限を失う降格にあたる
-      const response = await request(await listenOnLoopback(app))
-        .put(`/api/auth/users/${fixtures.officeAdminId}`)
-        .set(asOfficeAdmin)
-        .send({
-          name: "研修事務局 田中",
-          email: "tanaka@example.com",
-          role: "viewer",
-        });
-
-      expect(response.status).toBe(400);
-      expect(response.body.message).toBe("自分自身の役割は変更できません");
-      expect(findStored(fixtures.officeAdminId)?.role).toBe("admin");
-    });
-
-    test("admin 2人が同時に互いを viewer に変更しても、admin が1人以上残ること", async () => {
-      // 前提: editor への変更と同じく、最後の admin を viewer にすることはできない
-      waitForBothRequestsBeforeCounting();
-
-      await Promise.all([
-        request(await listenOnLoopback(app))
-          .put(`/api/auth/users/${fixtures.secondAdminId}`)
-          .set(asOfficeAdmin)
-          .send({
-            name: "人事部 佐藤",
-            email: "sato@example.com",
-            role: "viewer",
-          }),
-        request(await listenOnLoopback(app))
-          .put(`/api/auth/users/${fixtures.officeAdminId}`)
-          .set(asSecondAdmin)
-          .send({
-            name: "研修事務局 田中",
-            email: "tanaka@example.com",
-            role: "viewer",
-          }),
-      ]);
-
-      expect(countStoredAdmins()).toBeGreaterThanOrEqual(1);
-    });
-
     test("admin 2人が同時に互いを editor に変更しても、admin が1人以上残ること", async () => {
       // 前提: 田中さんと佐藤さんが、別々の画面で同時に相手を editor に変更する。
       //       どちらも「admin は2人いる」と判定してから書き込むと、admin がいなくなってしまう
@@ -608,36 +477,6 @@ describe("管理者ユーザーの管理 API", () => {
 
       expect(response.status).toBe(200);
       expect(findStored(fixtures.secondAdminId)?.role).toBe("editor");
-    });
-
-    test("admin を viewer に変更する途中で保存に失敗しても、管理画面に入れる editor のまま残らないこと", async () => {
-      // 前提: 降格は「役割だけ先に書き込む → 名前などをまとめて save()」の2段階で行う。
-      //       2段階目の save() が失敗したとき、1段階目で書き込んだ役割が残る
-      const findById = store.model.findById.getMockImplementation();
-      if (!findById) throw new Error("findById の実装がありません");
-      store.model.findById.mockImplementation(async (id: unknown) => {
-        const doc = await findById(id);
-        if (doc && doc._id === fixtures.secondAdminId) {
-          doc.save.mockRejectedValue(
-            new Error("DB への書き込みに失敗しました")
-          );
-        }
-        return doc;
-      });
-
-      const response = await request(await listenOnLoopback(app))
-        .put(`/api/auth/users/${fixtures.secondAdminId}`)
-        .set(asOfficeAdmin)
-        .send({
-          name: "人事部 佐藤",
-          email: "sato@example.com",
-          role: "viewer",
-        });
-      // 後続のテストに、保存に失敗する実装を残さない
-      store.model.findById.mockImplementation(findById);
-
-      expect(response.status).toBe(500);
-      expect(findStored(fixtures.secondAdminId)?.role).not.toBe("editor");
     });
 
     test("存在しないユーザーなら 404 を返すこと", async () => {

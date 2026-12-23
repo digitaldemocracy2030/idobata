@@ -19,10 +19,6 @@ import mongoose from "mongoose";
 import { Server } from "socket.io";
 import { rateLimiters } from "./middleware/rateLimiters.js";
 import { serveUploads } from "./middleware/serveUploads.js";
-import {
-  requireSiteLogin,
-  socketSiteLoginGuard,
-} from "./middleware/siteLoginGuard.js";
 import themeRoutes from "./routes/themeRoutes.js";
 import {
   authorizeThreadSubscription,
@@ -117,9 +113,6 @@ const PORT = process.env.PORT || 3100;
 // Socket.IO インスタンスを socketService に注入する（循環依存解消のための DI）
 initSocketService(io);
 
-// サイト設定でログイン必須を ON にしたときは、有効なトークン（handshake.auth.token）のない接続を拒否する
-io.use(socketSiteLoginGuard);
-
 // --- Middleware ---
 // CORS: Allow requests from the frontend development server
 app.use(
@@ -139,10 +132,6 @@ app.get("/api/health", (req: Request, res: Response) => {
 
 // API 全体のレート制限（IP ごと）。ヘルスチェックは監視が頻繁に呼ぶため対象外にする
 app.use("/api", rateLimiters.api);
-
-// サイト設定でログイン必須を ON にしたときは、有効なトークンのないリクエストを 401 で拒否する
-// （ログイン・サイト設定の取得など、ログイン前に必要な API は対象外。詳細は siteLoginGuard.ts）
-app.use("/api", requireSiteLogin);
 
 import { getThemeTransparency } from "./controllers/transparencyController.js"; // テーマ別透明性エンドポイント
 import authRoutes from "./routes/authRoutes.js"; // 追加: 認証ルート

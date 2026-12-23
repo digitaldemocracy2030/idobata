@@ -10,10 +10,6 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import {
-  type AdminUserRole,
-  parseAdminUserRole,
-} from "../constants/adminUserRoles.js";
 import AdminUser from "../models/AdminUser.js";
 import authService from "../services/auth/authService.js";
 import type { IAdminUser } from "../types/index.js";
@@ -170,10 +166,6 @@ const getCurrentUser = async (req: Request, res: Response) => {
   }
 };
 
-/** 役割の指定が不正なときに返すメッセージ */
-const INVALID_ROLE_MESSAGE =
-  "役割は admin・editor・viewer のいずれかを指定してください";
-
 const createAdminUser = async (req: Request, res: Response) => {
   try {
     const { name, email, password, role } = req.body;
@@ -182,12 +174,6 @@ const createAdminUser = async (req: Request, res: Response) => {
       return res.status(400).json({
         message: "名前、メールアドレス、パスワードは必須です",
       });
-    }
-    // 役割の省略は editor として扱う。指定された場合は一覧にある役割だけを受け付ける
-    const newUserRole =
-      role === undefined ? "editor" : parseAdminUserRole(role);
-    if (!newUserRole) {
-      return res.status(400).json({ message: INVALID_ROLE_MESSAGE });
     }
 
     const existingUser = await AdminUser.findOne({ email });
@@ -201,7 +187,7 @@ const createAdminUser = async (req: Request, res: Response) => {
       name,
       email,
       password,
-      role: newUserRole,
+      role: role || "editor",
     });
 
     await newUser.save();
@@ -221,11 +207,15 @@ const createAdminUser = async (req: Request, res: Response) => {
   }
 };
 
+/** 管理者ユーザーの役割。AdminUser.role の enum と一致させる */
+const ADMIN_USER_ROLES: readonly IAdminUser["role"][] = ["admin", "editor"];
+
+/** リクエストの値が管理者ユーザーの役割かどうかを判定する */
+const isAdminUserRole = (value: unknown): value is IAdminUser["role"] =>
+  ADMIN_USER_ROLES.some((role) => role === value);
+
 /**
- * admin を demotedRole（editor か viewer）に降格する。降格によって admin が1人もいなくなる場合は元に戻し、false を返す。
- *
- * 降格先は、最終的に保存する役割と同じにする。後続の save() が失敗したときに、
- * 求められたより強い権限（viewer に変えるつもりが editor など）が残らないようにするため。
+ * admin を editor に降格する。降格によって admin が1人もいなくなる場合は元に戻し、false を返す。
  *
  * 降格（PUT）と削除（DELETE、admin は降格してから削除する）の両方で使う。
  * 「先に数えてから書き込む」と、admin 2人が同時に互いを削除・降格したときに
@@ -237,10 +227,9 @@ const createAdminUser = async (req: Request, res: Response) => {
  *       降格から戻すまでの短い間は、admin が0人に見えることがある。
  */
 const demoteAdminKeepingAtLeastOne = async (
-  userId: IAdminUser["_id"],
-  demotedRole: Exclude<AdminUserRole, "admin">
+  userId: IAdminUser["_id"]
 ): Promise<boolean> => {
-  await AdminUser.updateOne({ _id: userId }, { role: demotedRole });
+  await AdminUser.updateOne({ _id: userId }, { role: "editor" });
   const remainingAdmins = await AdminUser.countDocuments({ role: "admin" });
   if (remainingAdmins === 0) {
     await AdminUser.updateOne({ _id: userId }, { role: "admin" });
@@ -297,9 +286,10 @@ const updateAdminUser = async (req: Request, res: Response) => {
         message: "名前とメールアドレスは必須です",
       });
     }
-    const newRole = parseAdminUserRole(role);
-    if (!newRole) {
-      return res.status(400).json({ message: INVALID_ROLE_MESSAGE });
+    if (!isAdminUserRole(role)) {
+      return res.status(400).json({
+        message: "役割は admin または editor を指定してください",
+      });
     }
     if (password !== undefined && typeof password !== "string") {
       return res.status(400).json({
@@ -327,15 +317,14 @@ const updateAdminUser = async (req: Request, res: Response) => {
       });
     }
 
-    // editor・viewer のどちらへの変更も、admin 権限を失う降格として扱う
-    const isDemotingAdmin = user.role === "admin" && newRole !== "admin";
+    const isDemotingAdmin = user.role === "admin" && role === "editor";
     if (isDemotingAdmin) {
       if (String(user._id) === String(req.user?.id)) {
         return res.status(400).json({
           message: "自分自身の役割は変更できません",
         });
       }
-      if (!(await demoteAdminKeepingAtLeastOne(user._id, newRole))) {
+      if (!(await demoteAdminKeepingAtLeastOne(user._id))) {
         return res.status(400).json({
           message: "最後の管理者（admin）は editor に変更できません",
         });
@@ -344,7 +333,7 @@ const updateAdminUser = async (req: Request, res: Response) => {
 
     user.name = name.trim();
     user.email = normalizedEmail;
-    user.role = newRole;
+    user.role = role;
     if (password) {
       user.password = password;
     }
@@ -391,7 +380,7 @@ const deleteAdminUser = async (req: Request, res: Response) => {
 
     if (
       user.role === "admin" &&
-      !(await demoteAdminKeepingAtLeastOne(user._id, "editor"))
+      !(await demoteAdminKeepingAtLeastOne(user._id))
     ) {
       return res.status(400).json({
         message: "最後の管理者（admin）は削除できません",

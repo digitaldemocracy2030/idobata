@@ -110,24 +110,6 @@ describe("UserCreate ページ", () => {
     });
   });
 
-  test("役割にポータル閲覧用（viewer）を選ぶと role: viewer で createUser が呼ばれること", async () => {
-    // 前提: ポータルをログイン必須にしたときに配る共有アカウントを作る
-    vi.mocked(apiClient.createUser).mockResolvedValue(okResult("viewer"));
-    renderUserCreate();
-
-    fillRequiredFields();
-    fireEvent.change(screen.getByLabelText(/役割/), {
-      target: { value: "viewer" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "ユーザーを追加" }));
-
-    await waitFor(() => {
-      expect(apiClient.createUser).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "viewer" })
-      );
-    });
-  });
-
   test("追加に成功すると成功メッセージが表示され、入力欄が空に戻ること", async () => {
     vi.mocked(apiClient.createUser).mockResolvedValue(okResult("editor"));
     renderUserCreate();
