@@ -15,7 +15,7 @@
 ローカルで手早く動かす場合は、[開発環境構築ガイド](./docs/development-setup.md) の「クイックスタート（お試し最小構成）」を参照してください。**いどばたビジョンは OpenRouter の API キーだけで起動できます。**
 
 ```bash
-cp .env.template .env   # OPENROUTER_API_KEY と JWT_SECRET を設定
+cp .env.template .env   # JWT_SECRET と SYSTEM_CONFIG_ENCRYPTION_KEY を設定（LLM のキーは起動後に管理画面で登録）
 docker compose up --build -d frontend idea-backend mongo admin
 ```
 

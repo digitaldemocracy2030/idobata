@@ -30,7 +30,7 @@ npm run knip        # 使われていないファイル・依存・export の検
 アプリを動かすのは docker compose です。
 
 ```bash
-cp .env.template .env   # OPENROUTER_API_KEY と JWT_SECRET を設定
+cp .env.template .env   # JWT_SECRET と SYSTEM_CONFIG_ENCRYPTION_KEY を設定（LLM のキーは起動後に管理画面で登録）
 docker compose up --build -d frontend idea-backend mongo admin
 ```
 
@@ -53,7 +53,7 @@ docker compose up --build -d frontend idea-backend mongo admin
 - **lockfile が 2 つある。** `vision/frontend` は workspace ですが、docker compose がこのディレクトリだけをマウントして `npm install` するので、自前の `package-lock.json` を持っています。依存を変えるときは root と `vision/frontend` の両方を更新してください
 - **lockfile は node 24（npm 11）で書く。** CI と Docker は node 24 です（node 20 は 2026-04-30 に EOL）。古い npm で書いた lockfile は形式が変わるので、最後に node 24 の環境で `npm install` し直し、もう一度 install しても差分が出ないことを確かめてください
 - **Dockerfile は依存の置き場所を前提にしている。** `vision/idea-discussion/backend` の Dockerfile は root の `node_modules` だけをコピーします。依存の入れ直しで workspace の下の `node_modules` に置かれたパッケージは、コンテナから見えなくなります。依存を変えたら、イメージを実際に起動して確かめてください
-- **既定の LLM モデルは提供終了することがある。** モデルが OpenRouter から消えると、AI チャットは 500 になり、画面には一般的なエラーしか出ません。`.env` の `LLM_MODEL` などで差し替えられます（[Issue 517](https://github.com/digitaldemocracy2030/idobata/issues/517)）
+- **既定の LLM モデルは提供終了することがある。** モデルが OpenRouter から消えると、AI チャットは 500 になり、画面には一般的なエラーしか出ません。管理画面のシステム設定の「用途ごとのモデル」で差し替えられます。`.env` の `LLM_MODEL` などは、v1.0 から移すときに起動時に 1 回だけ取り込むためのもので、その後は読みません（[Issue 517](https://github.com/digitaldemocracy2030/idobata/issues/517)）
 - **チャットのメッセージの種類を `instanceof` で見分けている箇所がある。** API から取った値をキャストしただけではクラスのインスタンスにならず、表示が崩れます。新しく書くなら role の値で分けてください
 - **プロンプトの文言を一括置換しない。** 用語を変えたとき、プロンプトの別の語まで置き換わったことがあります（[PR 428](https://github.com/digitaldemocracy2030/idobata/pull/428)）。プロンプトの変更は差分を読んで確かめてください
 
