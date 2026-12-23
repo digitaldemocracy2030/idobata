@@ -8,6 +8,7 @@
 
 import { Document, Types } from "mongoose";
 import type { Model } from "mongoose";
+import type { AdminUserRole } from "../constants/adminUserRoles.js";
 import type { LikeTargetType } from "../constants/likeTargetTypes.js";
 import type { LlmProviderKind } from "../constants/llmProviders.js";
 import type { QuestionGenerationMethod } from "../constants/questionGenerationMethods.js";
@@ -246,7 +247,7 @@ export interface IAdminUser extends BaseDocument {
   name: string;
   email: string;
   password: string;
-  role: "admin" | "editor";
+  role: AdminUserRole;
   googleId: string | null;
   lastLogin: Date | null;
 }
@@ -263,6 +264,8 @@ export interface ISiteConfig extends BaseDocument {
   title: string;
   aboutMessage?: string;
   showTransparency: boolean;
+  /** 利用者画面の利用にログインを必須にするかどうか */
+  requireLogin: boolean;
 }
 
 // =====================
