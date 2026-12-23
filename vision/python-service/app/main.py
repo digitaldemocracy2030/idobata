@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from typing import Annotated, List, Dict, Optional, Any, Union
 import hmac
 import os
+from urllib.parse import urlparse
 import chromadb
 import numpy as np
 from sklearn.cluster import KMeans, AgglomerativeClustering
@@ -23,7 +24,7 @@ app = FastAPI(title="Idobata Embedding Service")
 
 # このサービスを呼ぶのは idea-backend だけ（ブラウザからは呼ばない）ので、CORS は許可しない。
 # /api/* には、idea-backend と共有する鍵（PYTHON_SERVICE_API_KEY）を x-service-key ヘッダーで求める。
-# 本家 PR #532 の積み直し。OpenRouter の API キーをヘッダーで受け取るので、鍵なしで呼ばれると
+# PR #532 の積み直し。埋め込みの接続先の API キーをヘッダーで受け取るので、鍵なしで呼ばれると
 # 他人のキーで埋め込みを作られてしまうため。
 SERVICE_KEY_HEADER = "x-service-key"
 
@@ -56,17 +57,38 @@ async def require_service_key(request: Request, call_next):
 
     return await call_next(request)
 
-def get_openai_client(api_key_from_header: str | None = None) -> OpenAI:
-    """OpenAIクライアントを生成する。リクエストヘッダー X-OpenRouter-API-Key からAPIキーを取得する。"""
-    if not api_key_from_header:
+# 埋め込みの接続先（URL と API キー）は、backend が呼び出しのたびにヘッダーで渡す（Issue #552）。
+# 送り先を環境変数で決めないのは、管理画面で選んだ接続先（OpenRouter・OpenAI 互換・Azure OpenAI）をすぐ反映するため。
+EMBEDDING_BASE_URL_HEADER = "X-Embedding-Base-URL"
+EMBEDDING_API_KEY_HEADER = "X-Embedding-API-Key"
+
+
+def read_embedding_destination(request: Request) -> tuple[str | None, str | None]:
+    """リクエストのヘッダーから、埋め込みの接続先の URL と API キーを読む。"""
+    return (
+        request.headers.get(EMBEDDING_BASE_URL_HEADER),
+        request.headers.get(EMBEDDING_API_KEY_HEADER),
+    )
+
+
+def get_openai_client(base_url: str | None, api_key: str | None) -> OpenAI:
+    """
+    backend から受け取った接続先の OpenAI クライアントを作る。
+
+    API キーが無いときは、管理画面での登録を促す理由で断る。
+    URL が無い、または http・https 以外のときは、外へ送らずに断る（共有の鍵で守っていても、送り先を限るため）。
+    """
+    if not api_key:
         raise HTTPException(
             status_code=500,
-            detail="OpenRouter APIキーが設定されていません。admin画面のシステム設定から設定してください。"
+            detail="埋め込みの接続先の API キーが設定されていません。管理画面のシステム設定で登録してください。",
         )
-    return OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=api_key_from_header,
-    )
+    if not base_url or urlparse(base_url).scheme not in ("http", "https"):
+        raise HTTPException(
+            status_code=400,
+            detail="埋め込みの接続先の URL が正しく渡されていません（http か https の URL が必要です）。",
+        )
+    return OpenAI(base_url=base_url, api_key=api_key)
 
 
 CHROMA_DB_PATH = "/data/chroma"
@@ -169,8 +191,13 @@ class ClusteringResponse(BaseModel):
         ..., description="List of items with cluster assignments (kmeans) or a nested tree structure (hierarchical)"
     )
 
-async def generate_embeddings(texts: List[str], model: str = "openai/text-embedding-3-small", api_key: str | None = None) -> List[List[float]]:
-    client = get_openai_client(api_key)
+async def generate_embeddings(
+    texts: List[str],
+    model: str = "openai/text-embedding-3-small",
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> List[List[float]]:
+    client = get_openai_client(base_url, api_key)
     try:
         print(f"DEBUG: Generating embeddings for {len(texts)} texts")
         if texts:
@@ -222,12 +249,12 @@ async def create_embeddings(request: EmbeddingRequest, http_request: Request):
     print(f"DEBUG: Processing items with IDs: {ids}")
     print(f"DEBUG: First item ID: {ids[0]}, text sample: {texts[0][:100]}...")
 
-    # X-OpenRouter-API-Keyヘッダーが存在する場合はそれを優先使用する（バックエンドからの動的キー伝達）
-    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
+    # 埋め込みの接続先は backend がヘッダーで渡す（Issue #552）
+    base_url, api_key = read_embedding_destination(http_request)
 
     try:
         print("DEBUG: Calling generate_embeddings function")
-        embeddings = await generate_embeddings(texts, model=request.model, api_key=api_key_from_header)
+        embeddings = await generate_embeddings(texts, model=request.model, base_url=base_url, api_key=api_key)
         print(f"DEBUG: Successfully generated {len(embeddings)} embeddings")
         
         metadatas = [
@@ -519,10 +546,10 @@ class TransientEmbeddingResponse(BaseModel):
 
 @app.post("/api/embeddings/transient", response_model=TransientEmbeddingResponse)
 async def create_transient_embedding(request: TransientEmbeddingRequest, http_request: Request):
-    # X-OpenRouter-API-Keyヘッダーが存在する場合はそれを優先使用する（バックエンドからの動的キー伝達）
-    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
+    # 埋め込みの接続先は backend がヘッダーで渡す（Issue #552）
+    base_url, api_key = read_embedding_destination(http_request)
     try:
-        embeddings = await generate_embeddings([request.text], model=request.model, api_key=api_key_from_header)
+        embeddings = await generate_embeddings([request.text], model=request.model, base_url=base_url, api_key=api_key)
         return TransientEmbeddingResponse(embedding=embeddings[0])
     except HTTPException:
         # HTTPException（APIキー未設定等）はそのまま伝播させる
@@ -586,13 +613,14 @@ async def cluster_questions(request: QuestionClusteringRequest, http_request: Re
             status_code=400,
             detail=f"課題が{MIN_ITEMS_FOR_CLUSTERING}件未満のため、クラスタに分けられません（{len(request.items)}件）",
         )
-    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
+    base_url, api_key = read_embedding_destination(http_request)
     # 課題と割り当てるだけの文を1回で埋め込み、あとで分ける（課題が先）
     all_embeddings = await generate_embeddings(
         [item.text for item in request.items]
         + [item.text for item in request.assignItems],
         model=request.model,
-        api_key=api_key_from_header,
+        base_url=base_url,
+        api_key=api_key,
     )
     embeddings = np.array(all_embeddings[: len(request.items)])
     assign_embeddings = np.array(all_embeddings[len(request.items) :])
