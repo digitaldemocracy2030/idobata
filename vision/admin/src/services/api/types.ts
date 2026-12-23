@@ -1,31 +1,119 @@
+export interface PipelineStageConfig {
+  model?: string;
+  prompt?: string;
+}
+
+export interface PipelineStageDefault {
+  id: string;
+  name: string;
+  description: string;
+  defaultModel: string;
+  defaultPrompt: string;
+  order: number;
+}
+
+/**
+ * テーマのライフサイクルステータス
+ *
+ * 遷移ルール: draft → active → closed ⇄ archived
+ * - draft: 下書き。一般ユーザーには非表示。全フィールド編集可能
+ * - active: 公開中。意見募集中。プロンプト編集ロック（緊急修正APIを使用）
+ * - closed: 募集終了。チャット不可・閲覧可能。プロンプト編集ロック
+ * - archived: 完全非公開。一般ユーザーはアクセス不可（404）。closed に戻せる
+ */
+export type ThemeStatus = "draft" | "active" | "closed" | "archived";
+
+/** 生成済みEmbeddingコレクション情報 */
+export interface EmbeddingCollectionInfo {
+  /** Embeddingモデルのフルパス（例: "openai/text-embedding-3-small"） */
+  model: string;
+  /** ChromaDB コレクション名 */
+  collectionName: string;
+  /** 最終生成日時 */
+  generatedAt: string;
+  /** 生成済みアイテム数 */
+  itemCount: number;
+}
+
 export interface Theme {
   _id: string;
   title: string;
   description?: string;
-  slug: string;
-  isActive: boolean;
+  /** テーマのライフサイクルステータス。draft: 準備中、active: 公開中、closed: 終了（終端） */
+  status: ThemeStatus;
   customPrompt?: string;
-  disableNewComment?: boolean;
+  tags?: string[];
+  pipelineConfig?: Record<string, PipelineStageConfig>;
+  /**
+   * 管理者が取り下げた重要論点を、理由とともに参加者に見せるか（issue #272）。
+   * 未設定の以前のテーマは見せる（true）として扱う。取り下げの記録は設定によらず残る
+   */
+  showWithdrawnQuestions?: boolean;
+  /** 埋め込みベクトル生成に使用するモデル。未設定時はデフォルトモデルを使用 */
+  embeddingModel?: string;
+  /** 重要論点の生成方法（issue #296）。未設定のテーマは LLM 方式で生成する */
+  questionGenerationMethod?: QuestionGenerationMethod;
+  /** 生成済みEmbeddingコレクション一覧（モデル別） */
+  availableEmbeddingCollections?: EmbeddingCollectionInfo[];
   createdAt?: string;
   updatedAt?: string;
 }
 
-export interface CreateThemePayload {
-  title: string;
-  description?: string;
-  slug: string;
-  isActive?: boolean;
-  customPrompt?: string;
-  disableNewComment?: boolean;
+/**
+ * テーマ詳細の API が返す「その他の意見」（issue #147）
+ *
+ * 注意: バックエンドは材料にした課題の ID を返さないため、要約だけを持つ。
+ */
+export interface OtherOpinions {
+  /** 最新の版を作成した日時（ISO 8601 文字列） */
+  createdAt: string;
+  /** 趣旨が近い意見をまとめた要約の一覧 */
+  groups: { summary: string }[];
 }
+
+/**
+ * テーマ設定の下書き・今の内容の形（タイトル・説明・タグ）（issue #201, #241）
+ *
+ * AI が作った下書きと、下書きを頼むときに送るフォームの今の内容の両方に使う。
+ * 注意: 下書きは返されるだけで保存されていない。管理者が確認してフォームに反映し、「更新」で保存する。
+ */
+export interface ThemeDraft {
+  title: string;
+  description: string;
+  tags: string[];
+}
+
+/**
+ * 重要論点の生成方法（issue #296）
+ *
+ * - llm: 課題の全件をまとめて AI に渡して論点を作る（既定）
+ * - clustering: 内容の近い課題のグループごとに論点を作り、もとになった課題を記録する（issue #277）
+ */
+export type QuestionGenerationMethod = "llm" | "clustering";
 
 export interface UpdateThemePayload {
   title?: string;
   description?: string;
-  slug?: string;
-  isActive?: boolean;
+  /** テーマのライフサイクルステータス。draft→active→closed の一方向遷移のみ許可 */
+  status?: ThemeStatus;
   customPrompt?: string;
-  disableNewComment?: boolean;
+  tags?: string[];
+  pipelineConfig?: Record<string, PipelineStageConfig>;
+  /** 取り下げた重要論点を参加者に見せるか（issue #272）。どのステータスでも変更できる */
+  showWithdrawnQuestions?: boolean;
+  /** 埋め込みベクトル生成に使用するモデル。省略時はデフォルトモデル（openai/text-embedding-3-small）を使用 */
+  embeddingModel?: string;
+  /** 重要論点の生成方法（issue #296）。どのステータスでも変更できる */
+  questionGenerationMethod?: QuestionGenerationMethod;
+}
+
+/** パイプライン設定の緊急修正リクエスト */
+export interface EmergencyUpdatePipelineConfigPayload {
+  stageId: string;
+  model?: string;
+  prompt?: string;
+  /** 変更理由（必須） */
+  reason: string;
 }
 
 export interface User {
@@ -56,6 +144,35 @@ export interface CreateUserPayload {
   role?: string;
 }
 
+/** 管理者ユーザー一覧（GET /auth/users）の1件。パスワードは含まれない */
+export interface AdminUserListItem extends User {
+  /** 最終ログイン日時（ISO 8601）。一度もログインしていなければ null */
+  lastLogin: string | null;
+  /** 作成日時（ISO 8601） */
+  createdAt: string;
+}
+
+export interface AdminUserListResponse {
+  users: AdminUserListItem[];
+}
+
+/** 管理者ユーザーの更新内容（PUT /auth/users/:id）。password は変更するときだけ含める */
+export interface UpdateUserPayload {
+  name: string;
+  email: string;
+  role: string;
+  password?: string;
+}
+
+export interface SetupStatusResponse {
+  needsSetup: boolean;
+}
+
+export interface InitializeAdminResponse {
+  message: string;
+  user: User;
+}
+
 export interface SiteConfig {
   _id: string;
   title: string;
@@ -67,6 +184,42 @@ export interface SiteConfig {
 export interface UpdateSiteConfigPayload {
   title: string;
   aboutMessage: string;
+}
+
+/** システム設定レスポンス（APIキーは実値を返さずマスク表示のみ） */
+/** OpenRouter の APIキーの利用上限の状態（GET /api/system-config/credit-status） */
+export interface CreditStatus {
+  /** 利用上限が設定されており、残りが 0 以下なら true */
+  creditLimitReached: boolean;
+}
+
+/** OpenRouter の上限のリセット周期 */
+export type LimitReset = "daily" | "weekly" | "monthly";
+
+/** OpenRouter の APIキーの利用額と上限（GET /api/system-config/usage、金額は USD） */
+export interface OpenRouterUsage {
+  /** 上限。未設定なら null */
+  limitUsd: number | null;
+  /** 上限までの残り。上限が未設定なら null */
+  limitRemainingUsd: number | null;
+  /** 上限のリセット周期。リセットしない、または上限が未設定なら null */
+  limitReset: LimitReset | null;
+  /** 当月（UTC の暦月）の利用額 */
+  usageMonthlyUsd: number;
+  /** 次に上限がリセットされる日時（ISO 8601、UTC）。リセットしないなら null */
+  nextResetAt: string | null;
+}
+
+export interface SystemConfig {
+  /** APIキーが設定済みかどうかのフラグ */
+  hasOpenrouterApiKey: boolean;
+  /** APIキーの部分マスク表示（例: "sk-or-v1-abc...xyz"）。未設定時はnull */
+  openrouterApiKeyMasked: string | null;
+}
+
+/** システム設定更新リクエスト */
+export interface UpdateSystemConfigPayload {
+  openrouterApiKey: string;
 }
 
 export interface VectorSearchResult {
@@ -81,6 +234,8 @@ export interface VectorSearchParams {
   queryText: string;
   itemType: "problem" | "solution";
   k?: number;
+  /** 使用するEmbeddingモデル。省略時はテーマ設定のモデルを使用 */
+  model?: string;
 }
 
 export interface ClusteringParams {
@@ -94,6 +249,8 @@ export interface ClusteringParams {
     // Linkage method could also be added here if needed
     // linkage?: 'ward' | 'complete' | 'average' | 'single';
   };
+  /** 使用するEmbeddingモデル。省略時はテーマ設定のモデルを使用 */
+  model?: string;
 }
 
 // Represents a single item with its assigned cluster ID from the clustering API
@@ -129,8 +286,105 @@ export interface Question {
   questionText: string;
   tagLine?: string;
   tags?: string[];
+  /**
+   * 公開状態（issue #272）。下書きは参加者に表示されない。取り下げた論点は、参加者に読むだけの形で表示される。
+   * 注意: 下書きの仕組みより前に生成した論点は持たず、公開中として扱う
+   */
+  status?: "draft" | "published" | "withdrawn";
+  /** 取り下げの記録（issue #272）。取り下げた論点だけが持つ */
+  withdrawal?: QuestionWithdrawal;
   createdAt: string;
   updatedAt: string;
+}
+
+/** 散布図のクラスタから作った論点の、いまの状態（issue #301） */
+type ClusterMapQuestion =
+  /** 下限に届かず、論点にしなかった */
+  | { kind: "none" }
+  /** 論点を作ったが、その後に破棄された */
+  | { kind: "deleted" }
+  | {
+      kind: "exists";
+      id: string;
+      questionText: string;
+      /** 論点の見出し。まとまりの表題として使う。見出しを持たない論点では null（issue #277） */
+      tagLine: string | null;
+      status: NonNullable<Question["status"]>;
+    };
+
+/**
+ * クラスタの立場の判定の結果の要約（issue #277）
+ *
+ * form は論点の形。contested は争点提示型（立場が分かれている）、directional は方向型（分かれていない）。
+ * 件数は、立場を判定した意見（課題と、クラスタに割り当てた解決策）の数。
+ */
+export interface ClusterMapStance {
+  form: "contested" | "directional";
+  /** 争点になる具体的な案。無ければ null */
+  proposal: string | null;
+  supportCount: number;
+  concernCount: number;
+  neutralCount: number;
+}
+
+/** 散布図の1つのクラスタ（issue #301） */
+export interface ClusterMapCluster {
+  label: number;
+  problemCount: number;
+  writerCount: number;
+  question: ClusterMapQuestion;
+  /** 立場の判定の結果。論点の候補にならなかったクラスタ・判定を加える前の記録では null（issue #277） */
+  stance: ClusterMapStance | null;
+}
+
+/**
+ * クラスタリング方式で重要論点を作ったときの、意見の散布図（issue #301）
+ *
+ * 注意: 座標はクラスタ分けに使った UMAP の座標で、縦横の軸そのものに意味は無い（近いほど内容が近い）。
+ */
+export interface QuestionClusterMap {
+  createdAt: string;
+  embeddingModel: string;
+  /** 論点にする下限（意見の件数） */
+  threshold: { kind: "opinions"; min: number };
+  clusters: ClusterMapCluster[];
+  /** text は課題文の最初の1文。削除された課題では null */
+  points: { x: number; y: number; label: number; text: string | null }[];
+}
+
+/** 重要論点の取り下げの記録（issue #272） */
+interface QuestionWithdrawal {
+  /** 管理者が書いた取り下げの理由（参加者にも表示される） */
+  reason: string;
+  /** 取り下げた日時（ISO 8601 形式） */
+  withdrawnAt: string;
+  /** 取り下げた管理者の ID。テーマのインポートで取り込んだ論点では持たない */
+  withdrawnBy?: string;
+}
+
+/** 下書きのセットのまとめての公開 API の応答（issue #293） */
+export interface DraftQuestionsPublicationResponse {
+  message: string;
+  /** 公開した下書きの数 */
+  publishedCount: number;
+  /** まとめて取り下げた公開中の論点の数 */
+  withdrawnCount: number;
+}
+
+/** 下書きのセットのまとめての破棄 API の応答（issue #293） */
+export interface DraftQuestionsDiscardResponse {
+  message: string;
+  /** 破棄した下書きの数 */
+  discardedCount: number;
+}
+
+/** 重要論点の作り直し API の応答（issue #293） */
+export interface QuestionRegenerationResponse {
+  message: string;
+  /** 今回保存した論点の数 */
+  savedCount: number;
+  /** 新しい論点に置き換えた（削除した）古い下書きの数 */
+  replacedDraftCount: number;
 }
 
 export interface Problem {
@@ -144,4 +398,153 @@ export interface Problem {
 
 export interface QuestionWithProblems extends Question {
   relatedProblems?: Problem[];
+}
+
+/** テーマインポートの件数統計 */
+export interface ImportCounts {
+  chatThreads: number;
+  importedItems: number;
+  problems: number;
+  solutions: number;
+  sharpQuestions: number;
+  pipelineConfigChangeLogs: number;
+  policyDrafts: number;
+  digestDrafts: number;
+  debateAnalyses: number;
+  questionVisualReports: number;
+  questionLinks: number;
+  reportExamples: number;
+  likes: number;
+  /** 「その他の意見」の版の数 */
+  otherOpinions: number;
+  /** テーマの参考資料の数（issue #200） */
+  themeDocuments: number;
+}
+
+/** テーマの参考資料の形式（issue #200） */
+export type ThemeDocumentFileType = "pdf" | "docx" | "txt" | "md";
+
+/** 参考資料のソースガイド（LLM が生成し、管理者が編集できる要約と主なトピック） */
+export interface ThemeDocumentSourceGuide {
+  summary: string;
+  topics: string[];
+}
+
+/**
+ * ソースガイドの生成の状態
+ * - none: まだ生成していない（準備中のテーマで登録した資料・インポートした資料など）
+ * - generating: 生成中
+ * - ready: 生成済み（参加者に公開している）
+ * - failed: 生成に失敗した
+ * - stale: 準備中のテーマで本文を編集したため、ソースガイドが本文と食い違っている（参加者には公開しない。issue #273）
+ */
+export type ThemeDocumentSourceGuideStatus =
+  | "none"
+  | "generating"
+  | "ready"
+  | "failed"
+  | "stale";
+
+/** ソースガイドを作るときの LLM の呼び出しの見積もり（日本語の1文字を1トークンと置いた目安。issue #273） */
+export interface SourceGuideGenerationEstimate {
+  /** LLM の呼び出し回数 */
+  llmCalls: number;
+  /** 入力のトークン数の目安 */
+  inputTokens: number;
+  /** 出力のトークン数の目安 */
+  outputTokens: number;
+}
+
+/** テーマの参考資料（抽出したテキスト、または管理者が編集したテキストを持つ） */
+export interface ThemeDocument {
+  _id: string;
+  fileName: string;
+  fileType: ThemeDocumentFileType;
+  text: string;
+  /** テキストの文字数 */
+  charCount: number;
+  sourceGuide: ThemeDocumentSourceGuide | null;
+  sourceGuideStatus: ThemeDocumentSourceGuideStatus;
+  /** ソースガイドを作るときの LLM の呼び出しの見積もり */
+  sourceGuideEstimate: SourceGuideGenerationEstimate;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** ソースガイドの編集の内容（意見募集中のテーマでは reason が必須） */
+export interface UpdateThemeDocumentSourceGuidePayload
+  extends ThemeDocumentSourceGuide {
+  reason?: string;
+}
+
+/** テーマの参考資料の一覧 */
+export interface ThemeDocumentList {
+  documents: ThemeDocument[];
+  /** 登録済みの資料のテキストの合計文字数 */
+  totalChars: number;
+  /** テーマに登録できる合計文字数の上限 */
+  maxTotalChars: number;
+  /** ソースガイドの作成に使うモデル（テーマのパイプライン設定の source_guide ステージ） */
+  sourceGuideModel: string;
+}
+
+/** ソースガイドの一括作成を受け付けた後の、テーマの参考資料 */
+export interface ThemeDocumentSourceGuideGeneration {
+  documents: ThemeDocument[];
+}
+
+/** 参考資料のテキスト編集の内容（意見募集中のテーマでは reason が必須） */
+export interface UpdateThemeDocumentPayload {
+  text: string;
+  reason?: string;
+}
+
+/** テーマインポート結果 */
+export interface ThemeImportStats {
+  themeId: string;
+  themeTitle: string;
+  counts: ImportCounts;
+}
+
+/** チャットメッセージ */
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  timestamp: string;
+}
+
+/** スレッド一覧のサマリー項目（管理者用） */
+export interface ChatThreadSummary {
+  _id: string;
+  userId: string;
+  themeId: string;
+  /** テーマレベルのスレッドでは null が返る場合がある */
+  questionId?: string | null;
+  messageCount: number;
+  /** メッセージ数0件のスレッドはAPIで除外されるため常に存在する */
+  lastMessage: ChatMessage;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** ページネーション情報 */
+export interface PaginationInfo {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+/** スレッド一覧APIレスポンス（管理者用） */
+export interface ChatThreadListResponse {
+  threads: ChatThreadSummary[];
+  pagination: PaginationInfo;
+}
+
+/** スレッド詳細APIレスポンス */
+export interface ChatThreadDetail {
+  threadId: string;
+  userId: string;
+  themeId: string;
+  messages: ChatMessage[];
 }

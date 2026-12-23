@@ -1,0 +1,8 @@
+# 重要論点の生成方式を比べる実験（issue #277）の依存パッケージ
+# 本番の python-service（requirements.txt）には入れない。torch を含み重いため
+numpy>=2.0,<3
+scipy>=1.14,<2
+scikit-learn>=1.10,<2
+umap-learn>=0.6,<0.7
+sentence-transformers>=6.3,<7
+pytest>=9.0.2,<10

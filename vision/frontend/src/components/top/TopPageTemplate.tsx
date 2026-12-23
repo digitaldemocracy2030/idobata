@@ -1,11 +1,14 @@
 import HeroSection from "../../components/home/HeroSection";
-import type { Opinion } from "../../types";
+import type { Opinion, Theme } from "../../types";
 import BreadcrumbView from "../common/BreadcrumbView";
+import ActiveThemesSection from "../home/ActiveThemesSection";
+import ClosedThemesSection from "../home/ClosedThemesSection";
 import FeaturedQuestionsSection from "../home/FeaturedQuestionsSection";
 import OpinionsSection from "../home/OpinionsSection";
 import QuestionsTable from "../home/QuestionsTable";
 
 export interface TopPageTemplateProps {
+  latestThemes?: Theme[];
   latestQuestions?: {
     _id: string;
     questionText: string;
@@ -22,9 +25,16 @@ export interface TopPageTemplateProps {
 }
 
 const TopPageTemplate = ({
+  latestThemes = [],
   latestQuestions = [],
   latestOpinions = [],
 }: TopPageTemplateProps) => {
+  // active/closedテーマをセクション別に分離
+  const activeThemes = latestThemes.filter(
+    (t) => t.status === "active" || !t.status
+  );
+  const closedThemes = latestThemes.filter((t) => t.status === "closed");
+
   const maxFeaturedQuestions = 70;
   const featuredQuestions = latestQuestions
     .map((q) => ({
@@ -55,6 +65,10 @@ const TopPageTemplate = ({
       </div>
 
       <HeroSection latestQuestions={latestQuestions} />
+
+      <ActiveThemesSection themes={activeThemes} />
+
+      <ClosedThemesSection themes={closedThemes} />
 
       <OpinionsSection opinions={latestOpinions} />
 

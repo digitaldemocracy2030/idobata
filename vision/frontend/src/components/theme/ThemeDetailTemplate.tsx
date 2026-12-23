@@ -5,22 +5,34 @@ import {
   useRef,
   useState,
 } from "react";
+import type { OpinionOrigin, OpinionReaction } from "../../lib/opinionReaction";
 import { apiClient } from "../../services/api/apiClient";
-import { MessageType } from "../../types";
+import { MessageType, type WithdrawnQuestion } from "../../types";
 import { userIdManager } from "../../utils/userIdManager";
 import { FloatingChat, type FloatingChatRef } from "../chat";
 import BreadcrumbView from "../common/BreadcrumbView";
 import SectionHeading from "../common/SectionHeading";
+import { PipelineTransparency } from "../transparency/PipelineTransparency";
+import { Alert, AlertDescription } from "../ui/alert";
 import CommentCard from "./CommentCard";
 import KeyQuestionCard from "./KeyQuestionCard";
+import OtherOpinionsSection, {
+  type OtherOpinionGroup,
+} from "./OtherOpinionsSection";
+import ReferenceDocumentsProvider from "./ReferenceDocumentsProvider";
+import ReferenceDocumentsSection from "./ReferenceDocumentsSection";
 import ThemeCard from "./ThemeCard";
+import WithdrawnQuestionsSection from "./WithdrawnQuestionsSection";
 
 interface ThemeDetailTemplateProps {
   theme: {
     _id: string;
     title: string;
     description: string;
+    tags?: string[];
   };
+  /** 重要論点に拾われなかった意見の要約のグループ（issue #147）。0件のときはセクションを表示しない */
+  otherOpinionGroups?: OtherOpinionGroup[];
   keyQuestions: {
     id: number | string;
     question: string;
@@ -30,16 +42,27 @@ interface ThemeDetailTemplateProps {
     issueCount: number;
     solutionCount: number;
   }[];
+  /** isMine が true の意見は参加者自身の意見で、「私もそう思う」等の代わりに「この意見を直す・足す」を出す（issue #177, #186） */
   issues: {
     id: number | string;
     text: string;
+    isMine?: boolean;
   }[];
   solutions: {
     id: number | string;
     text: string;
+    isMine?: boolean;
   }[];
+  /** 管理者が取り下げた重要論点（issue #272）。0件のときはセクションを表示しない */
+  withdrawnQuestions?: WithdrawnQuestion[];
   disabled?: boolean;
+  showClosedBanner?: boolean;
   onSendMessage?: (message: string) => void;
+  /**
+   * 「寄せられた意見」で反応が押されたときに、起点にした意見と意見の文を受け取る（issue #177）。
+   * 渡さなければ反応ボタンを出さない
+   */
+  onReactToOpinion?: (origin: OpinionOrigin, opinionText: string) => void;
 }
 
 const ThemeDetailTemplate = forwardRef<
@@ -47,7 +70,18 @@ const ThemeDetailTemplate = forwardRef<
   ThemeDetailTemplateProps
 >(
   (
-    { theme, keyQuestions, issues, solutions, disabled = false, onSendMessage },
+    {
+      theme,
+      otherOpinionGroups = [],
+      withdrawnQuestions = [],
+      keyQuestions,
+      issues,
+      solutions,
+      disabled = false,
+      showClosedBanner = false,
+      onSendMessage,
+      onReactToOpinion,
+    },
     ref
   ) => {
     const [activeTab, setActiveTab] = useState<"issues" | "solutions">(
@@ -60,8 +94,8 @@ const ThemeDetailTemplate = forwardRef<
     );
 
     useImperativeHandle(ref, () => ({
-      addMessage: (content: string, type: MessageType) => {
-        chatRef.current?.addMessage(content, type);
+      addMessage: (content: string, type: MessageType, detail?: string) => {
+        chatRef.current?.addMessage(content, type, detail);
       },
       startStreamingMessage: (content: string, type: MessageType) => {
         return chatRef.current?.startStreamingMessage(content, type) || "";
@@ -75,7 +109,22 @@ const ThemeDetailTemplate = forwardRef<
       clearMessages: () => {
         chatRef.current?.clearMessages();
       },
+      open: () => {
+        chatRef.current?.open();
+      },
     }));
+
+    /**
+     * 意見カード・「その他の意見」の要約への反応を受け取り、チャットを開いてからページへ渡す（issue #177）
+     * スマートフォン幅ではチャットが閉じているため、始まった対話を見せるために開く
+     */
+    const createReactHandler = onReactToOpinion
+      ? (type: OpinionOrigin["type"], id: number | string, text: string) =>
+          (reaction: OpinionReaction) => {
+            chatRef.current?.open();
+            onReactToOpinion({ type, id: String(id), reaction }, text);
+          }
+      : undefined;
 
     const handleSendMessageInternal = async (message: string) => {
       console.log("Message sent:", message);
@@ -129,94 +178,153 @@ const ThemeDetailTemplate = forwardRef<
     }, [userId]);
 
     return (
-      <div className="container mx-auto px-6 py-8">
-        <div>
-          <BreadcrumbView items={breadcrumbItems} />
-        </div>
-
-        {/* 上部のテキストセクション */}
-        <div className="mb-8 space-y-2">
-          <h2 className="text-2xl-bold text-zinc-800">
-            次のお題についてAIと対話しましょう
-          </h2>
-          <p className="text-md text-zinc-800">
-            対話内容はAIによって自動要約されお題ごとのレポートにまとめられます。
-          </p>
-        </div>
-
-        {/* お題カードセクション */}
-        <div className="mb-8">
-          <ThemeCard title={theme.title} description={theme.description} />
-        </div>
-
-        <div className="mb-8">
-          <SectionHeading title={`重要論点（${keyQuestions.length}件）`} />
-          <div className="space-y-4">
-            {keyQuestions.map((question) => (
-              <KeyQuestionCard
-                key={question.id}
-                question={question.question}
-                tagLine={question.tagLine}
-                tags={question.tags}
-                voteCount={question.voteCount}
-                issueCount={question.issueCount}
-                solutionCount={question.solutionCount}
-                themeId={theme._id}
-                qid={question.id.toString()}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="mb-12">
-          <SectionHeading title="寄せられた意見" />
-
-          <div className="flex border-b border-border mb-4">
-            <button
-              className={`flex-1 py-2 px-4 text-base font-bold ${
-                activeTab === "issues"
-                  ? "border-b-4 border-primary-700 text-primary"
-                  : "text-neutral-700"
-              }`}
-              onClick={() => setActiveTab("issues")}
-              type="button"
-            >
-              課題点 ({issues.length})
-            </button>
-            <button
-              className={`flex-1 py-2 px-4 text-base font-bold ${
-                activeTab === "solutions"
-                  ? "border-b-4 border-primary-700 text-primary"
-                  : "text-neutral-700"
-              }`}
-              onClick={() => setActiveTab("solutions")}
-              type="button"
-            >
-              解決策 ({solutions.length})
-            </button>
+      // 参考資料の一覧とドロワーは、セクションとチャット（資料名のリンク）で共有する（issue #222）
+      <ReferenceDocumentsProvider themeId={theme._id}>
+        <div className="container mx-auto px-6 py-8">
+          <div>
+            <BreadcrumbView items={breadcrumbItems} />
           </div>
 
-          <div className="space-y-3">
-            {activeTab === "issues"
-              ? issues.map((issue) => (
-                  <CommentCard key={issue.id} text={issue.text} type="issue" />
-                ))
-              : solutions.map((solution) => (
-                  <CommentCard
-                    key={solution.id}
-                    text={solution.text}
-                    type="solution"
-                  />
-                ))}
-          </div>
-        </div>
+          {/* 募集終了バナー */}
+          {showClosedBanner && (
+            <Alert variant="warning" className="mb-6">
+              <AlertDescription>
+                このテーマの意見募集は終了しています。過去の内容は引き続き閲覧できます。
+              </AlertDescription>
+            </Alert>
+          )}
 
-        <FloatingChat
-          ref={chatRef}
-          onSendMessage={handleSendMessageInternal}
-          disabled={disabled}
-        />
-      </div>
+          {/* 上部のテキストセクション */}
+          <div className="mb-8 space-y-2">
+            <h2 className="text-2xl-bold text-zinc-800">
+              次のテーマについてAIと対話しましょう
+            </h2>
+            <p className="text-md text-zinc-800">
+              対話内容はAIによって自動要約されテーマごとのレポートにまとめられます。
+            </p>
+          </div>
+
+          {/* テーマカードセクション */}
+          <div className="mb-8">
+            <ThemeCard
+              title={theme.title}
+              description={theme.description}
+              tags={theme.tags}
+            />
+          </div>
+
+          {/* テーマの参考資料（issue #200）。テーマの前提なので、テーマの説明の直後に置く */}
+          <ReferenceDocumentsSection />
+
+          <div className="mb-8">
+            <SectionHeading title={`重要論点（${keyQuestions.length}件）`} />
+            <div className="space-y-4">
+              {keyQuestions.map((question) => (
+                <KeyQuestionCard
+                  key={question.id}
+                  question={question.question}
+                  tagLine={question.tagLine}
+                  tags={question.tags}
+                  voteCount={question.voteCount}
+                  issueCount={question.issueCount}
+                  solutionCount={question.solutionCount}
+                  themeId={theme._id}
+                  qid={question.id.toString()}
+                />
+              ))}
+            </div>
+          </div>
+
+          <WithdrawnQuestionsSection
+            themeId={theme._id}
+            questions={withdrawnQuestions}
+          />
+
+          <OtherOpinionsSection
+            groups={otherOpinionGroups}
+            onReact={
+              createReactHandler
+                ? (group, reaction) =>
+                    createReactHandler(
+                      "otherOpinion",
+                      group.id,
+                      group.summary
+                    )(reaction)
+                : undefined
+            }
+            reactionDisabled={disabled}
+          />
+
+          <div className="mb-12">
+            <SectionHeading title="寄せられた意見" />
+
+            <div className="flex border-b border-border mb-4">
+              <button
+                className={`flex-1 py-2 px-4 text-base font-bold ${
+                  activeTab === "issues"
+                    ? "border-b-4 border-primary-700 text-primary"
+                    : "text-neutral-700"
+                }`}
+                onClick={() => setActiveTab("issues")}
+                type="button"
+              >
+                課題点 ({issues.length})
+              </button>
+              <button
+                className={`flex-1 py-2 px-4 text-base font-bold ${
+                  activeTab === "solutions"
+                    ? "border-b-4 border-primary-700 text-primary"
+                    : "text-neutral-700"
+                }`}
+                onClick={() => setActiveTab("solutions")}
+                type="button"
+              >
+                解決策 ({solutions.length})
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {activeTab === "issues"
+                ? issues.map((issue) => (
+                    <CommentCard
+                      key={issue.id}
+                      text={issue.text}
+                      type="issue"
+                      onReact={createReactHandler?.(
+                        "problem",
+                        issue.id,
+                        issue.text
+                      )}
+                      isMine={issue.isMine}
+                      reactionDisabled={disabled}
+                    />
+                  ))
+                : solutions.map((solution) => (
+                    <CommentCard
+                      key={solution.id}
+                      text={solution.text}
+                      type="solution"
+                      onReact={createReactHandler?.(
+                        "solution",
+                        solution.id,
+                        solution.text
+                      )}
+                      isMine={solution.isMine}
+                      reactionDisabled={disabled}
+                    />
+                  ))}
+            </div>
+          </div>
+
+          <PipelineTransparency themeId={theme._id} />
+
+          <FloatingChat
+            ref={chatRef}
+            onSendMessage={handleSendMessageInternal}
+            disabled={disabled}
+          />
+        </div>
+      </ReferenceDocumentsProvider>
     );
   }
 );

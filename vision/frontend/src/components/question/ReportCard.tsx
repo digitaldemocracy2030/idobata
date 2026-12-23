@@ -1,8 +1,15 @@
 import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
+import { type PrintSection, printReport } from "../../lib/printReport";
+import { DownloadButton } from "../ui";
 
 interface ReportCardProps {
   title: string;
+  downloadButtonText: string;
+  /** このカードが表すレポート。ダウンロードボタンで、このレポートだけを印刷にかける */
+  printSection: PrintSection;
+  /** レポートの設問（重要論点の見出しなど）。印刷したPDFの既定のファイル名に使う */
+  printSubject: string;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -12,6 +19,9 @@ interface ReportCardProps {
 
 const ReportCard = ({
   title,
+  downloadButtonText,
+  printSection,
+  printSubject,
   children,
   className = "",
   isEmpty = false,
@@ -25,9 +35,19 @@ const ReportCard = ({
   };
 
   return (
-    <div className={`bg-gray-100 rounded-xl p-4 md:p-6 mb-6 ${className}`}>
+    <div
+      className={`bg-gray-100 rounded-xl p-4 md:p-6 mb-6 ${className}`}
+      data-print-section={printSection}
+      data-print-empty={isEmpty || undefined}
+    >
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
         <h3 className="text-xl md:text-2xl font-bold text-gray-800">{title}</h3>
+        <DownloadButton
+          onClick={() => printReport(printSection, printSubject)}
+          disabled={isEmpty}
+        >
+          {downloadButtonText}
+        </DownloadButton>
       </div>
 
       <div className="bg-white rounded-2xl p-4 md:p-8 relative">
@@ -47,6 +67,7 @@ const ReportCard = ({
           // Normal content
           <>
             <div
+              data-print-expand
               className={`${isExpanded ? "" : "h-[200px] md:h-[280px]"} overflow-hidden`}
             >
               {children}
@@ -54,11 +75,14 @@ const ReportCard = ({
 
             {/* グラデーションオーバーレイ（展開時は非表示） */}
             {!isExpanded && (
-              <div className="absolute bottom-12 left-0 w-full h-[100px] bg-gradient-to-t from-white to-transparent pointer-events-none" />
+              <div
+                data-print-hide
+                className="absolute bottom-12 left-0 w-full h-[100px] bg-gradient-to-t from-white to-transparent pointer-events-none"
+              />
             )}
 
             {/* すべて読む/閉じるボタン */}
-            <div className="flex justify-center w-full mt-4">
+            <div className="flex justify-center w-full mt-4" data-print-hide>
               <button
                 type="button"
                 className="flex justify-center items-center gap-1 cursor-pointer bg-transparent border-none p-0 relative z-10 group"

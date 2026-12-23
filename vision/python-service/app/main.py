@@ -1,57 +1,44 @@
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any, Union
-import hmac
+from typing import Annotated, List, Dict, Optional, Any, Union
 import os
 import chromadb
 import numpy as np
 from sklearn.cluster import KMeans, AgglomerativeClustering
-from openai import OpenAI
+from openai import OpenAI, OpenAIError
 from dotenv import load_dotenv
+from app.question_clustering import (
+    MIN_ITEMS_FOR_CLUSTERING,
+    assign_to_nearest_cluster,
+    cluster_for_questions,
+    recommended_cluster_count,
+)
 
 load_dotenv()
 
 app = FastAPI(title="Idobata Embedding Service")
 
-# このサービスを呼ぶのは idea-backend だけ（ブラウザからは呼ばない）ので、CORS は許可しない。
-# /api/* には、idea-backend と共有する鍵（PYTHON_SERVICE_API_KEY）を x-service-key ヘッダーで求める。
-SERVICE_KEY_HEADER = "x-service-key"
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # In production, restrict this to specific origins
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-if not os.getenv("PYTHON_SERVICE_API_KEY"):
-    print(
-        "ERROR: PYTHON_SERVICE_API_KEY is not set. "
-        "All /api/* requests will be rejected with 503 until it is set "
-        "(set the same value for idea-backend and python-service)."
-    )
-
-
-@app.middleware("http")
-async def require_service_key(request: Request, call_next):
-    if not request.url.path.startswith("/api/"):
-        return await call_next(request)
-
-    expected = os.getenv("PYTHON_SERVICE_API_KEY", "")
-    if not expected:
-        print("ERROR: rejected /api/* request because PYTHON_SERVICE_API_KEY is not set")
-        return JSONResponse(
-            status_code=503,
-            content={"detail": "PYTHON_SERVICE_API_KEY is not configured"},
+def get_openai_client(api_key_from_header: str | None = None) -> OpenAI:
+    """OpenAIクライアントを生成する。リクエストヘッダー X-OpenRouter-API-Key からAPIキーを取得する。"""
+    if not api_key_from_header:
+        raise HTTPException(
+            status_code=500,
+            detail="OpenRouter APIキーが設定されていません。admin画面のシステム設定から設定してください。"
         )
-
-    provided = request.headers.get(SERVICE_KEY_HEADER, "")
-    if not hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8")):
-        return JSONResponse(status_code=401, content={"detail": "Invalid service key"})
-
-    return await call_next(request)
-
-# Default OpenAI client, reads OPENAI_API_KEY from environment automatically
-client = OpenAI()
-# 埋め込みのモデル。OpenAI 互換の別の送り先（OPENAI_BASE_URL）では、その送り先でのモデル名
-# （Azure OpenAI ならデプロイ名）にする
-EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
-# If you need to explicitly pass the key:
-# client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    return OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=api_key_from_header,
+    )
 
 
 CHROMA_DB_PATH = "/data/chroma"
@@ -71,19 +58,31 @@ try:
         print(f"WARNING: ChromaDB path does not exist: {CHROMA_DB_PATH}")
         print(f"DEBUG: Parent directory exists: {os.path.exists(os.path.dirname(CHROMA_DB_PATH))}")
     
-    collection = chroma_client.get_or_create_collection(
-        name="problems_solutions",
-        metadata={"hnsw:space": "cosine"}  # Use cosine similarity
-    )
-    print(f"DEBUG: ChromaDB collection initialized: {collection.name}")
-    
-    # Check collection count
-    collection_count = collection.count()
-    print(f"DEBUG: Collection contains {collection_count} items")
-    
 except Exception as e:
     print(f"ERROR during ChromaDB initialization: {str(e)}")
     raise e
+
+
+def get_collection(collection_name: str):
+    """指定されたコレクション名でChromaDBコレクションを取得または作成する（書き込み用）。"""
+    return chroma_client.get_or_create_collection(
+        name=collection_name,
+        metadata={"hnsw:space": "cosine"}
+    )
+
+def get_existing_collection(collection_name: str):
+    """指定されたコレクション名の既存コレクションを取得する（読み取り用）。
+    コレクションが存在しない場合は HTTPException(404) を発生させる。"""
+    try:
+        return chroma_client.get_collection(name=collection_name)
+    except chromadb.errors.NotFoundError:
+        raise HTTPException(
+            status_code=404,
+            detail=f"コレクション '{collection_name}' が存在しません。先に埋め込みを生成してください。"
+        )
+
+# ChromaDBコレクション名の制約型: 空文字列とスラッシュを拒否
+CollectionName = Annotated[str, Field(..., min_length=1, pattern=r'^[^/]+$')]
 
 class Item(BaseModel):
     id: str
@@ -94,10 +93,13 @@ class Item(BaseModel):
 
 class EmbeddingRequest(BaseModel):
     items: List[Item]
+    model: str = "openai/text-embedding-3-small"
+    collectionName: CollectionName
 
 class EmbeddingResponse(BaseModel):
     status: str
     generatedCount: int
+    collectionCount: int = 0
     errors: List[str] = []
 
 class SearchFilter(BaseModel):
@@ -109,6 +111,7 @@ class SearchRequest(BaseModel):
     queryVector: List[float]
     filter: SearchFilter
     k: int = 5
+    collectionName: CollectionName
 
 class SearchResult(BaseModel):
     id: str
@@ -126,6 +129,7 @@ class ClusteringRequest(BaseModel):
     filter: ClusteringFilter
     method: str  # "kmeans" or "hierarchical"
     params: Dict[str, Any]
+    collectionName: CollectionName
 
 class ClusterItem(BaseModel):
     id: str
@@ -137,24 +141,25 @@ class ClusteringResponse(BaseModel):
         ..., description="List of items with cluster assignments (kmeans) or a nested tree structure (hierarchical)"
     )
 
-async def generate_embeddings(texts: List[str]) -> List[List[float]]:
+async def generate_embeddings(texts: List[str], model: str = "openai/text-embedding-3-small", api_key: str | None = None) -> List[List[float]]:
+    client = get_openai_client(api_key)
     try:
         print(f"DEBUG: Generating embeddings for {len(texts)} texts")
         if texts:
             print(f"DEBUG: First text sample: {texts[0][:100]}...")
-        
+
         # Process in batches of 100 to avoid API limits
         batch_size = 100
         all_embeddings = []
-        
+
         for i in range(0, len(texts), batch_size):
             batch_texts = texts[i:i+batch_size]
             print(f"DEBUG: Processing batch {i//batch_size + 1} with {len(batch_texts)} texts")
-            
+
             response = client.embeddings.create(
                 input=batch_texts,
-                model=EMBEDDING_MODEL,
-                encoding_format="float" # Recommended for text-embedding-3
+                model=model,
+                encoding_format="float"
             )
             
             batch_embeddings = [embedding.embedding for embedding in response.data]
@@ -176,22 +181,25 @@ async def root():
     return {"message": "Idobata Embedding Service API"}
 
 @app.post("/api/embeddings/generate", response_model=EmbeddingResponse)
-async def create_embeddings(request: EmbeddingRequest):
+async def create_embeddings(request: EmbeddingRequest, http_request: Request):
     print(f"DEBUG: Received embedding request with {len(request.items)} items")
-    
+
     if not request.items:
         print("DEBUG: No items to process")
-        return EmbeddingResponse(status="success", generatedCount=0)
-    
+        return EmbeddingResponse(status="success", generatedCount=0, collectionCount=0)
+
     texts = [item.text for item in request.items]
     ids = [item.id for item in request.items]
-    
+
     print(f"DEBUG: Processing items with IDs: {ids}")
     print(f"DEBUG: First item ID: {ids[0]}, text sample: {texts[0][:100]}...")
-    
+
+    # X-OpenRouter-API-Keyヘッダーが存在する場合はそれを優先使用する（バックエンドからの動的キー伝達）
+    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
+
     try:
         print("DEBUG: Calling generate_embeddings function")
-        embeddings = await generate_embeddings(texts)
+        embeddings = await generate_embeddings(texts, model=request.model, api_key=api_key_from_header)
         print(f"DEBUG: Successfully generated {len(embeddings)} embeddings")
         
         metadatas = [
@@ -206,15 +214,16 @@ async def create_embeddings(request: EmbeddingRequest):
         print(f"DEBUG: Prepared metadata for {len(metadatas)} items")
         print(f"DEBUG: First item metadata: {metadatas[0]}")
         
+        collection = get_collection(request.collectionName)
         print("DEBUG: About to upsert to ChromaDB collection")
         print(f"DEBUG: Collection name: {collection.name}")
         print(f"DEBUG: Embeddings shape: {len(embeddings)} items, first embedding dimension: {len(embeddings[0])}")
-        
+
         # Verify data types before upserting
         print(f"DEBUG: IDs type: {type(ids)}, first ID: {ids[0]}, type: {type(ids[0])}")
         print(f"DEBUG: Embeddings type: {type(embeddings)}, first embedding type: {type(embeddings[0])}")
         print(f"DEBUG: Metadatas type: {type(metadatas)}, first metadata type: {type(metadatas[0])}")
-        
+
         try:
             collection.upsert(
                 embeddings=embeddings,
@@ -240,16 +249,38 @@ async def create_embeddings(request: EmbeddingRequest):
             print(f"ERROR during ChromaDB upsert: {str(upsert_error)}")
             raise upsert_error
         
+        collection_count = collection.count()
         return EmbeddingResponse(
             status="success",
-            generatedCount=len(embeddings)
+            generatedCount=len(embeddings),
+            collectionCount=collection_count
         )
-    
+
+    except HTTPException:
+        # HTTPException（APIキー未設定等）はそのまま伝播させる
+        raise
+    except OpenAIError as e:
+        print(f"ERROR in create_embeddings (OpenAI API): {str(e)}")
+        return EmbeddingResponse(
+            status="error",
+            generatedCount=0,
+            collectionCount=0,
+            errors=[str(e)]
+        )
+    except chromadb.errors.ChromaError as e:
+        print(f"ERROR in create_embeddings (ChromaDB): {str(e)}")
+        return EmbeddingResponse(
+            status="error",
+            generatedCount=0,
+            collectionCount=0,
+            errors=[str(e)]
+        )
     except Exception as e:
         print(f"ERROR in create_embeddings: {str(e)}")
         return EmbeddingResponse(
             status="error",
             generatedCount=0,
+            collectionCount=0,
             errors=[str(e)]
         )
 
@@ -257,7 +288,8 @@ async def create_embeddings(request: EmbeddingRequest):
 async def search_vectors(request: SearchRequest):
     print(f"DEBUG search_vectors: Received request for topicId={request.filter.topicId}, itemType={request.filter.itemType}, k={request.k}")
     print(f"DEBUG search_vectors: Query vector sample (first 5 dims): {request.queryVector[:5]}")
-    
+
+    collection = get_existing_collection(request.collectionName)
     where_filter = {"$and": [{"topicId": request.filter.topicId}]}
     
     if request.filter.questionId:
@@ -344,6 +376,7 @@ def build_tree(model, item_ids):
 
 @app.post("/api/vectors/cluster", response_model=ClusteringResponse)
 async def cluster_vectors(request: ClusteringRequest):
+    collection = get_existing_collection(request.collectionName)
     where_filter = {"$and": [{"topicId": request.filter.topicId}]}
     
     if request.filter.questionId:
@@ -451,14 +484,115 @@ async def cluster_vectors(request: ClusteringRequest):
 
 class TransientEmbeddingRequest(BaseModel):
     text: str
+    model: str = "openai/text-embedding-3-small"
 
 class TransientEmbeddingResponse(BaseModel):
     embedding: List[float]
 
 @app.post("/api/embeddings/transient", response_model=TransientEmbeddingResponse)
-async def create_transient_embedding(request: TransientEmbeddingRequest):
+async def create_transient_embedding(request: TransientEmbeddingRequest, http_request: Request):
+    # X-OpenRouter-API-Keyヘッダーが存在する場合はそれを優先使用する（バックエンドからの動的キー伝達）
+    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
     try:
-        embeddings = await generate_embeddings([request.text])
+        embeddings = await generate_embeddings([request.text], model=request.model, api_key=api_key_from_header)
         return TransientEmbeddingResponse(embedding=embeddings[0])
+    except HTTPException:
+        # HTTPException（APIキー未設定等）はそのまま伝播させる
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error generating embedding: {str(e)}")
+
+
+class QuestionClusteringItem(BaseModel):
+    id: str
+    text: str
+
+
+class QuestionClusteringRequest(BaseModel):
+    """重要論点のために課題をクラスタに分けるリクエスト（issue #277）"""
+
+    items: List[QuestionClusteringItem]
+    # クラスタ分けに加えず、最も近いクラスタに割り当てるだけの文（解決策など。issue #277 の立場の判定のため）
+    assignItems: List[QuestionClusteringItem] = []
+    model: str = "openai/text-embedding-3-small"
+    seed: int = 0
+
+
+class QuestionCluster(BaseModel):
+    label: int
+    # クラスタに属する課題の ID（重心に近い順）
+    memberIds: List[str]
+    # このクラスタに割り当てた assignItems の ID（重心に近い順）。assignItems が無ければ空
+    assignedIds: List[str]
+
+
+class QuestionCoordinate(BaseModel):
+    """散布図のための、意見ごとの2次元の座標（クラスタ分けに使った UMAP の座標。issue #301）"""
+
+    id: str
+    x: float
+    y: float
+
+
+class QuestionClusteringResponse(BaseModel):
+    nClusters: int
+    seed: int
+    clusters: List[QuestionCluster]
+    # 入力と同じ順
+    coordinates: List[QuestionCoordinate]
+
+
+@app.post("/api/questions/cluster", response_model=QuestionClusteringResponse)
+async def cluster_questions(request: QuestionClusteringRequest, http_request: Request):
+    """
+    課題の文をその場で埋め込み（ChromaDB には保存しない）、重要論点のためのクラスタに分ける。
+
+    個数は件数から推奨式で決め、乱数の種はリクエストの値を使う。
+    散布図のため、クラスタ分けに使った2次元の座標も意見ごとに返す（issue #301）。
+    assignItems（解決策など）は課題と一緒に埋め込むが、クラスタ分けと座標には加えず、
+    元の埋め込みの空間で重心が最も近いクラスタに割り当てて assignedIds で返す（issue #277）。
+    件数が MIN_ITEMS_FOR_CLUSTERING 未満なら、埋め込みを呼ばずに 400 を返す。
+    """
+    if len(request.items) < MIN_ITEMS_FOR_CLUSTERING:
+        raise HTTPException(
+            status_code=400,
+            detail=f"課題が{MIN_ITEMS_FOR_CLUSTERING}件未満のため、クラスタに分けられません（{len(request.items)}件）",
+        )
+    api_key_from_header = http_request.headers.get("X-OpenRouter-API-Key")
+    # 課題と割り当てるだけの文を1回で埋め込み、あとで分ける（課題が先）
+    all_embeddings = await generate_embeddings(
+        [item.text for item in request.items]
+        + [item.text for item in request.assignItems],
+        model=request.model,
+        api_key=api_key_from_header,
+    )
+    embeddings = np.array(all_embeddings[: len(request.items)])
+    assign_embeddings = np.array(all_embeddings[len(request.items) :])
+    n_clusters = recommended_cluster_count(len(request.items))
+    # UMAP・KMeans は CPU を使う同期処理で、初回は numba のコンパイルにも時間がかかる。
+    # イベントループを止めてほかのリクエスト（埋め込み・検索）を待たせないよう、スレッドで実行する
+    result = await run_in_threadpool(
+        cluster_for_questions,
+        embeddings,
+        n_clusters=n_clusters,
+        seed=request.seed,
+    )
+    assigned = assign_to_nearest_cluster(embeddings, result.groups, assign_embeddings)
+    return QuestionClusteringResponse(
+        nClusters=n_clusters,
+        seed=request.seed,
+        clusters=[
+            QuestionCluster(
+                label=label,
+                memberIds=[request.items[i].id for i in indices],
+                assignedIds=[request.assignItems[i].id for i in assigned_indices],
+            )
+            for label, (indices, assigned_indices) in enumerate(
+                zip(result.groups, assigned, strict=True)
+            )
+        ],
+        coordinates=[
+            QuestionCoordinate(id=item.id, x=x, y=y)
+            for item, (x, y) in zip(request.items, result.coordinates, strict=True)
+        ],
+    )

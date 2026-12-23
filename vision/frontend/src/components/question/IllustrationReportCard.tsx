@@ -1,8 +1,15 @@
 import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
+import { type PrintSection, printReport } from "../../lib/printReport";
+import { DownloadButton } from "../ui";
 
 interface IllustrationReportCardProps {
   title: string;
+  downloadButtonText: string;
+  /** このカードが表すレポート。ダウンロードボタンで、このレポートだけを印刷にかける */
+  printSection: PrintSection;
+  /** レポートの設問（重要論点の見出しなど）。印刷したPDFの既定のファイル名に使う */
+  printSubject: string;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -12,6 +19,9 @@ interface IllustrationReportCardProps {
 
 const IllustrationReportCard = ({
   title,
+  downloadButtonText,
+  printSection,
+  printSubject,
   children,
   className = "",
   isEmpty = false,
@@ -25,9 +35,24 @@ const IllustrationReportCard = ({
   };
 
   return (
-    <div className={`bg-gray-100 rounded-xl p-4 md:p-6 mb-6 ${className}`}>
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
+    <div
+      className={`bg-gray-100 rounded-xl p-4 md:p-6 mb-6 ${className}`}
+      data-print-section={printSection}
+      data-print-empty={isEmpty || undefined}
+    >
+      {/* 印刷時は見出しの行を出さない。生成されたイラスト要約が自分の見出しを持ち、
+          見出しだけが前のページに残る（iframe は次のページへ送られる）のを防ぐため */}
+      <div
+        className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6"
+        data-print-hide
+      >
         <h3 className="text-xl md:text-2xl font-bold text-gray-800">{title}</h3>
+        <DownloadButton
+          onClick={() => printReport(printSection, printSubject)}
+          disabled={isEmpty}
+        >
+          {downloadButtonText}
+        </DownloadButton>
       </div>
 
       <div className="bg-blue-50 border-4 border-white rounded-2xl py-4 md:py-8 relative">
@@ -47,6 +72,7 @@ const IllustrationReportCard = ({
           // Normal content
           <>
             <div
+              data-print-expand
               className={`${isExpanded ? "h-auto" : "h-[200px] md:h-[280px]"} overflow-hidden flex justify-center items-center`}
             >
               {children}
@@ -54,11 +80,14 @@ const IllustrationReportCard = ({
 
             {/* グラデーションオーバーレイ（展開時は非表示） */}
             {!isExpanded && (
-              <div className="absolute bottom-12 left-0 w-full h-[100px] bg-gradient-to-t from-blue-50 to-transparent pointer-events-none" />
+              <div
+                data-print-hide
+                className="absolute bottom-12 left-0 w-full h-[100px] bg-gradient-to-t from-blue-50 to-transparent pointer-events-none"
+              />
             )}
 
             {/* すべて読む/閉じるボタン */}
-            <div className="flex justify-center w-full mt-4">
+            <div className="flex justify-center w-full mt-4" data-print-hide>
               <button
                 type="button"
                 className="flex justify-center items-center gap-1 cursor-pointer bg-transparent border-none p-0 relative z-10 group"

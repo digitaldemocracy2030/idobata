@@ -1,0 +1,212 @@
+/**
+ * openRouterKeyStatusService のテスト
+ *
+ * 目的: OpenRouter の GET /api/v1/key の応答から、APIキーの利用上限に達しているかを判定できること（issue #255）と、
+ *       管理画面のダッシュボードに出す利用額・上限・次のリセット日時を返せること（issue #256）を検証する。
+ * 前提: axios と apiKeyService はモックし、OpenRouter には実際に通信しない。
+ */
+import axios from "axios";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("axios", () => ({ default: { get: vi.fn() } }));
+vi.mock("./apiKeyService.js", () => ({
+  getOpenRouterApiKey: vi.fn(),
+}));
+
+import { getOpenRouterApiKey } from "./apiKeyService.js";
+import {
+  getOpenRouterCreditStatus,
+  getOpenRouterUsage,
+} from "./openRouterKeyStatusService.js";
+
+/**
+ * OpenRouter が返す GET /api/v1/key の応答本文を作る
+ * 指定しない項目は、月 $20 の上限を設定したキーの値にする。
+ */
+const keyResponse = (data: Record<string, unknown>) => ({
+  data: {
+    data: {
+      label: "sk-or-v1-いど...用",
+      limit: 20,
+      limit_remaining: 12.5,
+      limit_reset: "monthly",
+      usage: 31.2,
+      usage_monthly: 7.5,
+      ...data,
+    },
+  },
+});
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getOpenRouterApiKey).mockResolvedValue("sk-or-v1-いどばた本番用");
+});
+
+describe("getOpenRouterCreditStatus", () => {
+  it("設定済みの APIキーで OpenRouter の GET /api/v1/key を呼ぶ", async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: 20, limit_remaining: 12.5 })
+    );
+
+    await getOpenRouterCreditStatus();
+
+    // 検証: OpenRouter が受け取るリクエストの URL と認証ヘッダー
+    expect(axios.get).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/key",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer sk-or-v1-いどばた本番用" },
+      })
+    );
+  });
+
+  it("残りの上限が 0 なら、上限に達していると判定する", async () => {
+    // 前提: 月 $20 の上限をちょうど使い切った
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: 20, limit_remaining: 0 })
+    );
+
+    await expect(getOpenRouterCreditStatus()).resolves.toEqual({
+      creditLimitReached: true,
+    });
+  });
+
+  it("残りの上限が負なら、上限に達していると判定する", async () => {
+    // 前提: 最後のリクエストで上限を少し超えた
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: 20, limit_remaining: -0.03 })
+    );
+
+    await expect(getOpenRouterCreditStatus()).resolves.toEqual({
+      creditLimitReached: true,
+    });
+  });
+
+  it("残りの上限が正なら、上限に達していないと判定する", async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: 20, limit_remaining: 12.5 })
+    );
+
+    await expect(getOpenRouterCreditStatus()).resolves.toEqual({
+      creditLimitReached: false,
+    });
+  });
+
+  it("上限が設定されていない（limit が null）なら、上限に達していないと判定する", async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: null, limit_remaining: null, limit_reset: null })
+    );
+
+    await expect(getOpenRouterCreditStatus()).resolves.toEqual({
+      creditLimitReached: false,
+    });
+  });
+
+  it("応答に limit_reset や usage_monthly が無くても、limit_remaining だけで判定できる", async () => {
+    // 前提: 上限到達のバナーは limit_remaining だけを使うため、ほかの項目が欠けても判定を止めない
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { data: { limit: 20, limit_remaining: 0, usage: 20 } },
+    });
+
+    await expect(getOpenRouterCreditStatus()).resolves.toEqual({
+      creditLimitReached: true,
+    });
+  });
+
+  it("応答に limit_remaining が数値でも null でもない場合は、判定せずエラーにする", async () => {
+    // 前提: OpenRouter の応答の形が想定と違う
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({ limit: 20, limit_remaining: "残り12ドル" })
+    );
+
+    await expect(getOpenRouterCreditStatus()).rejects.toThrow();
+  });
+});
+
+describe("getOpenRouterUsage", () => {
+  /** 判定の基準にする現在時刻（日本時間 2026年12月9日 15:00 = UTC 同日 06:00） */
+  const now = new Date("2026-12-09T06:00:00Z");
+
+  it("月ごとにリセットされる上限なら、当月の利用額・上限・残りと、翌月1日 00:00 UTC のリセット日時を返す", async () => {
+    // 前提: 月 $20 の上限のうち、今月は $7.5 を使った
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({
+        limit: 20,
+        limit_remaining: 12.5,
+        limit_reset: "monthly",
+        usage_monthly: 7.5,
+      })
+    );
+
+    await expect(getOpenRouterUsage(now)).resolves.toEqual({
+      limitUsd: 20,
+      limitRemainingUsd: 12.5,
+      limitReset: "monthly",
+      usageMonthlyUsd: 7.5,
+      nextResetAt: "2027-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("週ごとにリセットされる上限なら、次の月曜日 00:00 UTC をリセット日時にする", async () => {
+    // 前提: 2026年12月9日（水）の時点。次の月曜日は12月14日
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({
+        limit: 5,
+        limit_remaining: 3,
+        limit_reset: "weekly",
+        usage_monthly: 4,
+      })
+    );
+
+    const usage = await getOpenRouterUsage(now);
+
+    expect(usage.nextResetAt).toBe("2026-12-14T00:00:00.000Z");
+  });
+
+  it("日ごとにリセットされる上限なら、翌日 00:00 UTC をリセット日時にする", async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({
+        limit: 1,
+        limit_remaining: 0.4,
+        limit_reset: "daily",
+        usage_monthly: 6,
+      })
+    );
+
+    const usage = await getOpenRouterUsage(now);
+
+    expect(usage.nextResetAt).toBe("2026-12-10T00:00:00.000Z");
+  });
+
+  it("上限が設定されていなければ、上限・残り・リセット日時を null で返す", async () => {
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({
+        limit: null,
+        limit_remaining: null,
+        limit_reset: null,
+        usage_monthly: 2.25,
+      })
+    );
+
+    await expect(getOpenRouterUsage(now)).resolves.toEqual({
+      limitUsd: null,
+      limitRemainingUsd: null,
+      limitReset: null,
+      usageMonthlyUsd: 2.25,
+      nextResetAt: null,
+    });
+  });
+
+  it("リセット周期が想定外の値なら、判定せずエラーにする", async () => {
+    // 前提: OpenRouter が新しいリセット周期を追加した
+    vi.mocked(axios.get).mockResolvedValue(
+      keyResponse({
+        limit: 20,
+        limit_remaining: 12.5,
+        limit_reset: "yearly",
+        usage_monthly: 7.5,
+      })
+    );
+
+    await expect(getOpenRouterUsage(now)).rejects.toThrow();
+  });
+});

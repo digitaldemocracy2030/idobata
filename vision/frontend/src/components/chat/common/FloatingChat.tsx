@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
+import { CHAT_PANEL_CLASSES } from "../../../lib/chatPanelConstants";
 import { type MessageType } from "../../../types";
 import { FloatingChatButton } from "../mobile/FloatingChatButton";
 import { ChatProvider, useChat } from "./ChatProvider";
@@ -14,11 +15,19 @@ interface FloatingChatProps {
 }
 
 export interface FloatingChatRef {
-  addMessage: (content: string, type: MessageType) => void;
+  /**
+   * メッセージを追加する。detail は「system-message」（通知）でだけ使い、通知を開いたときに表示する
+   */
+  addMessage: (content: string, type: MessageType, detail?: string) => void;
   startStreamingMessage: (content: string, type: MessageType) => string;
   updateStreamingMessage: (id: string, content: string) => void;
   endStreamingMessage: (id: string) => void;
   clearMessages: () => void;
+  /**
+   * チャットを開く（スマートフォン幅で閉じている場合）。デスクトップ幅では常に開いているため何もしない
+   * 用途: 他の人の意見に反応して対話を始めたとき、始まった対話をすぐ見せる（issue #177）
+   */
+  open: () => void;
 }
 
 const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
@@ -71,8 +80,8 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
     };
 
     useImperativeHandle(ref, () => ({
-      addMessage: (content: string, type: MessageType) => {
-        addMessage(content, type);
+      addMessage: (content: string, type: MessageType, detail?: string) => {
+        addMessage(content, type, detail);
         if (!isOpen) setHasUnread(true);
       },
       startStreamingMessage: (content: string, type: MessageType) => {
@@ -83,6 +92,9 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
       updateStreamingMessage,
       endStreamingMessage,
       clearMessages,
+      open: () => {
+        if (!isOpen) handleOpen();
+      },
     }));
 
     return (
@@ -97,15 +109,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
         )}
 
         {/* Chat view - desktop: fixed sidebar, mobile: bottom sheet */}
-        <div
-          className={`
-            ${
-              isDesktop
-                ? "fixed top-[75px] right-0 bottom-0 w-[480px] border-l border-b border-neutral-200 bg-white z-0 overflow-hidden"
-                : ""
-            }
-          `}
-        >
+        <div className={isDesktop ? CHAT_PANEL_CLASSES : ""}>
           {(isDesktop || isOpen) && (
             <ChatSheet
               isOpen={isOpen}

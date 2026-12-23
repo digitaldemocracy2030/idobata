@@ -1,10 +1,26 @@
+/**
+ * 論点ページの「ほかの人の意見」カード
+ *
+ * 目的: 論点に関連する他の参加者の課題・対策を表示する。
+ *       onReact を渡すと「私もそう思う」「自分の場合は少し違う」のボタンを出し、
+ *       その意見を起点に対話を始められるようにする（issue #177）。
+ *       参加者自身の意見（isMine）には、「この意見を直す・足す」だけを出す（issue #186）。
+ */
 import { User } from "lucide-react";
+import type { OpinionReaction } from "../../lib/opinionReaction";
+import OpinionReactionButtons from "./OpinionReactionButtons";
 
 interface OtherOpinionCardProps {
   text: string;
   userName: string;
   type: "課題" | "対策";
   userIconColor: "red" | "blue" | "yellow" | "green";
+  /** 押された反応の種類を受け取る。渡さなければ反応ボタンを出さない */
+  onReact?: (reaction: OpinionReaction) => void;
+  /** 反応ボタンを押せなくする（コメントを受け付けないテーマなど） */
+  reactionDisabled?: boolean;
+  /** 参加者自身の意見なら true。反応ボタンの代わりに「この意見を直す・足す」を出す（issue #186） */
+  isMine?: boolean;
 }
 
 const OtherOpinionCard = ({
@@ -12,6 +28,9 @@ const OtherOpinionCard = ({
   userName,
   type,
   userIconColor,
+  onReact,
+  reactionDisabled = false,
+  isMine = false,
 }: OtherOpinionCardProps) => {
   const getTagStyles = () => {
     if (type === "課題") {
@@ -41,7 +60,7 @@ const OtherOpinionCard = ({
         <div
           className={`${getTagStyles()} rounded-full px-3 py-0 flex items-center justify-center gap-1`}
         >
-          <span className="text-xs font-normal leading-8 tracking-wide">
+          <span className="text-sm font-normal leading-8 tracking-wide">
             {type}
           </span>
         </div>
@@ -61,6 +80,13 @@ const OtherOpinionCard = ({
           {userName}
         </span>
       </div>
+      {onReact && (
+        <OpinionReactionButtons
+          onReact={onReact}
+          disabled={reactionDisabled}
+          isMine={isMine}
+        />
+      )}
     </div>
   );
 };

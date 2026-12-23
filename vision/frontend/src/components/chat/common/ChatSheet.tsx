@@ -2,7 +2,6 @@ import { Bot, Loader2 } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
-import { isImeKeyDown } from "../../../lib/ime";
 import { Button } from "../../ui/button";
 import {
   ChatSheet as BaseChatSheet,
@@ -83,13 +82,18 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    // IME の変換を確定する Enter では送信しない
+  const handleKeyDown = (
+    e: React.KeyboardEvent & {
+      isComposing?: boolean;
+      nativeEvent: { isComposing?: boolean };
+    }
+  ) => {
     if (
       e.key === "Enter" &&
       !e.shiftKey &&
       !isSending &&
-      !isImeKeyDown(e.nativeEvent)
+      !e.isComposing &&
+      !e.nativeEvent.isComposing
     ) {
       e.preventDefault();
       handleSendMessage();
@@ -144,15 +148,15 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-xs h-7 font-medium"
-                      onClick={() => onSendMessage?.("お題を変える")}
+                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-sm h-8 font-medium"
+                      onClick={() => onSendMessage?.("テーマを変える")}
                     >
-                      お題を変える
+                      テーマを変える
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-xs h-7 font-medium"
+                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-sm h-8 font-medium"
                       onClick={() => onSendMessage?.("対話を終わる")}
                     >
                       対話を終わる
@@ -227,15 +231,15 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                     <Button
                       variant="outline"
                       size="sm"
-                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-xs h-7 font-medium"
-                      onClick={() => onSendMessage?.("お題を変える")}
+                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-sm h-7 font-medium"
+                      onClick={() => onSendMessage?.("テーマを変える")}
                     >
-                      お題を変える
+                      テーマを変える
                     </Button>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-xs h-7 font-medium"
+                      className="text-gray-600 border-gray-300 hover:bg-gray-50 rounded-full px-3 py-1 text-sm h-7 font-medium"
                       onClick={() => onSendMessage?.("対話を終わる")}
                     >
                       対話を終わる
