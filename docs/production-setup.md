@@ -51,7 +51,7 @@ cd idobata
 cp .env.template .env
 ```
 
-`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。この文書は `main` の版の手順です。`v1.0` で動かすときは、`v1.0` ブランチの `docs/production-setup.md` を見てください（LLM の設定の仕方が違います）。`v1.0` から `main` に移すときの手順は、後の「v1.0 から移すとき」にあります。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
+`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。この文書は `main` の版の手順です。`main` で動かすときは、上のコマンドの `--branch v1.0` を外して clone してください。`v1.0` で動かすときは、`v1.0` ブランチの `docs/production-setup.md` を見てください（LLM の設定の仕方が違います）。`v1.0` から `main` に移すときの手順は、後の「v1.0 から移すとき」にあります。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
 
 `.env` のうち、いどばたビジョンの本番で使うのは次の変数です。GitHub やいどばた政策の変数は、空のままで構いません。
 
@@ -170,7 +170,7 @@ git pull
 docker compose -f deploy/vision/compose.yml up -d --build
 ```
 
-利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。
+利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。「埋め込み」「クラスタリング」を使っているなら、`--profile embedding` も付けてください（付けないと `python-service` が古い版のまま残ります）。
 
 v1.0 のリリースより前に clone した環境は、`main` を追いかけたままです。次のように `v1.0` ブランチに切り替えてから、上の手順で更新してください（どのブランチかは `git branch --show-current` で分かります）。切り替えの前に、後の「バックアップ」の手順でデータを保存しておくと安全です。
 
@@ -195,6 +195,7 @@ git switch v1.0
    git pull
    docker compose -f deploy/vision/compose.yml up -d --build
    ```
+   「埋め込み」「クラスタリング」を使っているなら、`python-service` もビルドし直すよう `--profile embedding` を付けます（`docker compose -f deploy/vision/compose.yml --profile embedding up -d --build`）
 5. 取り込めたかを、idea-backend のログで確かめる
    ```bash
    docker compose -f deploy/vision/compose.yml logs idea-backend | grep Migration
