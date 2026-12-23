@@ -162,7 +162,7 @@ export async function importLlmSettingsFromEnv(
   }
   if (filledNames.length > 0) {
     warnings.push(
-      `.env に ${filledNames.join(", ")} が無いため、v1.0 と同じ ${V1_DEFAULT_LLM_MODEL} を、用途ごとのモデルの空いている欄に登録しました。接続先で使えるモデルか、管理画面のシステム設定で確かめてください。`
+      `.env に ${filledNames.join(", ")} が無いため、v1.0 と同じ ${V1_DEFAULT_LLM_MODEL} を、.env で指定されていない用途のモデルとして登録しました。接続先で使えるモデルか、管理画面のシステム設定で確かめてください。`
     );
   }
 

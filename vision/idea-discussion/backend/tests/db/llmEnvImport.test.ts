@@ -110,8 +110,11 @@ describe("v1.0 の .env の LLM の設定を取り込む", () => {
     if (result.status !== "imported") throw new Error("取り込まれていない");
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain("google/gemini-3.8-flash");
-    // 検証: 管理画面の見出し（用途ごとのモデル）の名前で知らせる
-    expect(result.warnings[0]).toContain("用途ごとのモデル");
+    // 検証: 登録した条件（.env に指定が無い用途）をそのまま伝える。空欄だったとは限らない（既にあれば上書きする）
+    expect(result.warnings[0]).toContain(
+      ".env で指定されていない用途のモデルとして登録しました"
+    );
+    expect(result.warnings[0]).not.toContain("空いている欄");
     expect(result.warnings[0]).not.toContain("段");
   });
 
