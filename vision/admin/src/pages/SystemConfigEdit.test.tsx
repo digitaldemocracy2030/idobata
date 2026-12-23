@@ -265,6 +265,84 @@ describe("設定の保存", () => {
   });
 });
 
+describe("http: の接続先の注意（Issue #552）", () => {
+  test("URL が http: なら、暗号化されないことを知らせ、https: なら知らせない", async () => {
+    loginAs("admin");
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.selectOptions(
+      await screen.findByLabelText("LLM の接続先の種類"),
+      "openai-compatible"
+    );
+    const url = screen.getByLabelText("LLM の接続先の URL");
+    await user.type(url, "http://ollama.internal:11434/v1");
+
+    expect(
+      screen.getByText(
+        /http: の接続先には、API キーと意見の文が暗号化されずに送られます/
+      )
+    ).toBeInTheDocument();
+
+    await user.clear(url);
+    await user.type(url, "https://llm-gateway.example.com/v1");
+    expect(
+      screen.queryByText(
+        /http: の接続先には、API キーと意見の文が暗号化されずに送られます/
+      )
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("埋め込みの作り直しの案内（Issue #552）", () => {
+  /** 埋め込みの作り直しの案内 */
+  const rebuildNotice = /埋め込みの接続先かモデルが変わりました/;
+
+  test("保存して埋め込みの接続先かモデルが変わったら、作り直しを案内する", async () => {
+    loginAs("admin");
+    // 前提: 保存すると、埋め込みが OpenAI の API の別の接続先になる
+    vi.mocked(apiClient.updateSystemConfig).mockResolvedValue(
+      ok({
+        ...openRouterConfig,
+        embedding: {
+          useLlmConnection: false,
+          kind: "openai-compatible",
+          baseUrl: "https://api.openai.com/v1",
+          hasApiKey: true,
+          apiKeyMasked: "...9999",
+          model: "text-embedding-3-small",
+        },
+      })
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(await screen.findByRole("button", { name: "設定を保存" }));
+
+    expect(await screen.findByText(rebuildNotice)).toBeInTheDocument();
+  });
+
+  test("対照: 埋め込みの接続先もモデルも変わらなければ、案内しない", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.updateSystemConfig).mockResolvedValue(
+      ok({
+        ...openRouterConfig,
+        models: {
+          ...openRouterConfig.models,
+          standard: "google/gemini-3.8-flash",
+        },
+      })
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(await screen.findByRole("button", { name: "設定を保存" }));
+
+    expect(await screen.findByText("保存しました。")).toBeInTheDocument();
+    expect(screen.queryByText(rebuildNotice)).not.toBeInTheDocument();
+  });
+});
+
 describe("モデルの一覧の取得", () => {
   test("入力した接続先とキーで一覧を取り、件数を知らせて、モデルの候補にする", async () => {
     loginAs("admin");

@@ -96,6 +96,21 @@ const toConnectionPayload = (form: ConnectionForm): ConnectionPayload => ({
   ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
 });
 
+/**
+ * 埋め込みに実際に使う接続先とモデル（変わったかどうかの比較に使う）
+ * LLM と同じ接続先を使うときは、LLM の接続先を見る。
+ */
+const embeddingTarget = (config: SystemConfig): string =>
+  JSON.stringify(
+    config.embedding.useLlmConnection
+      ? [config.llm.kind, config.llm.baseUrl, config.embedding.model]
+      : [
+          config.embedding.kind,
+          config.embedding.baseUrl,
+          config.embedding.model,
+        ]
+  );
+
 /** 空の欄は null（登録しない）にする */
 const toModelValue = (value: string): string | null => value.trim() || null;
 
@@ -163,6 +178,13 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
           className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
           autoComplete="off"
         />
+        {value.baseUrl.trim().toLowerCase().startsWith("http:") && (
+          <p className="text-xs text-yellow-800 bg-yellow-50 rounded px-2 py-1 mt-1">
+            http: の接続先には、API
+            キーと意見の文が暗号化されずに送られます。同じ機械か、閉じたネットワークの中の接続先（Ollama
+            など）だけにしてください。
+          </p>
+        )}
       </div>
     )}
 
@@ -236,6 +258,7 @@ const SystemConfigEdit: FC = () => {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [needsEmbeddingRebuild, setNeedsEmbeddingRebuild] = useState(false);
 
   /** サーバーが返した設定で、表示と入力欄を作り直す */
   const applyConfig = (next: SystemConfig) => {
@@ -301,9 +324,14 @@ const SystemConfigEdit: FC = () => {
             model: toModelValue(forms.embeddingModel),
           },
     };
+    const previous = config;
     const result = await apiClient.updateSystemConfig(payload);
     result.match(
       (data) => {
+        // 埋め込みの接続先かモデルが変わると、以前の埋め込みは検索に使えないので作り直しを案内する
+        if (previous && embeddingTarget(previous) !== embeddingTarget(data)) {
+          setNeedsEmbeddingRebuild(true);
+        }
         applyConfig(data);
         setSavedMessage("保存しました。");
       },
@@ -514,6 +542,12 @@ const SystemConfigEdit: FC = () => {
             </p>
           )}
         </div>
+
+        {needsEmbeddingRebuild && (
+          <p className="bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
+            埋め込みの接続先かモデルが変わりました。埋め込みを使っているテーマは、テーマごとの「埋め込み」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
+          </p>
+        )}
 
         <p className="text-xs text-gray-500">
           API キーは AES-256-GCM で暗号化してデータベースに保存されます。

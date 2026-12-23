@@ -6,12 +6,16 @@
  * 注意: 金額は OpenRouter の値のまま USD で表示する（円への換算はしない）。
  *       リセット日時は日本時間で表示する。利用額の API は admin 専用のため、admin のときだけ置くこと。
  *       APIキーが未登録（バックエンドが 404 を返す）のときは、エラーではなく登録を促す案内を出す。
+ *       LLM の接続先が OpenRouter でない（404 と LLM_PROVIDER_NOT_OPENROUTER）ときは、カードを出さない（Issue #552）。
  */
 import type React from "react";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../services/api/apiClient";
 import { ApiErrorType } from "../../services/api/apiError";
 import type { LimitReset, OpenRouterUsage } from "../../services/api/types";
+
+/** LLM の接続先が OpenRouter でないときに、利用額の API が返す code */
+const NOT_OPENROUTER_CODE = "LLM_PROVIDER_NOT_OPENROUTER";
 
 /** カードの見出し。region の名前にも使う */
 const CARD_TITLE = "OpenRouter API の利用状況";
@@ -45,6 +49,8 @@ type UsageState =
   | { kind: "loading" }
   | { kind: "loaded"; usage: OpenRouterUsage }
   | { kind: "notConfigured"; message: string }
+  /** LLM の接続先が OpenRouter でないので、OpenRouter の利用状況は当てはまらない */
+  | { kind: "notApplicable" }
   | { kind: "failed"; message: string };
 
 /** 上限の行の表示内容（リセット周期があれば括弧で添える） */
@@ -90,6 +96,10 @@ const OpenRouterUsageCard: React.FC = () => {
       if (!isActive) return;
       if (result.isErr()) {
         // APIキーの未登録（404）は障害ではないため、エラーとしては扱わず登録を促す
+        if (result.error.code === NOT_OPENROUTER_CODE) {
+          setState({ kind: "notApplicable" });
+          return;
+        }
         if (result.error.type === ApiErrorType.NOT_FOUND) {
           setState({ kind: "notConfigured", message: result.error.message });
           return;
@@ -107,6 +117,10 @@ const OpenRouterUsageCard: React.FC = () => {
       isActive = false;
     };
   }, []);
+
+  if (state.kind === "notApplicable") {
+    return null;
+  }
 
   return (
     <section

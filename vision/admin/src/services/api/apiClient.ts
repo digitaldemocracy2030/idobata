@@ -104,7 +104,9 @@ export class ApiClient {
             errorType = ApiErrorType.UNKNOWN_ERROR;
         }
 
-        return err(new ApiError(errorType, message, response.status));
+        const code =
+          typeof errorData.code === "string" ? errorData.code : undefined;
+        return err(new ApiError(errorType, message, response.status, code));
       }
 
       // 本文のない成功（204 No Content。削除など）は、本文を読まずに成功として返す
