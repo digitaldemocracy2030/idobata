@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 /**
  * embeddingService のユニットテスト
  *
@@ -32,6 +33,7 @@ vi.mock("../services/apiKeyService.js", () => ({
 import axios from "axios";
 import {
   CLUSTER_PROBLEMS_TIMEOUT_MS,
+  PythonServiceError,
   clusterProblems,
   clusterVectors,
   generateEmbeddings,
@@ -280,6 +282,94 @@ describe("python-service の共有の鍵", () => {
 
     await expect(requestInterceptor({ headers: {} } as never)).rejects.toThrow(
       "PYTHON_SERVICE_API_KEY"
+    );
+  });
+});
+
+/**
+ * python-service のエラーに、送ったヘッダーの鍵を残さない（本家 PR #532 の積み直し）
+ *
+ * 前提: axios のエラーは、送ったヘッダー（x-service-key・X-OpenRouter-API-Key）を config と request に持つ。
+ *       呼び出し元がエラーをそのままログに出すと、鍵がログに残る。
+ * 検証: 投げ直すエラーは PythonServiceError で、状態コードと応答の本文だけを持ち、鍵の値を含まないこと。
+ */
+describe("python-service のエラー", () => {
+  /** axios が投げるエラーの形（送ったヘッダーを config と request に持つ） */
+  const axiosLikeError = (response?: { status: number; data: unknown }) =>
+    Object.assign(new Error("Request failed with status code 400"), {
+      isAxiosError: true,
+      config: {
+        headers: {
+          "x-service-key": "共有の鍵-漏れてはいけない",
+          "X-OpenRouter-API-Key": "sk-or-漏れてはいけない",
+        },
+      },
+      request: {
+        _header:
+          "x-service-key: 共有の鍵-漏れてはいけない\r\nX-OpenRouter-API-Key: sk-or-漏れてはいけない\r\n",
+      },
+      response,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("python-service が理由を添えて断ったときは、状態コードと理由だけを持つエラーにする", async () => {
+    mockPost.mockRejectedValue(
+      axiosLikeError({
+        status: 400,
+        data: {
+          detail: "課題が4件未満のため、クラスタに分けられません（3件）",
+        },
+      })
+    );
+
+    const error = await clusterVectors(
+      { topicId: "topic-1", itemType: "problem" },
+      "kmeans",
+      { n_clusters: 3 },
+      "abc123_openai_text-embedding-3-small"
+    ).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(PythonServiceError);
+    expect((error as PythonServiceError).status).toBe(400);
+    expect((error as PythonServiceError).data).toEqual({
+      detail: "課題が4件未満のため、クラスタに分けられません（3件）",
+    });
+    expect(inspect(error, { depth: 10 })).not.toContain("漏れてはいけない");
+  });
+
+  test("接続できなかったときは、状態コードの無いエラーにし、鍵を含めない", async () => {
+    mockPost.mockRejectedValue(axiosLikeError());
+
+    const error = await generateTransientEmbedding("駅前の広場").catch(
+      (e: unknown) => e
+    );
+
+    expect(error).toBeInstanceOf(PythonServiceError);
+    expect((error as PythonServiceError).status).toBeUndefined();
+    expect(inspect(error, { depth: 10 })).not.toContain("漏れてはいけない");
+  });
+
+  test("ログにも鍵を出さない", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockPost.mockRejectedValue(axiosLikeError({ status: 500, data: {} }));
+
+    await searchVectors(
+      [0.1],
+      { topicId: "topic-1", itemType: "problem" },
+      10,
+      "abc123_openai_text-embedding-3-small"
+    ).catch(() => undefined);
+
+    expect(inspect(logged.mock.calls, { depth: 10 })).not.toContain(
+      "漏れてはいけない"
     );
   });
 });

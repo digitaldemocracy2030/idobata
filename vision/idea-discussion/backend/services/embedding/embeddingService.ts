@@ -58,6 +58,61 @@ pythonServiceClient.interceptors.request.use(async (config) => {
   return config;
 });
 
+/**
+ * python-service の呼び出しが失敗したことを表すエラー（本家 PR #532 の積み直し）
+ *
+ * axios のエラーは、送ったヘッダー（x-service-key・X-OpenRouter-API-Key）を config と request に持つ。
+ * 呼び出し元がエラーをそのままログに出すと鍵がログに残るので、状態コードと応答の本文だけを持つこのエラーにして投げ直す。
+ * 注意: 元のエラーは cause にも付けない（Node はログに cause も出すため）。
+ */
+export class PythonServiceError extends Error {
+  /** python-service が返した HTTP の状態コード。接続できなかったときは undefined */
+  readonly status: number | undefined;
+  /** python-service が返した応答の本文（400 のときは理由の detail を持つ） */
+  readonly data: unknown;
+
+  constructor(message: string, status: number | undefined, data: unknown) {
+    super(message);
+    this.name = "PythonServiceError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+/** axios のエラーの応答から、状態コードと本文だけを取り出す */
+const readResponse = (
+  error: unknown
+): { status: number | undefined; data: unknown } => {
+  if (typeof error !== "object" || error === null || !("response" in error)) {
+    return { status: undefined, data: undefined };
+  }
+  const { response } = error;
+  if (typeof response !== "object" || response === null) {
+    return { status: undefined, data: undefined };
+  }
+  const status =
+    "status" in response && typeof response.status === "number"
+      ? response.status
+      : undefined;
+  const data = "data" in response ? response.data : undefined;
+  return { status, data };
+};
+
+/**
+ * python-service の呼び出しのエラーを、鍵を含まない PythonServiceError にし、メッセージだけをログに出す
+ * @param context - どの呼び出しで失敗したか（ログに出す）
+ * @param error - axios が投げたエラー
+ */
+const toPythonServiceError = (
+  context: string,
+  error: unknown
+): PythonServiceError => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("%s:", context, message);
+  const { status, data } = readResponse(error);
+  return new PythonServiceError(`${context}: ${message}`, status, data);
+};
+
 /** 埋め込み生成リクエストのアイテム型 */
 interface EmbeddingItem {
   id: string;
@@ -130,9 +185,7 @@ async function generateEmbeddings(
       );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error calling Python embedding service:", message);
-    throw error;
+    throw toPythonServiceError("Error calling Python embedding service", error);
   }
 }
 
@@ -153,9 +206,7 @@ async function generateTransientEmbedding(
     );
     return response.data.embedding;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error generating transient embedding:", message);
-    throw error;
+    throw toPythonServiceError("Error generating transient embedding", error);
   }
 }
 
@@ -180,9 +231,7 @@ async function searchVectors(
     );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error searching vectors:", message);
-    throw error;
+    throw toPythonServiceError("Error searching vectors", error);
   }
 }
 
@@ -207,9 +256,7 @@ async function clusterVectors(
     );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error clustering vectors:", message);
-    throw error;
+    throw toPythonServiceError("Error clustering vectors", error);
   }
 }
 
@@ -279,9 +326,10 @@ async function clusterProblems(
     }
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error clustering problems for questions:", message);
-    throw error;
+    throw toPythonServiceError(
+      "Error clustering problems for questions",
+      error
+    );
   }
 }
 
