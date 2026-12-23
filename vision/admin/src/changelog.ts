@@ -46,6 +46,12 @@ export interface ChangelogDateGroup {
 export const changelogEntries: readonly ChangelogEntry[] = [
   {
     date: "2026-12-23",
+    category: "fix",
+    description:
+      "本番用の構成で起動すると、管理画面が真っ白になり、ログインの画面も出ない問題を直しました。",
+  },
+  {
+    date: "2026-12-23",
     category: "feature",
     description:
       "AI（LLM）と埋め込みの接続先を、システム設定で選べるようになりました。OpenRouter のほか、OpenAI と同じ形式の API（OpenAI・LiteLLM・Ollama など）と Azure OpenAI を使えます。接続先ごとに API キーを登録し、「モデルの一覧を取得」で接続を確かめて、標準・上位・図表の3つの用途ごとのモデルを選びます。以前の版で .env に書いていた接続先・キー・モデルは、更新後の最初の起動で1回だけシステム設定に取り込みます。",
