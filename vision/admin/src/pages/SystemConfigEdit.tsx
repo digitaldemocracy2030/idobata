@@ -28,7 +28,7 @@ const PROVIDER_OPTIONS: { kind: LlmProviderKind; label: string }[] = [
   { kind: "openrouter", label: "OpenRouter" },
   {
     kind: "openai-compatible",
-    label: "OpenAI 互換（OpenAI・社内の窓口・Ollama など）",
+    label: "OpenAI 互換（OpenAI・LiteLLM・Ollama など）",
   },
   { kind: "azure-openai", label: "Azure OpenAI" },
 ];
@@ -38,7 +38,7 @@ const PROVIDER_HELP: Record<LlmProviderKind, string> = {
   openrouter:
     "OpenRouter（https://openrouter.ai/）で API キーを取得してください。URL は要りません。",
   "openai-compatible":
-    "OpenAI と同じ形の API の URL を入れてください（例: https://api.openai.com/v1）。",
+    "OpenAI と同じ形式の API の URL を入れてください（例: https://api.openai.com/v1）。",
   "azure-openai":
     "リソースの URL を入れてください（例: https://<リソース名>.openai.azure.com）。モデルの欄にはデプロイ名を入れます。一覧を取れないときは、手で入力してください。",
 };
@@ -184,7 +184,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
         {value.baseUrl.trim().toLowerCase().startsWith("http:") && (
           <p className="text-xs text-yellow-800 bg-yellow-50 rounded px-2 py-1 mt-1">
             http: の接続先には、API
-            キーと意見の文が暗号化されずに送られます。同じ機械か、閉じたネットワークの中の接続先（Ollama
+            キーと意見の文が暗号化されずに送られます。同じコンピューター上か、外部とつながらないネットワークの中の接続先（Ollama
             など）だけにしてください。
           </p>
         )}
@@ -480,12 +480,13 @@ const SystemConfigEdit: FC = () => {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold mb-1">段ごとのモデル</h2>
+            <h2 className="text-lg font-semibold mb-1">用途ごとのモデル</h2>
             <p className="text-xs text-gray-500 mb-3">
               {isOpenRouter
-                ? "空欄の段は、処理ごとの既定のモデルを使います。"
-                : "OpenRouter 以外の接続先では、3 つとも登録してください。登録していない段の処理は、エラーで止まります。"}
-              テーマごとにパイプライン設定でモデルを選んでいる処理は、接続先に関わらず、そのモデルの名前を送ります。
+                ? "空欄の用途は、処理ごとの既定のモデルを使います。"
+                : "OpenRouter 以外の接続先では、3 つとも登録してください。登録していない用途の処理は、エラーで止まります。"}
+              テーマの AI
+              パイプラインでモデルを選んでいる処理は、接続先に関わらず、そのモデルの名前をそのまま送ります。接続先で使えるモデルか確かめてください。
             </p>
             <div className="space-y-3">
               {TIER_FIELDS.map(({ tier, label, usage }) => (
@@ -608,7 +609,7 @@ const SystemConfigEdit: FC = () => {
 
         {needsEmbeddingRebuild && (
           <p className="bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
-            埋め込みの接続先かモデルが変わりました。埋め込みを使っているテーマは、テーマごとの「埋め込み」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
+            埋め込みの接続先かモデルが変わりました。埋め込みを使っているテーマは、テーマの「埋め込み生成」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
           </p>
         )}
 

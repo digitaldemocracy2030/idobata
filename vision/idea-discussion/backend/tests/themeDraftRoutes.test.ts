@@ -252,6 +252,9 @@ describe("POST /api/themes/:themeId/draft（テーマの情報から下書きを
     expect(res.status).toBe(503);
     expect(res.body.message).toContain("システム設定");
     expect(res.body.message).not.toContain("時間をおいて");
+    // 検証: 管理画面の見出し（用途ごとのモデル）の名前で、登録する場所を案内する
+    expect(res.body.message).toContain("用途ごとのモデル");
+    expect(res.body.message).not.toContain("段");
     // 検証: モデルが無いので AI を呼ばない
     expect(callLLM).not.toHaveBeenCalled();
   });

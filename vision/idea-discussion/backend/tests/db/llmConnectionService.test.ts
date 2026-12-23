@@ -266,6 +266,18 @@ describe("段のモデル", () => {
     ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(LlmModelNotConfiguredError);
     expect((error as LlmModelNotConfiguredError).tier).toBe("visual");
+    // 検証: 管理画面の見出し（用途ごとのモデル）の名前で、登録する場所を案内する
+    expect((error as LlmModelNotConfiguredError).message).toContain(
+      "用途ごとのモデル"
+    );
+    expect((error as LlmModelNotConfiguredError).message).not.toContain("段");
+    // 検証: 内部の名前（visual）ではなく、画面の欄の名前で知らせる
+    expect((error as LlmModelNotConfiguredError).message).toContain(
+      "「図表のモデル」"
+    );
+    expect((error as LlmModelNotConfiguredError).message).not.toContain(
+      "visual"
+    );
   });
 
   it("段のモデルを空にすると、登録を消す", async () => {

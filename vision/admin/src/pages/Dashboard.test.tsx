@@ -68,6 +68,8 @@ describe("Dashboard の OpenRouter API の利用状況", () => {
     expect(card).toHaveTextContent("上限$20.00（毎月リセット）");
     expect(card).toHaveTextContent("上限までの残り$12.50");
     expect(card).toHaveTextContent("次のリセット（予定）2027年1月1日 09:00");
+    // 検証: リセットの規則の時刻の基準を、分かる言葉で示す
+    expect(card).toHaveTextContent("日付は UTC（協定世界時）で数えます");
   });
 
   test("上限が設定されていなければ、上限は「設定なし」と表示し、残りとリセット日時は表示しない", async () => {

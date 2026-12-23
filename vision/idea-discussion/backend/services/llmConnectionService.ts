@@ -64,13 +64,20 @@ export class LlmApiKeyNotConfiguredError extends Error {
   }
 }
 
+/** 管理画面のシステム設定で、用途ごとのモデルの欄に付けている名前 */
+const MODEL_TIER_LABELS: Record<LlmModelTier, string> = {
+  standard: "標準のモデル",
+  pro: "上位のモデル",
+  visual: "図表のモデル",
+};
+
 /** OpenRouter 以外の接続先で、段のモデルが登録されていないことを表すエラー */
 export class LlmModelNotConfiguredError extends Error {
   readonly tier: LlmModelTier;
 
   constructor(tier: LlmModelTier) {
     super(
-      `モデルの段「${tier}」のモデル名が設定されていません。OpenRouter 以外の接続先では、管理画面のシステム設定で段ごとのモデル名を登録してください。`
+      `「${MODEL_TIER_LABELS[tier]}」が登録されていません。OpenRouter 以外の接続先では、管理画面のシステム設定の「用途ごとのモデル」で登録してください。`
     );
     this.name = "LlmModelNotConfiguredError";
     this.tier = tier;

@@ -297,7 +297,7 @@ export const getUsage = async (_req: Request, res: Response) => {
     if (error instanceof LlmApiKeyNotConfiguredError) {
       return res.status(404).json({
         message:
-          "LLM の APIキーが設定されていません。システム設定で登録してください。",
+          "LLM の API キーが設定されていません。システム設定で登録してください。",
         code: "OPENROUTER_API_KEY_NOT_CONFIGURED",
       });
     }
