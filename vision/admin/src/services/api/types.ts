@@ -225,7 +225,9 @@ interface SavedConnection {
   /** OpenAI 互換・Azure OpenAI の URL。OpenRouter なら null */
   baseUrl: string | null;
   hasApiKey: boolean;
-  /** API キーの末尾（例: "...cdef"）。未登録なら null */
+  /** キーを保存しているが復号できない（SYSTEM_CONFIG_ENCRYPTION_KEY が変わったなど）。入れ直してもらう */
+  apiKeyUnreadable: boolean;
+  /** API キーの末尾（例: "...cdef"）。未登録か復号できなければ null */
   apiKeyMasked: string | null;
 }
 
@@ -241,6 +243,8 @@ export interface SystemConfig {
     kind: LlmProviderKind | null;
     baseUrl: string | null;
     hasApiKey: boolean;
+    /** キーを保存しているが復号できない */
+    apiKeyUnreadable: boolean;
     apiKeyMasked: string | null;
     /** OpenRouter 以外の接続先で使う埋め込みのモデル。未登録なら null */
     model: string | null;

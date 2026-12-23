@@ -123,6 +123,8 @@ interface ConnectionFieldsProps {
   onChange: (value: ConnectionForm) => void;
   /** 登録済みのキーの末尾。この接続先にキーが無ければ null */
   savedKeyMasked: string | null;
+  /** 登録済みのキーを復号できない */
+  savedKeyUnreadable: boolean;
   listResult: ListResult;
   onListModels: () => void;
 }
@@ -134,6 +136,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
   value,
   onChange,
   savedKeyMasked,
+  savedKeyUnreadable,
   listResult,
   onListModels,
 }) => (
@@ -198,6 +201,12 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
       {savedKeyMasked && (
         <p className="text-xs text-gray-600 mb-1 font-mono">
           登録済みのキー: {savedKeyMasked}
+        </p>
+      )}
+      {savedKeyUnreadable && (
+        <p className="text-xs text-red-700 mb-1" role="alert">
+          保存済みの API キーを復号できません。SYSTEM_CONFIG_ENCRYPTION_KEY
+          が変わった可能性があります。キーを入れ直してください。
         </p>
       )}
       <input
@@ -265,10 +274,17 @@ const SystemConfigEdit: FC = () => {
    */
   const connectionEdits = useRef({ llm: 0, embedding: 0 });
 
-  /** サーバーが返した設定で、表示と入力欄を作り直す */
+  /**
+   * サーバーが返した設定で、表示と入力欄を作り直す
+   * 入力欄の接続先が変わるので、モデルの一覧の結果を消し、問い合わせ中の応答も出さない
+   */
   const applyConfig = (next: SystemConfig) => {
     setConfig(next);
     setForms(toForms(next));
+    connectionEdits.current.llm += 1;
+    connectionEdits.current.embedding += 1;
+    setLlmList({ kind: "idle" });
+    setEmbeddingList({ kind: "idle" });
   };
 
   useEffect(() => {
@@ -378,7 +394,8 @@ const SystemConfigEdit: FC = () => {
     setSavedMessage(null);
     const result = await apiClient.deleteSystemConfig();
     result.match(
-      (data) => applyConfig(data),
+      // キーの表示だけを変え、保存していないほかの欄の入力は残す
+      (data) => setConfig(data),
       (error) => {
         setActionError(`削除に失敗しました: ${error.message}`);
       }
@@ -438,6 +455,7 @@ const SystemConfigEdit: FC = () => {
                 changeConnection("llm", { ...forms, llm }, setLlmList)
               }
               savedKeyMasked={config.llm.apiKeyMasked}
+              savedKeyUnreadable={config.llm.apiKeyUnreadable}
               listResult={llmList}
               onListModels={() => listModels("llm", forms.llm, setLlmList)}
             />
@@ -522,6 +540,10 @@ const SystemConfigEdit: FC = () => {
                     config.embedding.useLlmConnection
                       ? null
                       : config.embedding.apiKeyMasked
+                  }
+                  savedKeyUnreadable={
+                    !config.embedding.useLlmConnection &&
+                    config.embedding.apiKeyUnreadable
                   }
                   listResult={embeddingList}
                   onListModels={() =>

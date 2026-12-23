@@ -55,6 +55,7 @@ const openRouterConfig: SystemConfig = {
     kind: "openrouter",
     baseUrl: null,
     hasApiKey: true,
+    apiKeyUnreadable: false,
     apiKeyMasked: "...cdef",
   },
   models: { standard: null, pro: null, visual: null },
@@ -63,6 +64,7 @@ const openRouterConfig: SystemConfig = {
     kind: null,
     baseUrl: null,
     hasApiKey: false,
+    apiKeyUnreadable: false,
     apiKeyMasked: null,
     model: null,
   },
@@ -77,6 +79,7 @@ const gatewayConfig: SystemConfig = {
     kind: "openai-compatible",
     baseUrl: "https://llm-gateway.example.com/v1",
     hasApiKey: true,
+    apiKeyUnreadable: false,
     apiKeyMasked: "...6789",
   },
   models: {
@@ -294,6 +297,88 @@ describe("保存中の入力", () => {
   });
 });
 
+describe("保存・削除の後の表示（Issue #552）", () => {
+  test("保存した後は、保存前に取ったモデルの一覧の結果を消す（保存後の接続先を確かめたものではないため）", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    vi.mocked(apiClient.listProviderModels).mockResolvedValue(
+      ok({ models: ["社内-標準モデル"] })
+    );
+    vi.mocked(apiClient.updateSystemConfig).mockResolvedValue(
+      ok(gatewayConfig)
+    );
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    await user.click(
+      await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
+    );
+    expect(
+      await screen.findByText("接続できました。モデルが 1 件あります。")
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "設定を保存" }));
+
+    expect(await screen.findByText("保存しました。")).toBeInTheDocument();
+    expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
+  });
+
+  test("LLM の API キーを削除しても、保存していないほかの欄の入力は残す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    vi.mocked(apiClient.deleteSystemConfig).mockResolvedValue(
+      ok({
+        ...gatewayConfig,
+        llm: { ...gatewayConfig.llm, hasApiKey: false, apiKeyMasked: null },
+      })
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+
+    render(<SystemConfigEdit />);
+    const standardModel = await screen.findByLabelText("標準のモデル");
+    await user.clear(standardModel);
+    await user.type(standardModel, "社内-新しい標準モデル");
+    await user.click(
+      screen.getByRole("button", { name: "LLM の API キーを削除" })
+    );
+
+    // 検証: キーは消え、モデルの欄の入力は残る
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "LLM の API キーを削除" })
+      ).not.toBeInTheDocument()
+    );
+    expect(screen.getByLabelText("標準のモデル")).toHaveValue(
+      "社内-新しい標準モデル"
+    );
+  });
+
+  test("保存済みのキーを復号できなければ、そのことと入れ直す案内を出す", async () => {
+    loginAs("admin");
+    // 前提: SYSTEM_CONFIG_ENCRYPTION_KEY が変わり、保存済みのキーを読めない
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(
+      ok({
+        ...gatewayConfig,
+        llm: {
+          ...gatewayConfig.llm,
+          hasApiKey: true,
+          apiKeyUnreadable: true,
+          apiKeyMasked: null,
+        },
+      })
+    );
+
+    render(<SystemConfigEdit />);
+
+    expect(
+      await screen.findByText(
+        /保存済みの API キーを復号できません。SYSTEM_CONFIG_ENCRYPTION_KEY が変わった可能性があります。キーを入れ直してください。/
+      )
+    ).toBeInTheDocument();
+  });
+});
+
 describe("http: の接続先の注意（Issue #552）", () => {
   test("URL が http: なら、暗号化されないことを知らせ、https: なら知らせない", async () => {
     loginAs("admin");
@@ -338,6 +423,7 @@ describe("埋め込みの作り直しの案内（Issue #552）", () => {
           kind: "openai-compatible",
           baseUrl: "https://api.openai.com/v1",
           hasApiKey: true,
+          apiKeyUnreadable: false,
           apiKeyMasked: "...9999",
           model: "text-embedding-3-small",
         },
