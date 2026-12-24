@@ -732,7 +732,7 @@ export async function updateLlmSettings(
           baseUrl: current.embedding.baseUrl,
           hasKey: current.embedding.hasKey,
         },
-        "埋め込みの"
+        "埋め込み"
       );
       set.embeddingUseSeparateConnection = true;
       set.embeddingProvider = fields.kind;

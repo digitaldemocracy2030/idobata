@@ -383,8 +383,8 @@ async def search_vectors(request: SearchRequest):
             search_results.append(
                 SearchResult(
                     id=results["ids"][0][i],
-                    # Using distance directly as returned by ChromaDB (lower is better for cosine)
-                    similarity=float(results["distances"][0][i])
+                    # ChromaDB はコサイン距離（1 - コサイン類似度。小さいほど近い）を返すので、類似度に直す
+                    similarity=1.0 - float(results["distances"][0][i])
                 )
             )
     else:

@@ -295,6 +295,26 @@ describe("接続先の保存と表示", () => {
     });
   });
 
+  it.each([
+    ["初めてキーなしで保存する", "openrouter", undefined],
+    [
+      "URL を変えてキーを入れ直さない",
+      "openai-compatible",
+      "https://embedding.example.com/v1",
+    ],
+  ])(
+    "埋め込みの接続先を、%s と断る文に「の」が重ならない（Issue #579）",
+    async (_name, kind, baseUrl) => {
+      const res = await (await api(app))
+        .put("/api/system-config")
+        .set("Authorization", adminAuth)
+        .send({ embedding: { useLlmConnection: false, kind, baseUrl } });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain("埋め込みの接続先");
+    }
+  );
+
   it("DELETE で LLM の API キーを消す", async () => {
     await (await api(app))
       .put("/api/system-config")
