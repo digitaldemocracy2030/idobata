@@ -742,7 +742,7 @@ describe("updateTheme コントローラー - ステータスベースプロン�
       expect(res.status).toHaveBeenCalledWith(200);
     });
 
-    test("closed → draft の遷移は拒否されること（終端状態）", async () => {
+    test("closed → draft の遷移は拒否されること（公開後はdraftに戻れない）", async () => {
       (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
         createMockThemeDoc({ status: "closed" })
       );
@@ -756,15 +756,27 @@ describe("updateTheme コントローラー - ステータスベースプロン�
       );
     });
 
-    test("closed → active の遷移は拒否されること", async () => {
-      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
-        createMockThemeDoc({ status: "closed" })
-      );
+    test("closed → active の遷移は許可されること（受け付けの再開）", async () => {
+      // 前提: ソースガイドの作成に失敗した資料が残っている。公開中のときからある資料なので、再開は止めない
+      themeDocumentRows.notReady = [
+        { fileName: "制度要領.pdf", sourceGuideStatus: "failed" },
+      ];
+      const mockTheme = createMockThemeDoc({ status: "closed" });
+      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(mockTheme);
+      (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ...mockTheme,
+        status: "active",
+      });
 
       const { req, res } = createUpdateMockReqRes({ status: "active" });
       await updateTheme(req as unknown as Request, res as unknown as Response);
 
-      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(Theme.findByIdAndUpdate).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ status: "active" }),
+        expect.anything()
+      );
     });
 
     test("active → draft の遷移は拒否されること（公開後はdraftに戻れない）", async () => {

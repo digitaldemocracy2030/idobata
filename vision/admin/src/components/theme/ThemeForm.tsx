@@ -34,7 +34,7 @@ const HTTP_CONFLICT = 409;
 const ALLOWED_NEXT_STATUSES: Record<ThemeStatus, ThemeStatus[]> = {
   draft: ["active"],
   active: ["closed"],
-  closed: ["archived"],
+  closed: ["active", "archived"],
   archived: ["closed"],
 };
 
@@ -43,7 +43,8 @@ const STATUS_DESCRIPTIONS: Record<ThemeStatus, string> = {
   draft: "下書き：すべての設定を編集できます",
   active:
     "公開中：AIパイプラインはロックされています（緊急修正で変更できます）",
-  closed: "終了：AIパイプラインはロックされています",
+  closed:
+    "終了：参加者は読めますが、書き込めません。「公開中」に戻すと受け付けを再開します。AIパイプラインはロックされています",
   archived:
     "アーカイブ：完全に非公開の状態です。一般ユーザーからはアクセスできません",
 };

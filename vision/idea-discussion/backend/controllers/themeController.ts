@@ -2,7 +2,7 @@
  * テーマコントローラー
  *
  * 目的: テーマの CRUD 操作および緊急パイプライン設定修正・デフォルトプロンプト取得APIを提供する。
- * 注意: ステータス遷移は draft → active → closed ⇄ archived。archived は closed に戻せる。
+ * 注意: ステータス遷移は draft → active ⇄ closed ⇄ archived。closed は active に、archived は closed に戻せる。
  *       draft/active のテーマはプロンプト変更をロックし、緊急修正APIを使用する。
  */
 
@@ -74,14 +74,15 @@ const findLatestOtherOpinions = async (themeId: string) => {
 
 /**
  * 許可されたステータス遷移マップ
- * draft → active → closed ⇄ archived の遷移を許可。
+ * draft → active ⇄ closed ⇄ archived の遷移を許可。
  * 公開後は draft に戻せない（過去の議論と整合性が取れなくなるため）。
+ * closed は active に戻せる（意見の受け付けを再開するため。v1.0 の「新規コメントを無効化」を外す操作にあたる）。
  * archived は closed に戻せる（再公開のため）。
  */
 const ALLOWED_STATUS_TRANSITIONS: Record<string, string[]> = {
   draft: ["active"],
   active: ["closed"],
-  closed: ["archived"],
+  closed: ["active", "archived"],
   archived: ["closed"],
 };
 
