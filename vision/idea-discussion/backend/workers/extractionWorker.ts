@@ -390,7 +390,8 @@ async function processExtraction(job: {
       const llmResponse = (await callLLM(
         extractionPromptMessages,
         true,
-        chatExtractionModel
+        chatExtractionModel,
+        { purpose: "extraction_chat" }
       )) as ChatExtractionResponse;
 
       if (
@@ -581,7 +582,8 @@ async function processExtraction(job: {
       const llmResponse = (await callLLM(
         extractionPromptMessages,
         true,
-        importExtractionModel
+        importExtractionModel,
+        { purpose: "extraction_import" }
       )) as ImportExtractionResponse;
 
       if (

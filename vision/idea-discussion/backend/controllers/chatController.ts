@@ -655,11 +655,12 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
     const aiResponseContent =
       referenceDocuments.kind === "search"
         ? await callLLMWithTools(llmMessages, chatModel, {
+            purpose: "chat",
             tools: referenceDocuments.session.tools,
             executeTool: referenceDocuments.session.executeTool,
             maxToolRounds: MAX_REFERENCE_TOOL_ROUNDS,
           })
-        : await callLLM(llmMessages, false, chatModel);
+        : await callLLM(llmMessages, false, chatModel, { purpose: "chat" });
 
     if (!aiResponseContent) {
       console.error("LLM did not return a response.");

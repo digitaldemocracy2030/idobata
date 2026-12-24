@@ -177,7 +177,8 @@ ${markdownContent}
     const completion = (await callLLM(
       [{ role: "user", content: debatePrompt }],
       true,
-      debateModel
+      debateModel,
+      { purpose: "debate_analysis" }
     )) as {
       axes?: object[];
       agreementPoints?: string[];

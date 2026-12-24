@@ -137,7 +137,8 @@ export const generateOtherOpinions = async (
     const response = await callLLM(
       messages,
       true,
-      await resolveTierModel("standard", OTHER_OPINIONS_MODEL)
+      await resolveTierModel("standard", OTHER_OPINIONS_MODEL),
+      { purpose: "other_opinions" }
     );
     if (!isGroupsOutput(response)) {
       throw new Error(
