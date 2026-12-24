@@ -107,4 +107,40 @@ describe("PipelineTransparency の参考資料の変更履歴", () => {
 
     expect(container.textContent).not.toContain("参考資料の変更履歴");
   });
+
+  it("システム設定からのモデルの変更は、1 回の変更を 1 件にまとめ、前後のモデルを出す", async () => {
+    const stage = (id: string, name: string) => ({
+      id,
+      name,
+      description: "",
+      order: 1,
+      defaultModel: "",
+      defaultPrompt: "",
+      sourceFile: "",
+    });
+    const change = {
+      origin: "system" as const,
+      reason: "システム設定のモデルを変更したため",
+      changedAt: "2026-04-01T09:00:00.000Z",
+    };
+    await renderWith({
+      showTransparency: true,
+      stages: [stage("chat", "AIチャット"), stage("report", "レポート生成")],
+      changeLogs: [
+        { ...change, stageId: "chat", previousModel: "前", newModel: "後" },
+        { ...change, stageId: "report", previousModel: "前" },
+        {
+          stageId: "chat",
+          reason: "誤字を直した",
+          changedAt: change.changedAt,
+        },
+      ],
+    });
+
+    const text = container.textContent ?? "";
+    expect(text.split(change.reason)).toHaveLength(2);
+    expect(text).toContain("AIチャット: 前 → 後");
+    expect(text).toContain("レポート生成: 前 → モデル未設定");
+    expect(text).toContain("chat ステージ理由: 誤字を直した");
+  });
 });

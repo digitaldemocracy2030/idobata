@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import {
   type ChangeLog,
   type DocumentChangeLog,
+  type PipelineStage,
   type ReferenceDocumentChangeAction,
   type TransparencyResponse,
   apiClient,
@@ -23,28 +24,70 @@ interface PipelineTransparencyProps {
   themeId: string;
 }
 
+/** システム設定からの変更を、1 回の変更（同じ日時）ごとにまとめる。緊急修正は 1 件ずつのまま */
+function groupChangeLogs(changeLogs: ChangeLog[]): ChangeLog[][] {
+  const groups: ChangeLog[][] = [];
+  for (const log of changeLogs) {
+    const group = groups.find(
+      ([first]) =>
+        log.origin === "system" &&
+        first.origin === "system" &&
+        first.changedAt === log.changedAt
+    );
+    if (group) {
+      group.push(log);
+    } else {
+      groups.push([log]);
+    }
+  }
+  return groups;
+}
+
 /**
  * パイプライン設定の変更ログを表示するコンポーネント
  */
-function ChangeLogSection({ changeLogs }: { changeLogs: ChangeLog[] }) {
+function ChangeLogSection({
+  changeLogs,
+  stages,
+}: {
+  changeLogs: ChangeLog[];
+  stages: PipelineStage[];
+}) {
+  const stageName = (id: string) =>
+    stages.find((stage) => stage.id === id)?.name ?? id;
   return (
     <div className="mt-6 border-t border-zinc-200 pt-4">
       <h3 className="text-sm font-semibold text-zinc-700 mb-3">
-        プロンプト変更履歴
+        プロンプトとモデルの変更履歴
       </h3>
       <ul className="space-y-3">
-        {changeLogs.map((log, index) => (
-          <li
-            key={log._id ?? `${log.stageId}-${log.changedAt}-${index}`}
-            className="text-sm text-zinc-600 bg-zinc-50 rounded p-3"
-          >
-            <p className="font-medium text-zinc-800 mb-1">
-              [{new Date(log.changedAt).toLocaleString("ja-JP")}] {log.stageId}{" "}
-              ステージ
-            </p>
-            <p className="text-zinc-600">理由: {log.reason}</p>
-          </li>
-        ))}
+        {groupChangeLogs(changeLogs).map((logs, index) => {
+          const [log] = logs;
+          const isSystem = log.origin === "system";
+          return (
+            <li
+              key={log._id ?? `${log.stageId}-${log.changedAt}-${index}`}
+              className="text-sm text-zinc-600 bg-zinc-50 rounded p-3"
+            >
+              <p className="font-medium text-zinc-800 mb-1">
+                [{new Date(log.changedAt).toLocaleString("ja-JP")}]{" "}
+                {isSystem ? "使用モデルの変更" : `${log.stageId} ステージ`}
+              </p>
+              <p className="text-zinc-600">理由: {log.reason}</p>
+              {isSystem && (
+                <ul className="mt-1 list-disc pl-5 break-words">
+                  {logs.map((change) => (
+                    <li key={change.stageId}>
+                      {stageName(change.stageId)}:{" "}
+                      {change.previousModel ?? "モデル未設定"} →{" "}
+                      {change.newModel ?? "モデル未設定"}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -147,7 +190,7 @@ export function PipelineTransparency({ themeId }: PipelineTransparencyProps) {
 
       {/* 変更ログ表示 */}
       {data.changeLogs && data.changeLogs.length > 0 && (
-        <ChangeLogSection changeLogs={data.changeLogs} />
+        <ChangeLogSection changeLogs={data.changeLogs} stages={data.stages} />
       )}
 
       {/* 参考資料の変更履歴表示 */}

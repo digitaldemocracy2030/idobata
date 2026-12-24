@@ -29,7 +29,6 @@ import {
   deleteLlmApiKey,
   findSavedConnectionFor,
   readLlmSettingsForDisplay,
-  updateLlmSettings,
 } from "../services/llmConnectionService.js";
 import { listUnusedLlmEnvNames } from "../services/llmEnvImport.js";
 import { describeThemeModelsOverview } from "../services/modelSettingsService.js";
@@ -39,6 +38,7 @@ import {
   getOpenRouterUsage,
 } from "../services/openRouterKeyStatusService.js";
 import { describeOpenRouterModels } from "../services/openRouterModels.js";
+import { updateLlmSettingsWithChangeLog } from "../services/systemModelChangeLogService.js";
 
 /** モデルの一覧の問い合わせのタイムアウト（ミリ秒） */
 const MODELS_LIST_TIMEOUT_MS = 15_000;
@@ -169,11 +169,15 @@ export const getThemeModelsOverview = async (_req: Request, res: Response) => {
 
 /**
  * システム設定を更新する
- * 入力に誤りがあれば 400 で断り、何も保存しない
+ * 入力に誤りがあれば 400 で断り、何も保存しない。
+ * 公開済みのテーマで使うモデルが変わるときは、テーマの変更履歴に残す
  */
 export const updateSystemConfig = async (req: Request, res: Response) => {
   try {
-    await updateLlmSettings(parseSettingsUpdate(req.body));
+    await updateLlmSettingsWithChangeLog(
+      parseSettingsUpdate(req.body),
+      req.user?.id
+    );
     res.status(200).json(await buildSettingsResponse());
   } catch (error) {
     if (error instanceof LlmSettingsValidationError) {
