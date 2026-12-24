@@ -173,10 +173,17 @@ async function fetchKeyData(): Promise<Record<string, unknown>> {
   if (connection.kind !== "openrouter") {
     throw new NotOpenRouterConnectionError();
   }
-  const response = await axios.get(OPENROUTER_KEY_ENDPOINT, {
-    headers: { Authorization: `Bearer ${connection.apiKey}` },
-    timeout: OPENROUTER_KEY_TIMEOUT_MS,
-  });
+  const response = await axios
+    .get(OPENROUTER_KEY_ENDPOINT, {
+      headers: { Authorization: `Bearer ${connection.apiKey}` },
+      timeout: OPENROUTER_KEY_TIMEOUT_MS,
+    })
+    .catch((error: unknown) => {
+      // axios のエラーは、送った Authorization ヘッダーを config と request に持つ。呼び出し元がログに出しても
+      // APIキーが残らないよう、理由だけのエラーにする（Node はログに cause も出すので、cause にも付けない）
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`OpenRouter に問い合わせできませんでした: ${reason}`);
+    });
   return extractKeyData(response.data);
 }
 
