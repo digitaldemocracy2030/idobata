@@ -55,7 +55,7 @@
     作り終えたら、`.env` の `ADMIN_BOOTSTRAP_TOKEN` を空に戻し、`docker compose up -d idea-backend` でコンテナを作り直してください。
 
 4.  LLM の接続先を登録する:
-    管理画面（[http://localhost:5175](http://localhost:5175)）に、上記で作成したアカウントでログインし、「システム設定」を開きます。「LLM の接続先」で OpenRouter を選び、[OpenRouter](https://openrouter.ai/) で取得した API キーを入れて「設定を保存」を押します。「用途ごとのモデル」は空欄のままで、処理ごとの既定のモデルを使います。OpenRouter 以外の接続先や、埋め込みの設定は、[本番環境で動かす](./production-setup.md) の「4. 管理画面で LLM の接続先を登録する」を見てください。
+    管理画面（[http://localhost:5175](http://localhost:5175)）に、上記で作成したアカウントでログインし、「システム設定」を開きます。「LLM プロバイダー」で OpenRouter を選び、[OpenRouter](https://openrouter.ai/) で取得した API キーを入れて、横の「保存」を押します。「用途ごとのモデル」は空欄のままで、処理ごとの既定のモデルを使います。OpenRouter 以外の接続先や、埋め込みの設定は、[本番環境で動かす](./production-setup.md) の「4. 管理画面で LLM の接続先を登録する」を見てください。
 
 5.  ブラウザで触ってみる:
     - ユーザー画面: [http://localhost:5173](http://localhost:5173)
@@ -100,7 +100,7 @@
     - `IDEA_FRONTEND_API_BASE_URL`: フロントエンドがアクセスするバックエンド API の URL（通常は `http://localhost:3000`）
 
 2.  **「埋め込み」「クラスタリング」を使う場合（任意）:**
-    管理画面の「埋め込み」「クラスタリング」は、`python-service` を使います。`python-service` を起動し（`docker compose up --build -d python-service`）、管理画面のシステム設定の「埋め込み」で接続先を登録してください（「埋め込みも LLM と同じ接続先を使う」を選ぶこともできます）。
+    管理画面の「埋め込み」「クラスタリング」は、`python-service` を使います。`python-service` を起動し（`docker compose up --build -d python-service`）、管理画面のシステム設定の「埋め込み」で接続先を登録してください（「埋め込みも LLM と同じプロバイダーを使う」を選ぶこともできます）。
     - `python-service` は、idea-backend だけが呼ぶ内部のサービスです。`/api/*` には `x-service-key` ヘッダーで共有の鍵（`PYTHON_SERVICE_API_KEY`）を求めます。
     - `docker-compose.yml` は、同じ `PYTHON_SERVICE_API_KEY` を idea-backend と python-service の両方に渡します。`.env` で空のままなら、開発用の値が入るので、設定しなくても動きます。
     - デバッグ用のポート 8000 は、`127.0.0.1` にだけ公開しています。手で `curl` するときは、`-H "x-service-key: local-dev-python-service-key"` を付けてください（`.env` で値を設定したときは、その値）。
