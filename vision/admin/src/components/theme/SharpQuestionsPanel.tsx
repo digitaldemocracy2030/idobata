@@ -865,12 +865,6 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                     scope="col"
                     className="px-6 py-3 text-left text-sm font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap"
                   >
-                    関連するproblem
-                  </th>
-                  <th
-                    scope="col"
-                    className="px-6 py-3 text-left text-sm font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap"
-                  >
                     作成日時
                   </th>
                   <th
@@ -939,12 +933,6 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-foreground">
                       {likeCounts?.[question._id]}
-                    </td>
-                    <td className="px-6 py-4 whitespace-normal text-sm text-muted-foreground">
-                      {/* We would fetch related problems here in a real implementation */}
-                      <span className="text-muted-foreground italic">
-                        関連データは取得中...
-                      </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                       {formatDate(question.createdAt)}
