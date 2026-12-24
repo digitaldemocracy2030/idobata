@@ -1,9 +1,10 @@
 /**
- * 重要論点のセットのまとめての公開・破棄 API と、下書き・取り下げた論点での生成の制限のテスト（issue #272・#293）
+ * 重要論点の公開・破棄・取り下げ API と、下書き・取り下げた論点での生成の制限のテスト（issue #272・#293・#593）
  *
- * 目的: 重要論点を1件ずつではなくセットとして扱い、管理者が都合のよい論点だけを選べないことを検証する。
- *       - 下書きのセットをまとめて公開すると、公開中のセット（状態を持たない既存の論点を含む）は、
- *         同じ理由でまとめて取り下げられる。公開中の論点があるときは、理由が必須
+ * 目的: 会を開く人が、論点を選んで公開・追加・取り下げできることを検証する。
+ *       - 下書きを1件だけ公開・破棄でき、公開中の論点を理由とともに1件だけ取り下げられる
+ *       - 下書きをまとめて公開するときは、公開中の論点（状態を持たない既存の論点を含む）を、残す（add）か、
+ *         同じ理由でまとめて取り下げる（replace）かを選ぶ。取り下げる論点があるときは、理由が必須
  *       - 古いセットを取り下げてから新しいセットを公開する。公開に失敗しても下書きが残り、やり直せる
  *       - 下書きのセットはまとめて破棄でき、ひもづくレポート類・「気になる」も消える（参加者の会話は残す）
  *       - 作り直し・公開・破棄のいずれかが進行中なら、409 で断る
@@ -11,6 +12,8 @@
  *       - 管理者でなければ操作できない
  * 対象: POST /api/themes/:themeId/questions/drafts/publish
  *       DELETE /api/themes/:themeId/questions/drafts
+ *       POST /api/themes/:themeId/questions/:questionId/publish・withdraw
+ *       DELETE /api/themes/:themeId/questions/:questionId
  *       POST /api/themes/:themeId/questions/:questionId/generate-*
  * 前提: 実際の Express ルーター（themeQuestionRoutes）と、論点のセットのサービスを使う。
  *       重要論点とテーマのモデルは、メモリ上のデータを条件で検索・更新・削除する簡易版に置き換える。
@@ -264,12 +267,34 @@ app.use("/api/themes/:themeId/questions", themeQuestionRoutes);
 const questionPath = (themeId: string, questionId: string, suffix = "") =>
   `/api/themes/${themeId}/questions/${questionId}${suffix}`;
 
-/** 下書きのセットのまとめての公開を、管理者として呼ぶ */
+/** 下書きのまとめての公開を、管理者として呼ぶ（省略時は、公開中の論点を取り下げて入れ替える） */
 const publishDrafts = async (body: Record<string, unknown> = {}) =>
   request(await listenOnLoopback(app))
     .post(`/api/themes/${fixtures.themeId}/questions/drafts/publish`)
     .set("Authorization", `Bearer ${fixtures.adminToken}`)
-    .send(body);
+    .send({ mode: "replace", ...body });
+
+/** 論点1件の操作の種類と、対象の状態 */
+type SingleOperation = "publish" | "discard" | "withdraw";
+
+/** 論点1件の公開・破棄・取り下げを呼ぶ（token が null ならログインしていない利用者として呼ぶ） */
+const operateQuestion = async (
+  operation: SingleOperation,
+  questionId: string,
+  {
+    body = {},
+    themeId = fixtures.themeId,
+    token = fixtures.adminToken as string | null,
+  } = {}
+) => {
+  const agent = request(await listenOnLoopback(app));
+  const call =
+    operation === "discard"
+      ? agent.delete(questionPath(themeId, questionId))
+      : agent.post(questionPath(themeId, questionId, `/${operation}`));
+  if (token !== null) call.set("Authorization", `Bearer ${token}`);
+  return call.send(body);
+};
 
 /** 下書きのセットのまとめての破棄を、管理者として呼ぶ */
 const discardDrafts = async () =>
@@ -524,6 +549,178 @@ describe("POST /api/themes/:themeId/questions/drafts/publish（issue #293）", (
       .send({ withdrawalReason: reason });
 
     expect(response.status).toBe(400);
+  });
+});
+
+describe("下書きをまとめて公開し、公開中の論点を残す（mode: add、Issue #593）", () => {
+  test("下書きをすべて公開し、公開中の論点は取り下げない（理由も要らない）", async () => {
+    const response = await publishDrafts({ mode: "add" });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      publishedCount: 2,
+      withdrawnCount: 0,
+    });
+    expect(statusById()).toMatchObject({
+      [fixtures.draftQuestionId]: "published",
+      [fixtures.secondDraftQuestionId]: "published",
+      [fixtures.publishedQuestionId]: "published",
+      [fixtures.legacyQuestionId]: undefined,
+    });
+  });
+
+  test.each([[undefined], ["append"]])(
+    "mode が %s なら 400 を返し、何も変えない（元に戻せない取り下げを、指定なしで起こさないため）",
+    async (mode) => {
+      const before = statusById();
+
+      const response = await publishDrafts({ mode, withdrawalReason: reason });
+
+      expect(response.status).toBe(400);
+      expect(statusById()).toEqual(before);
+    }
+  );
+});
+
+describe("論点を1件ずつ公開・破棄・取り下げる（Issue #593）", () => {
+  test("下書きを1件だけ公開し、ほかの下書きと公開中の論点は変えない", async () => {
+    const before = statusById();
+
+    const response = await operateQuestion("publish", fixtures.draftQuestionId);
+
+    expect(response.status).toBe(200);
+    expect(statusById()).toEqual({
+      ...before,
+      [fixtures.draftQuestionId]: "published",
+    });
+    expect(store.theme?.questionSetLockedAt).toBeNull();
+  });
+
+  test("下書きを1件だけ、ひもづくデータとともに破棄する", async () => {
+    const { [fixtures.draftQuestionId]: _discarded, ...rest } = statusById();
+
+    const response = await operateQuestion("discard", fixtures.draftQuestionId);
+
+    expect(response.status).toBe(200);
+    expect(statusById()).toEqual(rest);
+    expect(QuestionLink.deleteMany).toHaveBeenCalledWith({
+      questionId: fixtures.draftQuestionId,
+    });
+    expect(ChatThread.deleteMany).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["公開中の論点", fixtures.publishedQuestionId],
+    ["状態を持たない既存の論点", fixtures.legacyQuestionId],
+  ])("%sを1件だけ、理由・管理者とともに取り下げる", async (_label, id) => {
+    const before = statusById();
+
+    const response = await operateQuestion("withdraw", id, {
+      body: { withdrawalReason: "  ほかの論点と重なるため  " },
+    });
+
+    expect(response.status).toBe(200);
+    expect(statusById()).toEqual({ ...before, [id]: "withdrawn" });
+    const withdrawal = storedQuestion(id)?.withdrawal;
+    expect(withdrawal?.reason).toBe("ほかの論点と重なるため");
+    expect(String(withdrawal?.withdrawnBy)).toBe(fixtures.adminUserId);
+  });
+
+  test.each([[undefined], ["   "], ["あ".repeat(501)], [3]])(
+    "取り下げの理由が無い・不正（%s）なら 400 を返し、取り下げない",
+    async (withdrawalReason) => {
+      const before = statusById();
+
+      const response = await operateQuestion(
+        "withdraw",
+        fixtures.publishedQuestionId,
+        { body: { withdrawalReason } }
+      );
+
+      expect(response.status).toBe(400);
+      expect(statusById()).toEqual(before);
+    }
+  );
+
+  test.each<[SingleOperation, string, string]>([
+    ["publish", "取り下げた論点", fixtures.withdrawnQuestionId],
+    ["publish", "公開中の論点", fixtures.publishedQuestionId],
+    ["discard", "公開中の論点", fixtures.publishedQuestionId],
+    ["discard", "状態を持たない既存の論点", fixtures.legacyQuestionId],
+    ["discard", "取り下げた論点", fixtures.withdrawnQuestionId],
+    ["withdraw", "下書き", fixtures.draftQuestionId],
+    ["withdraw", "取り下げた論点", fixtures.withdrawnQuestionId],
+  ])(
+    "%s は、%sには 409 を返し、何も変えない",
+    async (operation, _label, id) => {
+      const before = structuredClone(store.questions);
+
+      const response = await operateQuestion(operation, id, {
+        body: { withdrawalReason: reason },
+      });
+
+      expect(response.status).toBe(409);
+      expect(store.questions).toEqual(before);
+    }
+  );
+
+  test("削除の途中で止まった下書きは公開しない", async () => {
+    const draft = storedQuestion(fixtures.draftQuestionId);
+    if (draft) draft.deletionStartedAt = new Date("2026-12-10T10:00:00+09:00");
+
+    const response = await operateQuestion("publish", fixtures.draftQuestionId);
+
+    expect(response.status).toBe(409);
+    expect(storedQuestion(fixtures.draftQuestionId)?.status).toBe("draft");
+  });
+
+  describe.each<[SingleOperation, string, string]>([
+    ["publish", fixtures.draftQuestionId, fixtures.otherThemeDraftId],
+    ["discard", fixtures.draftQuestionId, fixtures.otherThemeDraftId],
+    ["withdraw", fixtures.publishedQuestionId, fixtures.otherThemePublishedId],
+  ])("%s", (operation, targetId, otherThemeQuestionId) => {
+    const body = { withdrawalReason: reason };
+
+    test("別のテーマの論点には 404 を返し、何も変えない", async () => {
+      const before = statusById();
+
+      const response = await operateQuestion(operation, otherThemeQuestionId, {
+        body,
+      });
+
+      expect(response.status).toBe(404);
+      expect(statusById()).toEqual(before);
+    });
+
+    test("ほかの操作が進行中なら 409 を返し、何も変えない", async () => {
+      if (store.theme) {
+        store.theme.questionSetLockedAt = new Date(Date.now() - 60 * 1000);
+      }
+      const before = statusById();
+
+      const response = await operateQuestion(operation, targetId, { body });
+
+      expect(response.status).toBe(409);
+      expect(statusById()).toEqual(before);
+    });
+
+    test("ログインしていない利用者には 401 を返し、何も変えない", async () => {
+      const before = statusById();
+
+      const response = await operateQuestion(operation, targetId, {
+        body,
+        token: null,
+      });
+
+      expect(response.status).toBe(401);
+      expect(statusById()).toEqual(before);
+    });
+
+    test("論点の ID の形式が不正なら 400 を返す", async () => {
+      const response = await operateQuestion(operation, "not-an-id", { body });
+
+      expect(response.status).toBe(400);
+    });
   });
 });
 

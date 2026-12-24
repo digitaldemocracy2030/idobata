@@ -97,7 +97,6 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
     description: "",
     status: "draft",
     tags: [],
-    showWithdrawnQuestions: true,
     embeddingModel: undefined,
   });
   // 保存済みステータス（未保存の formData.status と分離して管理）
@@ -114,8 +113,6 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
       description: theme.description || "",
       status: theme.status || "draft",
       tags: theme.tags || [],
-      // 設定の無い以前のテーマは、取り下げた論点を見せる（バックエンドの既定値と同じ）
-      showWithdrawnQuestions: theme.showWithdrawnQuestions !== false,
       embeddingModel: theme.embeddingModel,
     });
     setSavedStatus(theme.status ?? "draft");
@@ -124,12 +121,11 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => {
-    const { name, value, type } = e.target;
+    const { name, value } = e.target;
 
     setFormData((prev) => ({
       ...prev,
-      [name]:
-        type === "checkbox" ? (e.target as HTMLInputElement).checked : value,
+      [name]: value,
     }));
 
     if (errors[name]) {
@@ -381,30 +377,6 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
                 {STATUS_DESCRIPTIONS[savedStatus]}
               </p>
             </div>
-          </div>
-
-          {/* 取り下げた論点の表示（issue #272）。どのステータスでも変更できる */}
-          <div className="mt-4">
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="showWithdrawnQuestions"
-                name="showWithdrawnQuestions"
-                checked={formData.showWithdrawnQuestions !== false}
-                onChange={handleChange}
-                className="h-4 w-4"
-              />
-              <label
-                htmlFor="showWithdrawnQuestions"
-                className="text-foreground font-medium"
-              >
-                取り下げた論点を参加者に見せる
-              </label>
-            </div>
-            <p className="text-muted-foreground text-sm mt-1">
-              チェックすると、管理者が取り下げた重要論点を、取り下げの理由と日付とともに参加者のテーマのページに表示します。
-              外しても、取り下げた論点と記録は残ります。
-            </p>
           </div>
         </FormSection>
       </form>

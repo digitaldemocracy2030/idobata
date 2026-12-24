@@ -14,7 +14,6 @@ import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevanc
 import {
   activeQuestionCondition,
   isActiveQuestion,
-  isShownWithdrawnQuestion,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
 import {
@@ -286,7 +285,6 @@ export const updateTheme = async (req: Request, res: Response) => {
     customPrompt,
     tags,
     pipelineConfig,
-    showWithdrawnQuestions,
     embeddingModel,
     questionGenerationMethod,
   } = parsedInput.value;
@@ -326,12 +324,7 @@ export const updateTheme = async (req: Request, res: Response) => {
       status: status !== undefined ? status : theme.status,
       tags: tags !== undefined ? tags : theme.tags,
     };
-    // 取り下げた論点の表示（issue #272）は、意見募集中・終了後にも変えられる。
-    // 取り下げの記録は設定に関係なく残るため、表示を切り替えても失われるものはない
-    if (showWithdrawnQuestions !== undefined) {
-      updateFields.showWithdrawnQuestions = showWithdrawnQuestions;
-    }
-    // 埋め込みモデル（issue #291）も、意見募集中・終了後に変えられる。
+    // 埋め込みモデル（issue #291）は、意見募集中・終了後に変えられる。
     // 効くのは管理者向けの検索・クラスタ表示と重要論点の生成だけで、参加者の画面や投稿には影響しないため
     if (embeddingModel !== undefined) {
       if (embeddingModel === null) {
@@ -438,12 +431,9 @@ export const getThemeDetail = async (req: Request, res: Response) => {
     const themeQuestions = await SharpQuestion.find({ themeId });
     const keyQuestions = themeQuestions.filter(isActiveQuestion);
 
-    // 取り下げた論点は、テーマが見せる設定なら、論点の文・理由・日時だけを別に返す（issue #272）
-    const shownWithdrawnQuestions = themeQuestions.filter((question) =>
-      isShownWithdrawnQuestion(question, theme)
-    );
-    const withdrawnQuestions = shownWithdrawnQuestions.flatMap((question) =>
-      question.withdrawal
+    // 取り下げた論点は、論点の文・理由・日時だけを別に返す（issue #272, #593）
+    const withdrawnQuestions = themeQuestions.flatMap((question) =>
+      question.status === "withdrawn" && question.withdrawal
         ? [
             {
               _id: question._id,

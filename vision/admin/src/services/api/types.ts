@@ -86,11 +86,6 @@ export interface Theme {
   customPrompt?: string;
   tags?: string[];
   pipelineConfig?: Record<string, PipelineStageConfig>;
-  /**
-   * 管理者が取り下げた重要論点を、理由とともに参加者に見せるか（issue #272）。
-   * 未設定の以前のテーマは見せる（true）として扱う。取り下げの記録は設定によらず残る
-   */
-  showWithdrawnQuestions?: boolean;
   /** 埋め込みベクトル生成に使用するモデル。未設定時はデフォルトモデルを使用 */
   embeddingModel?: string;
   /** 重要論点の生成方法（issue #296）。未設定のテーマは LLM 方式で生成する */
@@ -141,8 +136,6 @@ export interface UpdateThemePayload {
   customPrompt?: string;
   tags?: string[];
   pipelineConfig?: Record<string, PipelineStageConfig>;
-  /** 取り下げた重要論点を参加者に見せるか（issue #272）。どのステータスでも変更できる */
-  showWithdrawnQuestions?: boolean;
   /** 埋め込みベクトル生成に使用するモデル。null は、テーマの選択を消す（Issue #568） */
   embeddingModel?: string | null;
   /** 重要論点の生成方法（issue #296）。どのステータスでも変更できる */
@@ -483,6 +476,9 @@ interface QuestionWithdrawal {
   /** 取り下げた管理者の ID。テーマのインポートで取り込んだ論点では持たない */
   withdrawnBy?: string;
 }
+
+/** 下書きをまとめて公開するときの、公開中の論点の扱い（add: 残して追加する / replace: 取り下げて入れ替える） */
+export type DraftPublicationMode = "add" | "replace";
 
 /** 下書きのセットのまとめての公開 API の応答（issue #293） */
 export interface DraftQuestionsPublicationResponse {

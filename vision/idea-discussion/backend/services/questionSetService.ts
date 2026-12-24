@@ -1,17 +1,20 @@
 /**
  * 重要論点のセットの操作サービス（issue #293）
  *
- * 目的: 重要論点を1件ずつではなく、ひとそろいのセットとして扱う。管理者が都合のよい論点だけを
- *       選んで公開・取り下げられないようにし、再生成で論点が積み上がらないようにする。
- * 仕様: テーマの論点のセットは、参加者に見えている「公開中のセット」（状態を持たない既存の論点を含む）と、
- *       管理者が確認中の「下書きのセット」の2つ。操作は次の3つだけ。
- *   - 作り直し（regenerateQuestions）: 論点を生成して下書きのセットにする。前の下書きのセットは置き換える
- *   - まとめて公開（publishDraftSet）: 公開中のセットを同じ理由でまとめて取り下げ、下書きのセットをまとめて公開する
- *   - まとめて破棄（discardDraftSet）: 下書きのセットを、ひもづくデータとともに削除する
- * 注意: 3つの操作は、テーマに付ける操作中の印（questionSetLockedAt）で同時に走らせない。
+ * 目的: 会を開く人が、生成した論点を確かめ、選んで公開・追加・取り下げできるようにする（Issue #593）。
+ *       恣意的に選ばれる心配には、選べなくするのではなく、取り下げた論点を理由とともに参加者に見せることで応える。
+ *       再生成で下書きが積み上がらないようにする。
+ * 仕様: テーマの論点は、参加者に見えている「公開中」（状態を持たない既存の論点を含む）と、
+ *       管理者が確認中の「下書き」、公開をやめた「取り下げ」に分かれる。操作は次のとおり。
+ *   - 生成（regenerateQuestions）: 論点を生成して下書きにする。前の下書きは置き換える。公開中の論点は残る
+ *   - まとめて公開（publishDraftSet）: 下書きをすべて公開する。公開中の論点は、残す（add）か、
+ *     同じ理由でまとめて取り下げる（replace）かを選ぶ
+ *   - まとめて破棄（discardDraftSet）: 下書きをすべて、ひもづくデータとともに削除する
+ *   - 1件ずつの公開（publishDraftQuestion）・破棄（discardDraftQuestion）・取り下げ（withdrawActiveQuestion）
+ * 注意: これらの操作は、テーマに付ける操作中の印（questionSetLockedAt）で同時に走らせない。
  *       印を付けたままサーバーが止まった場合に備え、QUESTION_SET_LOCK_TTL_MS を過ぎた印は無いものとして扱う。
  *       Mongo のトランザクションは使えない（単体構成）ため、途中で失敗しても、もう一度実行すれば
- *       やり直せる順番で更新する（公開は「取り下げ → 公開」、作り直しは「生成 → 古い下書きの削除」）。
+ *       やり直せる順番で更新する（入れ替えは「取り下げ → 公開」、生成は「生成 → 古い下書きの削除」）。
  */
 import type { Types } from "mongoose";
 import { activeQuestionCondition } from "../constants/questionStatuses.js";
@@ -39,7 +42,7 @@ type QuestionRegenerationResult =
 /**
  * まとめての公開の結果
  * - noDrafts: 公開する下書きが無い（何も変えていない）
- * - reasonRequired: 公開中の論点があるのに、取り下げの理由が無い（何も変えていない）
+ * - reasonRequired: 入れ替えで取り下げる公開中の論点があるのに、理由が無い（何も変えていない）
  * - done: publishedCount 件を公開し、withdrawnCount 件を取り下げた
  */
 type DraftSetPublicationResult =
@@ -47,6 +50,21 @@ type DraftSetPublicationResult =
   | { kind: "noDrafts" }
   | { kind: "reasonRequired" }
   | { kind: "done"; publishedCount: number; withdrawnCount: number };
+
+/** まとめて公開するときの、公開中の論点の扱い（add: 残して追加する / replace: 取り下げて入れ替える） */
+export const DRAFT_PUBLICATION_MODES = ["add", "replace"] as const;
+export type DraftPublicationMode = (typeof DRAFT_PUBLICATION_MODES)[number];
+
+/**
+ * 1件の論点の操作の結果
+ * - questionNotFound: テーマにその論点が無い
+ * - statusMismatch: 論点が、その操作のできる状態でない（ほかの管理者が先に操作した等。何も変えていない）
+ */
+type SingleQuestionResult =
+  | LockUnavailable
+  | { kind: "questionNotFound" }
+  | { kind: "statusMismatch" }
+  | { kind: "done" };
 
 /** まとめての破棄の結果。discardedCount は削除した下書きの数 */
 type DraftSetDiscardResult =
@@ -170,20 +188,23 @@ export const regenerateQuestions = (
   });
 
 /**
- * 下書きのセットをまとめて公開し、公開中のセットをまとめて取り下げる
+ * 下書きのセットをまとめて公開する
  *
- * 手順: 1. 公開中のセットを、同じ理由・日時・管理者の記録とともに取り下げる
+ * 手順: 1. mode が replace なら、公開中のセットを、同じ理由・日時・管理者の記録とともに取り下げる
+ *          （add なら、公開中の論点には触れない）
  *       2. 下書きのセット（削除の途中のものを除く）を公開する
  * 注意: 取り下げを先に行う。2で失敗しても下書きは残るため、もう一度実行すれば公開できる
  *       （そのときは公開中の論点が無いため、理由は要らない）。逆の順番では、新旧のセットが
  *       両方公開されたまま戻せなくなる。
  * @param themeId 論点を公開するテーマの ID（呼び出し側で ObjectId 形式であることを検証済みであること）
- * @param reason 取り下げの理由（呼び出し側で長さを検証済み）。公開中の論点があるときは必須
+ * @param mode 公開中の論点を残して追加する（add）か、取り下げて入れ替える（replace）か
+ * @param reason 取り下げの理由（呼び出し側で長さを検証済み）。replace で公開中の論点があるときは必須
  * @param withdrawnBy 操作する管理者の ID
  * @throws 更新に失敗した場合
  */
 export const publishDraftSet = (
   themeId: string,
+  mode: DraftPublicationMode,
   reason: string | null,
   withdrawnBy: Types.ObjectId
 ): Promise<DraftSetPublicationResult> =>
@@ -200,9 +221,10 @@ export const publishDraftSet = (
       return { kind: "noDrafts" };
     }
     const activeCondition = { themeId, ...activeQuestionCondition };
-    const activeQuestions = await SharpQuestion.find(activeCondition)
-      .select("_id")
-      .lean();
+    const activeQuestions =
+      mode === "replace"
+        ? await SharpQuestion.find(activeCondition).select("_id").lean()
+        : [];
     if (activeQuestions.length > 0 && !reason) {
       return { kind: "reasonRequired" };
     }
@@ -255,4 +277,90 @@ export const discardDraftSet = (
       drafts.map((draft) => String(draft._id))
     );
     return { kind: "done" as const, discardedCount };
+  });
+
+/**
+ * 1件の操作が論点に当たらなかったときに、論点が無いのか、状態が違うのかを調べる
+ */
+const explainUnmatchedQuestion = async (
+  themeId: string,
+  questionId: string
+): Promise<SingleQuestionResult> => {
+  const question = await SharpQuestion.findOne({ _id: questionId, themeId })
+    .select("_id")
+    .lean();
+  return { kind: question === null ? "questionNotFound" : "statusMismatch" };
+};
+
+/**
+ * 下書きの論点を1件だけ公開する。公開中の論点と、ほかの下書きには触れない（Issue #593）
+ *
+ * 注意: 削除の途中で止まった下書きは公開しない。
+ * @param themeId 論点が属するテーマの ID（呼び出し側で ObjectId 形式であることを検証済みであること）
+ * @param questionId 公開する論点の ID（同上）
+ */
+export const publishDraftQuestion = (
+  themeId: string,
+  questionId: string
+): Promise<SingleQuestionResult> =>
+  withQuestionSetLock(themeId, async (): Promise<SingleQuestionResult> => {
+    const { matchedCount } = await SharpQuestion.updateOne(
+      {
+        _id: questionId,
+        themeId,
+        status: "draft",
+        deletionStartedAt: { $exists: false },
+      },
+      { $set: { status: "published" } }
+    );
+    return matchedCount === 0
+      ? explainUnmatchedQuestion(themeId, questionId)
+      : { kind: "done" };
+  });
+
+/**
+ * 下書きの論点を1件だけ、ひもづくデータとともに破棄する（Issue #593）
+ *
+ * @throws 削除に失敗した場合（下書きは残り、もう一度実行すれば破棄しきれる）
+ */
+export const discardDraftQuestion = (
+  themeId: string,
+  questionId: string
+): Promise<SingleQuestionResult> =>
+  withQuestionSetLock(themeId, async (): Promise<SingleQuestionResult> => {
+    const deleted = await deleteDraftQuestionWithRelatedData(
+      themeId,
+      questionId
+    );
+    return deleted
+      ? { kind: "done" }
+      : explainUnmatchedQuestion(themeId, questionId);
+  });
+
+/**
+ * 公開中の論点（状態を持たない既存の論点を含む）を、理由とともに1件だけ取り下げる（Issue #593）
+ *
+ * 注意: 論点・これまでの会話・生成物は残る。理由と日時は参加者に見せる。元に戻せない。
+ * @param reason 取り下げの理由（呼び出し側で長さを検証済み）
+ * @param withdrawnBy 操作する管理者の ID
+ */
+export const withdrawActiveQuestion = (
+  themeId: string,
+  questionId: string,
+  reason: string,
+  withdrawnBy: Types.ObjectId
+): Promise<SingleQuestionResult> =>
+  withQuestionSetLock(themeId, async (): Promise<SingleQuestionResult> => {
+    const { matchedCount } = await SharpQuestion.updateOne(
+      { _id: questionId, themeId, ...activeQuestionCondition },
+      {
+        $set: {
+          status: "withdrawn",
+          withdrawal: { reason, withdrawnAt: new Date(), withdrawnBy },
+        },
+      }
+    );
+    return matchedCount === 0
+      ? explainUnmatchedQuestion(themeId, questionId)
+      : { kind: "done" };
   });

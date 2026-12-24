@@ -1,15 +1,18 @@
 import express from "express";
 import {
   discardDraftQuestions,
+  discardQuestion,
   getQuestionClusterMap,
   getQuestionDetails,
   getQuestionLikeCounts,
   getQuestionsByTheme,
   getVisualReport,
   publishDraftQuestions,
+  publishQuestion,
   triggerDebateAnalysisGeneration,
   triggerReportGeneration,
   triggerVisualReportGeneration,
+  withdrawQuestion,
 } from "../controllers/questionController.js";
 import {
   admin,
@@ -38,8 +41,7 @@ router.get("/like-counts", protect, admin, getQuestionLikeCounts);
 // クラスタリング方式で論点を作ったときの意見の散布図は、管理者だけが取得できる（issue #301）
 router.get("/cluster-map", protect, admin, getQuestionClusterMap);
 
-// 論点は1件ずつではなくセットとして扱い、管理者が下書きのセットをまとめて公開・破棄する（issue #293）。
-// 公開すると、公開中のセットは同じ理由でまとめて取り下げられる。
+// 管理者が下書きをまとめて公開・破棄する（issue #293）。公開中の論点は、残すか入れ替えるかを選ぶ。
 // 未認証のリクエストでボディを読まないよう、パーサーより先に認可する
 router.post(
   "/drafts/publish",
@@ -49,6 +51,17 @@ router.post(
   publishDraftQuestions
 );
 router.delete("/drafts", protect, admin, discardDraftQuestions);
+
+// 管理者が論点を1件ずつ公開・破棄・取り下げる（Issue #593）。取り下げの理由は参加者にも見せる
+router.post("/:questionId/publish", protect, admin, publishQuestion);
+router.post(
+  "/:questionId/withdraw",
+  protect,
+  admin,
+  createJsonParser(),
+  withdrawQuestion
+);
+router.delete("/:questionId", protect, admin, discardQuestion);
 
 // 論点を個別に返す API では、URL のテーマに属さない論点も返さない（issue #151）
 router.get(
@@ -90,7 +103,7 @@ router.post(
   triggerDebateAnalysisGeneration
 );
 
-// 下書きの論点と、テーマが見せない設定の取り下げた論点の生成物は、公開の取得 API でも返さない（issue #272）
+// 下書きの論点の生成物は、公開の取得 API でも返さない（issue #272）
 router.get(
   "/:questionId/visual-report",
   optionalProtect,

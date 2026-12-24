@@ -1,10 +1,11 @@
 /**
- * apiClient の重要論点のセットの操作（作り直し・まとめての公開と破棄）のテスト（issue #293）
+ * apiClient の重要論点の操作（生成・公開・破棄・取り下げ）のテスト（issue #293, #593）
  *
- * 目的: 管理画面から、論点をセットとして作り直し・公開・破棄できることを検証する。
+ * 目的: 管理画面から、論点を生成・公開・破棄・取り下げできることを検証する。
  *       - generateQuestions は、保存した論点の数と、置き換えた古い下書きの数を返すこと
- *       - publishDraftQuestions は、取り下げの理由を指定したときだけボディで送り、公開・取り下げた数を返すこと
+ *       - publishDraftQuestions は、公開中の論点の扱いと取り下げの理由を送り、公開・取り下げた数を返すこと
  *       - discardDraftQuestions は、下書きのセットを破棄し、破棄した数を返すこと
+ *       - 1件ずつの公開・破棄・取り下げは、論点ごとの API を呼ぶこと
  * 前提: fetch はモックする。
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -55,6 +56,7 @@ describe("apiClient.publishDraftQuestions", () => {
 
     const result = await apiClient.publishDraftQuestions(
       THEME_ID,
+      "replace",
       "論点を作り直したため"
     );
 
@@ -64,6 +66,7 @@ describe("apiClient.publishDraftQuestions", () => {
     );
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({
+      mode: "replace",
       withdrawalReason: "論点を作り直したため",
     });
     expect(result._unsafeUnwrap()).toMatchObject({
@@ -72,16 +75,18 @@ describe("apiClient.publishDraftQuestions", () => {
     });
   });
 
-  test("理由を指定しなければ（公開中の論点が無いとき）、ボディを送らない", async () => {
+  test("公開中の論点を残して追加するときは、理由を送らない", async () => {
     const fetchMock = stubFetchResponding({
       message: "Draft questions published successfully",
       publishedCount: 6,
       withdrawnCount: 0,
     });
 
-    await apiClient.publishDraftQuestions(THEME_ID);
+    await apiClient.publishDraftQuestions(THEME_ID, "add");
 
-    expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      mode: "add",
+    });
   });
 });
 
@@ -100,5 +105,44 @@ describe("apiClient.discardDraftQuestions", () => {
     );
     expect(init.method).toBe("DELETE");
     expect(result._unsafeUnwrap().discardedCount).toBe(6);
+  });
+});
+
+describe("apiClient の論点1件の操作（Issue #593）", () => {
+  const QUESTION_ID = "650000000000000000000011";
+  const questionPath = `/api/themes/${THEME_ID}/questions/${QUESTION_ID}`;
+
+  test.each([
+    [
+      "公開",
+      () => apiClient.publishQuestion(THEME_ID, QUESTION_ID),
+      "POST",
+      "/publish",
+      undefined,
+    ],
+    [
+      "破棄",
+      () => apiClient.discardQuestion(THEME_ID, QUESTION_ID),
+      "DELETE",
+      "",
+      undefined,
+    ],
+    [
+      "取り下げ",
+      () => apiClient.withdrawQuestion(THEME_ID, QUESTION_ID, "重なるため"),
+      "POST",
+      "/withdraw",
+      JSON.stringify({ withdrawalReason: "重なるため" }),
+    ],
+  ])("%sは、論点の API を呼ぶ", async (_label, call, method, suffix, body) => {
+    const fetchMock = stubFetchResponding({ message: "ok" });
+
+    const result = await call();
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(String(url).endsWith(`${questionPath}${suffix}`)).toBe(true);
+    expect(init.method).toBe(method);
+    expect(init.body).toBe(body);
+    expect(result.isOk()).toBe(true);
   });
 });

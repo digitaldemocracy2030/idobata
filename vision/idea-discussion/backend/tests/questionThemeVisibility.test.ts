@@ -296,12 +296,12 @@ describe.each(singleQuestionEndpoints)(
       expect(res.status).toBe(200);
     });
 
-    test("取り下げた論点を見せない設定のテーマでは、取り下げた論点に 404 を返す", async () => {
+    test("以前の「取り下げた論点を見せない」設定が DB に残っていても、取り下げた論点を読める（Issue #593）", async () => {
       const res = await request(await listenOnLoopback(app)).get(
         path(fixtures.hidesWithdrawnThemeId, fixtures.hiddenWithdrawnQuestionId)
       );
 
-      expect(res.status).toBe(404);
+      expect(res.status).toBe(200);
     });
 
     test("無効なトークンを付けた場合は参加者として扱い、準備中のテーマの論点には 404 を返す", async () => {

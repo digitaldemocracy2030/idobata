@@ -329,44 +329,6 @@ describe("ThemeForm の「AIで下書きを作る」（issue #201, #241）", () 
   });
 });
 
-describe("ThemeForm の取り下げた論点の表示設定（issue #272）", () => {
-  /** 公開中で、取り下げた論点を参加者に見せる設定のテーマ */
-  const activeTheme: Theme = {
-    ...draftTheme,
-    status: "active",
-    showWithdrawnQuestions: true,
-  };
-
-  test("公開中のテーマでも、チェックを外して保存すると「見せない」を送る", async () => {
-    const user = userEvent.setup();
-    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(activeTheme));
-    renderForm({ theme: activeTheme });
-
-    const checkbox = await screen.findByRole("checkbox", {
-      name: "取り下げた論点を参加者に見せる",
-    });
-    expect(checkbox).toBeChecked();
-    expect(checkbox).toBeEnabled();
-
-    await user.click(checkbox);
-    await user.click(screen.getByRole("button", { name: "更新" }));
-
-    const [, payload] = vi.mocked(apiClient.updateTheme).mock.calls[0];
-    expect(payload.showWithdrawnQuestions).toBe(false);
-  });
-
-  test("設定の無い以前のテーマでは、見せる（チェックあり）として表示する", async () => {
-    const { showWithdrawnQuestions: _omitted, ...legacyTheme } = activeTheme;
-    renderForm({ theme: legacyTheme });
-
-    expect(
-      await screen.findByRole("checkbox", {
-        name: "取り下げた論点を参加者に見せる",
-      })
-    ).toBeChecked();
-  });
-});
-
 describe("ThemeForm の公開時の確認（issue #273）", () => {
   test("ソースガイドが無い資料があり公開を断られたときは、理由をフォームの上に表示し、画面を移らない", async () => {
     // 前提: 準備中のテーマを公開しようとしたが、参考資料のソースガイドが作成されていない

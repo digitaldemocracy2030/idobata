@@ -10,20 +10,22 @@
  *       - 行の中のボタンは、キーボード（Enter）でも押せること
  *   論点の状態の表示（issue #272）: 論点ごとに「下書き」「公開中」「取り下げ済み」を表示することを検証する。
  *       - 下書き・取り下げた論点では、イラストまとめ・論点まとめ・市民意見レポートを生成できないこと
- *       - 論点を1件ずつ公開・削除・取り下げるボタンは出さないこと（論点はセットとして扱う。issue #293）
+ *       - 論点の状態に合う操作のボタンだけを、行ごとに出すこと（Issue #593）
  *       - 一覧の見出しに、公開中・下書き・取り下げ済みの数を分けて表示すること
  *       - 論点の見出しと文を1つの列にまとめること（長い文で表が縦に伸びないようにするため）
  *   重要論点の作り直し（issue #293）: 再生成で論点が積み上がらないことを検証する。
- *       - 論点が無いときは「生成する」、あるときは「作り直す」だけを出すこと
+ *       - 論点が無いときは「生成する」、下書きがあるときは「作り直す」、公開中だけのときは「さらに生成する」を出すこと
  *       - 下書きがあるときは、置き換わる下書きの数を確認ダイアログで伝えてから作り直すこと
  *       - 作り直したら一覧を読み直し、生成中（409）などで断られたらサーバーの理由を表示すること
  *       - 論点一覧を読み込めるまでは生成ボタンを押せないこと（下書きの数を確かめずに作り直さないため）
  *       - 生成中に別のテーマへ切り替えたら、切り替え後のテーマの生成ボタンを押せること
- *   下書きのセットのまとめての公開と破棄（issue #293）: 作り直した論点のセットで、公開中のセットを置き換えることを検証する。
- *       - 公開中の論点がまとめて取り下げられることと件数を伝え、理由（既定の文あり）を書いて公開すること
+ *   下書きのまとめての公開と破棄（issue #293, #593）: 下書きを公開中の論点に足すことも、入れ替えることもできると検証する。
+ *       - 公開中の論点を残す方を選んでおき、入れ替えを選んだときだけ、理由（既定の文あり）を書いて取り下げること
  *       - 公開中の論点が無ければ理由を求めないこと
  *       - 下書きのセットを、元に戻せないことを伝えてから破棄すること
  *       - テーマを切り替えたら確認ダイアログを閉じ、前のテーマの応答を反映しないこと
+ *   1件ずつの公開・破棄・取り下げ（Issue #593）: 選んだ論点だけを、確認してから操作できることを検証する。
+ *       - 取り下げは、理由を書くまで押せないこと
  *   生成方法の選択（issue #296）: テーマごとに重要論点の生成方法を選び、テーマに保存できることを検証する。
  *       - テーマに保存した方式（選んでいなければ LLM 方式）を選んだ状態で表示すること
  *       - 方式を変えるとテーマに保存し、保存が終わるまで生成ボタンを押せないこと（前の方式で作り直さないため）
@@ -66,6 +68,9 @@ vi.mock("../../services/api/apiClient", () => ({
     generateDebateAnalysis: vi.fn(),
     publishDraftQuestions: vi.fn(),
     discardDraftQuestions: vi.fn(),
+    publishQuestion: vi.fn(),
+    discardQuestion: vi.fn(),
+    withdrawQuestion: vi.fn(),
     updateTheme: vi.fn(),
   },
 }));
@@ -118,7 +123,9 @@ const renderPanel = (questionGenerationMethod?: QuestionGenerationMethod) =>
  *
  * 注意: 論点一覧を読み込むまでは、生成ボタンを押せない（issue #293）
  */
-const findEnabledGenerateButton = async (name: "生成する" | "作り直す") => {
+const findEnabledGenerateButton = async (
+  name: "生成する" | "作り直す" | "さらに生成する"
+) => {
   const button = await screen.findByRole("button", { name });
   await waitFor(() => expect(button).toBeEnabled());
   return button;
@@ -423,7 +430,7 @@ describe("SharpQuestionsPanel のテーマの切り替え", () => {
     const user = userEvent.setup();
 
     const { rerender } = renderPanel();
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
     rerender(
       <MemoryRouter>
         <SharpQuestionsPanel themeId={benefitsThemeId} />
@@ -486,15 +493,18 @@ describe("SharpQuestionsPanel の論点の状態の表示（issue #272）", () =
     ).toBeInTheDocument();
   });
 
-  test("論点を1件ずつ公開・削除・取り下げるボタンは出さない（論点はセットとして扱う。issue #293）", async () => {
+  test("下書きには公開・破棄、公開中の論点には取り下げのボタンだけを出す（Issue #593）", async () => {
     renderPanel();
-    await findQuestionRow("在宅と出社の両立");
+    const draftRow = within(await findQuestionRow("在宅と出社の両立"));
+    const activeRow = within(await findQuestionRow("評価への納得感"));
+    const actionNames = (row: typeof draftRow) =>
+      row
+        .getAllByRole("button")
+        .map((button) => button.textContent)
+        .filter((name) => name !== "更新する");
 
-    expect(
-      screen.queryByRole("button", {
-        name: /を公開する$|を削除する$|を取り下げる$/,
-      })
-    ).toBeNull();
+    expect(actionNames(draftRow)).toEqual(["公開する", "破棄する"]);
+    expect(actionNames(activeRow)).toEqual(["取り下げる"]);
   });
 
   test("一覧の見出しに、公開中・下書き・取り下げ済みの論点の数を分けて表示する", async () => {
@@ -578,7 +588,7 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  test("論点があるときは「作り直す」だけを出し、「さらに生成する」は出さない", async () => {
+  test("下書きがあるときは「作り直す」だけを出し、「さらに生成する」は出さない", async () => {
     renderPanel();
 
     expect(
@@ -671,7 +681,7 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     );
     const user = userEvent.setup();
     const { rerender } = renderPanel();
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
     expect(screen.getByRole("button", { name: /生成中/ })).toBeDisabled();
 
     rerender(
@@ -684,14 +694,14 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     expect(await findEnabledGenerateButton("生成する")).toBeEnabled();
   });
 
-  test("下書きが無く公開中の論点だけのときは、確認なしで作り直す", async () => {
+  test("下書きが無く公開中の論点だけのときは「さらに生成する」を出し、確認なしで生成する", async () => {
     vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(
       ok([evaluationQuestion])
     );
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
 
     expect(apiClient.generateQuestions).toHaveBeenCalledWith(theme._id);
   });
@@ -712,7 +722,7 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
 
     expect(
       await screen.findByText(
@@ -738,7 +748,7 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     const user = userEvent.setup();
     renderPanel("clustering");
 
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
 
     expect(
       await screen.findByText(
@@ -757,7 +767,7 @@ describe("SharpQuestionsPanel の重要論点の作り直し（issue #293）", (
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(await findEnabledGenerateButton("作り直す"));
+    await user.click(await findEnabledGenerateButton("さらに生成する"));
 
     expect(
       await screen.findByText(/重要論点の生成に失敗しました。/)
@@ -807,10 +817,12 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     expect(
       screen.queryByRole("button", { name: "下書きをまとめて公開" })
     ).toBeNull();
-    expect(screen.queryByRole("button", { name: "下書きを破棄" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "下書きをまとめて破棄" })
+    ).toBeNull();
   });
 
-  test("公開すると、公開中の論点がまとめて取り下げられることと、その件数を確認ダイアログで伝える", async () => {
+  test("「入れ替える」を選ぶと、公開中の論点の件数と、取り下げの理由の欄を出す", async () => {
     const user = userEvent.setup();
     renderPanel();
 
@@ -823,21 +835,23 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
       within(dialog).getByText(/下書き 2 件をまとめて公開/)
     ).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/公開中の論点 1 件は、まとめて取り下げられます/)
+      within(dialog).getByText(/いま公開中の論点 1 件/)
     ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: /入れ替える/ }));
     // 検証: 取り下げの理由には、既定の文が入っている
     expect(within(dialog).getByLabelText("取り下げの理由")).toHaveValue(
       "論点を作り直したため"
     );
   });
 
-  test("「公開する」を押すと、書いた理由でまとめて公開し、一覧を読み直す", async () => {
+  test("「入れ替える」を選んで公開すると、書いた理由で公開中の論点を取り下げ、一覧を読み直す", async () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(
       await screen.findByRole("button", { name: "下書きをまとめて公開" })
     );
     const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: /入れ替える/ }));
     const reasonInput = within(dialog).getByLabelText("取り下げの理由");
     await user.clear(reasonInput);
     await user.type(reasonInput, "意見の集まり方が変わったため");
@@ -853,6 +867,7 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
 
     expect(apiClient.publishDraftQuestions).toHaveBeenCalledWith(
       theme._id,
+      "replace",
       "意見の集まり方が変わったため"
     );
     expect(
@@ -861,13 +876,14 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  test("公開中の論点があるときは、理由が空白だけなら「公開する」を押せない", async () => {
+  test("入れ替えるときは、理由が空白だけなら「公開する」を押せない", async () => {
     const user = userEvent.setup();
     renderPanel();
     await user.click(
       await screen.findByRole("button", { name: "下書きをまとめて公開" })
     );
     const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: /入れ替える/ }));
 
     await user.clear(within(dialog).getByLabelText("取り下げの理由"));
     await user.type(within(dialog).getByLabelText("取り下げの理由"), "   ");
@@ -891,7 +907,28 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     expect(within(dialog).queryByLabelText("取り下げの理由")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "公開する" }));
 
-    expect(apiClient.publishDraftQuestions).toHaveBeenCalledWith(theme._id);
+    expect(apiClient.publishDraftQuestions).toHaveBeenCalledWith(
+      theme._id,
+      "add"
+    );
+  });
+
+  test("選ばずに公開すると、公開中の論点を残して追加する（元に戻せない取り下げを、選ばないと起こさないため）", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(
+      await screen.findByRole("button", { name: "下書きをまとめて公開" })
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByRole("radio", { name: /残して/ })).toBeChecked();
+    expect(within(dialog).queryByLabelText("取り下げの理由")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "公開する" }));
+
+    expect(apiClient.publishDraftQuestions).toHaveBeenCalledWith(
+      theme._id,
+      "add"
+    );
   });
 
   test("公開がサーバーの決まりで断られたとき（409）は、ダイアログにサーバーが返した理由を表示する", async () => {
@@ -942,7 +979,7 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     const user = userEvent.setup();
     renderPanel();
     await user.click(
-      await screen.findByRole("button", { name: "下書きを破棄" })
+      await screen.findByRole("button", { name: "下書きをまとめて破棄" })
     );
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/下書き 2 件を破棄/)).toBeInTheDocument();
@@ -967,7 +1004,7 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     const user = userEvent.setup();
     renderPanel();
     await user.click(
-      await screen.findByRole("button", { name: "下書きを破棄" })
+      await screen.findByRole("button", { name: "下書きをまとめて破棄" })
     );
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
@@ -1056,6 +1093,95 @@ describe("SharpQuestionsPanel の下書きのセットのまとめての公開�
     });
 
     expect(countWorkStyleFetches()).toBe(1);
+  });
+});
+
+describe("SharpQuestionsPanel の1件ずつの公開・破棄・取り下げ（Issue #593）", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(ok({}));
+    vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(
+      ok([workStyleQuestion, evaluationQuestion])
+    );
+    const done = ok({ message: "Question updated successfully" });
+    vi.mocked(apiClient.publishQuestion).mockResolvedValue(done);
+    vi.mocked(apiClient.discardQuestion).mockResolvedValue(done);
+    vi.mocked(apiClient.withdrawQuestion).mockResolvedValue(done);
+  });
+
+  /** 行のボタンを押して、確認ダイアログを開く */
+  const openDialog = async (buttonName: string) => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole("button", { name: buttonName }));
+    return { user, dialog: within(await screen.findByRole("dialog")) };
+  };
+
+  test("下書きを1件だけ公開し、一覧を読み直す", async () => {
+    const { user, dialog } = await openDialog("「在宅と出社の両立」を公開する");
+    expect(apiClient.publishQuestion).not.toHaveBeenCalled();
+
+    await user.click(dialog.getByRole("button", { name: "公開する" }));
+
+    expect(apiClient.publishQuestion).toHaveBeenCalledWith(
+      theme._id,
+      workStyleQuestion._id
+    );
+    expect(
+      await screen.findByText("「在宅と出社の両立」を公開しました。")
+    ).toBeInTheDocument();
+    expect(apiClient.getQuestionsByTheme).toHaveBeenCalledTimes(2);
+    expect(apiClient.publishDraftQuestions).not.toHaveBeenCalled();
+  });
+
+  test("下書きを1件だけ破棄する。元に戻せないことを伝える", async () => {
+    const { user, dialog } = await openDialog("「在宅と出社の両立」を破棄する");
+    expect(dialog.getByText(/元に戻せません/)).toBeInTheDocument();
+
+    await user.click(dialog.getByRole("button", { name: "破棄する" }));
+
+    expect(apiClient.discardQuestion).toHaveBeenCalledWith(
+      theme._id,
+      workStyleQuestion._id
+    );
+    expect(apiClient.discardDraftQuestions).not.toHaveBeenCalled();
+  });
+
+  test("公開中の論点は、理由を書くまで取り下げられず、理由が参加者に見えることを伝える", async () => {
+    const { user, dialog } = await openDialog("「評価への納得感」を取り下げる");
+    expect(dialog.getByText(/参加者にも表示します/)).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "取り下げる" })).toBeDisabled();
+
+    await user.type(
+      dialog.getByLabelText("取り下げの理由"),
+      " ほかの論点と重なるため "
+    );
+    await user.click(dialog.getByRole("button", { name: "取り下げる" }));
+
+    expect(apiClient.withdrawQuestion).toHaveBeenCalledWith(
+      theme._id,
+      evaluationQuestion._id,
+      "ほかの論点と重なるため"
+    );
+  });
+
+  test("サーバーの決まりで断られたとき（409）は、ダイアログに理由を表示する", async () => {
+    vi.mocked(apiClient.publishQuestion).mockResolvedValue(
+      err(
+        new ApiError(
+          ApiErrorType.UNKNOWN_ERROR,
+          "この論点は下書きではありません。一覧を読み直してください。",
+          409
+        )
+      )
+    );
+    const { user, dialog } = await openDialog("「在宅と出社の両立」を公開する");
+
+    await user.click(dialog.getByRole("button", { name: "公開する" }));
+
+    expect(
+      await dialog.findByText(/この論点は下書きではありません/)
+    ).toBeInTheDocument();
   });
 });
 

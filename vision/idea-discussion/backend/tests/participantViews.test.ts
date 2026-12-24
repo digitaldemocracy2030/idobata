@@ -643,7 +643,7 @@ describe("取り下げた重要論点（issue #272）", () => {
     return { ...data, toObject: () => data };
   };
 
-  /** テーマ詳細を、取り下げた論点の表示の設定を指定して取得する */
+  /** 取り下げた論点のあるテーマの詳細を取得する */
   const fetchThemeDetail = async (theme: object, themeId: string) => {
     mockThemeFindById(theme);
     (SharpQuestion.find as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -679,19 +679,7 @@ describe("取り下げた重要論点（issue #272）", () => {
     expect(JSON.stringify(body)).not.toContain(withdrawingAdminId);
   });
 
-  test("取り下げた論点を見せない設定のテーマでは、取り下げた論点を返さないこと", async () => {
-    const body = await fetchThemeDetail(
-      { ...themes.open, showWithdrawnQuestions: false },
-      ids.openThemeId
-    );
-
-    expect(body.withdrawnQuestions).toEqual([]);
-    expect(JSON.stringify(body)).not.toContain(
-      "避難所の運営を住民だけに任せるべきだろうか？"
-    );
-  });
-
-  /** 取り下げた論点の詳細を、取り下げた論点の表示の設定を指定して取得する */
+  /** 取り下げた論点の詳細を取得する */
   const fetchWithdrawnDetails = async (theme: object) => {
     (SharpQuestion.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
       createWithdrawnQuestionDoc(withdrawnQuestionId, ids.openThemeId)
@@ -728,14 +716,5 @@ describe("取り下げた重要論点（issue #272）", () => {
       withdrawnAt: new Date("2026-12-01T10:00:00+09:00"),
     });
     expect(JSON.stringify(body)).not.toContain(withdrawingAdminId);
-  });
-
-  test("取り下げた論点を見せない設定のテーマでは、論点の詳細は 404 を返すこと", async () => {
-    const { res } = await fetchWithdrawnDetails({
-      ...themes.open,
-      showWithdrawnQuestions: false,
-    });
-
-    expect(res.status).toHaveBeenCalledWith(404);
   });
 });
