@@ -29,7 +29,10 @@ export const findModelDetail = (
   list: ModelListResult,
   modelId: string
 ): ProviderModelDetail | undefined =>
-  list.kind === "loaded" ? list.details?.[modelId] : undefined;
+  // 入力中の「constructor」などで、オブジェクトが元から持つ値を返さないよう、一覧にあるかを先に確かめる
+  list.kind === "loaded" && list.models.includes(modelId)
+    ? list.details?.[modelId]
+    : undefined;
 
 /** 一覧のうち、LLM のモデルの候補 */
 const llmCandidates = ({ models, details }: ProviderModels): string[] =>

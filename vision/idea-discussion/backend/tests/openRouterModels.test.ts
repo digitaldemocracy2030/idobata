@@ -77,6 +77,15 @@ describe("describeOpenRouterModels", () => {
   });
 });
 
+describe("推奨と候補の条件", () => {
+  test("候補の条件を満たさなくなったモデルは、推奨にも出さない", () => {
+    const { recommended } = describeOpenRouterModels([
+      { ...textModel, supported_parameters: ["temperature"] },
+    ]);
+    expect(recommended).toEqual([]);
+  });
+});
+
 describe("推奨の一覧", () => {
   const recommendedIds: string[] = RECOMMENDED_OPENROUTER_MODELS.map(
     ({ id }) => id

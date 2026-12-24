@@ -142,6 +142,7 @@ const modelSettings: ThemeModelSettings = {
       model: "クラスタごとの生成のモデル",
       source: "theme",
     },
+    { id: "linking", model: "紐付けのモデル", source: "system" },
   ].map((stage) => ({
     ...(stage as { id: string } & ResolvedModel),
     inherited: { model: "標準のモデル", source: "system" },
@@ -1270,7 +1271,7 @@ describe("使われるモデルの表示（Issue #568）", () => {
     vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(ok({}));
   });
 
-  test("LLM 方式では、課題をまとめて渡すモデルだけを表示する", async () => {
+  test("LLM 方式では、課題をまとめて渡すモデルと、紐付けのモデルを表示する", async () => {
     renderPanel("llm");
 
     const list = await screen.findByRole("list", {
@@ -1280,10 +1281,13 @@ describe("使われるモデルの表示（Issue #568）", () => {
       within(list)
         .getAllByRole("listitem")
         .map((item) => item.textContent)
-    ).toEqual(["重要論点生成: 一括生成のモデル（既定）"]);
+    ).toEqual([
+      "重要論点生成: 一括生成のモデル（既定）",
+      "リンキング判定（生成の後に自動で実行）: 紐付けのモデル（システム設定）",
+    ]);
   });
 
-  test("クラスタリング方式では、埋め込み・立場の判定・クラスタごとの生成のモデルを表示する", async () => {
+  test("クラスタリング方式では、埋め込み・立場の判定・クラスタごとの生成・紐付けのモデルを表示する", async () => {
     renderPanel("clustering");
 
     const list = await screen.findByRole("list", {
@@ -1297,6 +1301,7 @@ describe("使われるモデルの表示（Issue #568）", () => {
       "埋め込み（意見をまとまりに分ける）: 埋め込みのモデル（システム設定）",
       "立場の判定（クラスタごと）: 立場の判定のモデル（システム設定）",
       "重要論点生成（クラスタごと）: クラスタごとの生成のモデル（このテーマの設定）",
+      "リンキング判定（生成の後に自動で実行）: 紐付けのモデル（システム設定）",
     ]);
   });
 

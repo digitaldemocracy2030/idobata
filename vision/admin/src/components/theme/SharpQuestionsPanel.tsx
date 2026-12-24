@@ -73,6 +73,12 @@ const QUESTION_GENERATION_METHOD_OPTIONS: readonly {
   },
 ];
 
+/** 論点を保存するたびに自動で動く、意見との紐付けの処理 */
+const LINKING_STAGE = {
+  id: "linking",
+  label: "リンキング判定（生成の後に自動で実行）",
+};
+
 /**
  * 生成方法ごとに使う処理（パイプラインのステージ）。並びは使う順（Issue #568）
  * 注意: クラスタリング方式は、これらの前に埋め込みのモデルも使う
@@ -81,13 +87,14 @@ const STAGES_BY_GENERATION_METHOD: Record<
   QuestionGenerationMethod,
   readonly { id: string; label: string }[]
 > = {
-  llm: [{ id: "question_generation", label: "重要論点生成" }],
+  llm: [{ id: "question_generation", label: "重要論点生成" }, LINKING_STAGE],
   clustering: [
     { id: "cluster_stance", label: "立場の判定（クラスタごと）" },
     {
       id: "question_generation_cluster",
       label: "重要論点生成（クラスタごと）",
     },
+    LINKING_STAGE,
   ],
 };
 

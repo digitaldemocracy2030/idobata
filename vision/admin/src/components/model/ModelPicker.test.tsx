@@ -140,6 +140,17 @@ describe("OpenRouter", () => {
     );
   });
 
+  test("constructor など、オブジェクトが元から持つ名前を入力しても表示が壊れない", () => {
+    render(
+      <Harness
+        providerKind="openrouter"
+        list={openRouterList}
+        initialValue="constructor"
+      />
+    );
+    expect(screen.getByText(/一覧に無いモデルです/)).toBeInTheDocument();
+  });
+
   test("選択を消して、システム設定に従う状態に戻せる", async () => {
     const user = userEvent.setup();
     render(

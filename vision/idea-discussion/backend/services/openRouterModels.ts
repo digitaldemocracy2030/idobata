@@ -59,7 +59,7 @@ const isCandidate = (id: string, model: Record<string, unknown>): boolean => {
 };
 
 /**
- * 一覧のモデルの情報と、一覧に今ある推奨のモデルを返す
+ * 一覧のモデルの情報と、一覧に今あって候補の条件を満たす推奨のモデルを返す
  * @param models - OpenRouter の GET /models の data
  */
 export const describeOpenRouterModels = (
@@ -97,8 +97,8 @@ export const describeOpenRouterModels = (
   );
   return {
     details,
-    recommended: RECOMMENDED_OPENROUTER_MODELS.filter(({ id }) =>
-      Object.hasOwn(details, id)
+    recommended: RECOMMENDED_OPENROUTER_MODELS.filter(
+      ({ id }) => Object.hasOwn(details, id) && details[id].isCandidate
     ),
   };
 };

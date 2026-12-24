@@ -559,6 +559,14 @@ export const emergencyUpdatePipelineConfig = async (
     });
   }
 
+  // 空のモデルは実行時にエラーになるので断る。選択を消すときは null を送る
+  if (typeof model === "string" && !model.trim()) {
+    return res.status(400).json({
+      message:
+        "model は空にできません。システム設定に従うときは null を指定してください。",
+    });
+  }
+
   // stageId が有効なパイプラインステージか検証する
   const validStage = PIPELINE_STAGES.find((s) => s.id === stageId);
   if (!validStage) {

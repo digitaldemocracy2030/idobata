@@ -68,8 +68,11 @@ const PipelineConfigEditor: FC<PipelineConfigEditorProps> = ({
       {pipeline.stages.map((stage) => {
         const model = pipeline.config[stage.id]?.model ?? "";
         const prompt = pipeline.config[stage.id]?.prompt ?? stage.defaultPrompt;
+        // 保存するときと同じく、空白だけの入力は選んでいないものとみなす
+        const themeModel = model.trim();
         const isExpanded = expandedStages[stage.id] ?? false;
-        const isCustomized = model !== "" || prompt !== stage.defaultPrompt;
+        const isCustomized =
+          themeModel !== "" || prompt !== stage.defaultPrompt;
         const inherited = modelSettings?.stages.find(
           ({ id }) => id === stage.id
         )?.inherited;
@@ -140,13 +143,15 @@ const PipelineConfigEditor: FC<PipelineConfigEditorProps> = ({
                       <ResolvedModelText
                         label="使われるモデル"
                         resolved={
-                          model ? { model, source: "theme" } : inherited
+                          themeModel
+                            ? { model: themeModel, source: "theme" }
+                            : inherited
                         }
                         systemConfigField="用途ごとのモデル"
                       />
                     </p>
                   )}
-                  {!model && inherited?.model && (
+                  {!themeModel && inherited?.model && (
                     <ModelNotices model={inherited.model} {...providerModels} />
                   )}
                   {hasModelSettingsError && (

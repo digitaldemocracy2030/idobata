@@ -126,6 +126,10 @@ describe("parseThemeInput - 不正な入力", () => {
       { pipelineConfig: { chat: { model: { $ne: "" } } } },
     ],
     [
+      "pipelineConfig の model が空",
+      { pipelineConfig: { chat: { model: " " } } },
+    ],
+    [
       "pipelineConfig の prompt が数値",
       { pipelineConfig: { chat: { prompt: 1 } } },
     ],

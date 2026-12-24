@@ -118,6 +118,10 @@ const parsePipelineConfig = (
         `pipelineConfig.${stage.id}.model は文字列で指定してください。`
       );
     }
+    // 空のモデルは実行時にエラーになるので、保存する前に断る。選ばないときは欄を送らない
+    if (model !== undefined && !model.trim()) {
+      return err(`pipelineConfig.${stage.id}.model は空にできません。`);
+    }
     if (prompt !== undefined && typeof prompt !== "string") {
       return err(
         `pipelineConfig.${stage.id}.prompt は文字列で指定してください。`

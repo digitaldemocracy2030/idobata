@@ -438,6 +438,21 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
     });
   });
 
+  test("空白だけの入力は、保存するときと同じく、選んでいないものとして表示する", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
+    await openExtractionStage(user);
+    await screen.findByText(/使われるモデル/);
+    await user.type(screen.getByLabelText("モデル"), "  ");
+
+    expect(
+      screen.getByText("使われるモデル: 社内-上位モデル（システム設定）")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("カスタム設定")).not.toBeInTheDocument();
+  });
+
   test("候補からモデルを選んで保存できる", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));

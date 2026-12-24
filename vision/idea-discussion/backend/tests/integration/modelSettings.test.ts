@@ -270,6 +270,28 @@ describe("使われるモデルの表示", () => {
 });
 
 describe("テーマの選択を消す", () => {
+  it("空のモデルは緊急修正でも断る", async () => {
+    const themeId = await createTheme(app, auth);
+    await (await api(app))
+      .post(`/api/themes/${themeId}/pipeline-config/emergency-update`)
+      .set("Authorization", auth)
+      .send({ stageId: "chat", model: " ", reason: "確認" })
+      .expect(400);
+  });
+
+  it("以前に保存された空のモデルは、実行がエラーになるので、使われるモデルを出さない", async () => {
+    await saveProvider("openai-compatible", { models: TIER_MODELS });
+    const themeId = await createTheme(app, auth);
+    await Theme.updateOne(
+      { _id: themeId },
+      { $set: { "pipelineConfig.chat": { model: "" } } }
+    );
+
+    const shown = findStage(await readModelSettings(themeId), "chat");
+    expect(shown).toMatchObject({ model: null, source: "unset" });
+    await expect(resolveStageConfig(themeId, "chat")).rejects.toThrow();
+  });
+
   it("緊急修正で model に null を送ると、システム設定に従う状態に戻し、プロンプトは残す", async () => {
     await saveProvider("openai-compatible", { models: TIER_MODELS });
     const themeId = await createTheme(app, auth, {

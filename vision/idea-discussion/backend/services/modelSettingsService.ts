@@ -39,6 +39,8 @@ export const describeStageModel = (
   themeModel: string | null | undefined
 ): ThemeResolvedModel => {
   const inherited = pickTierModel(registration, stage.tier, stage.defaultModel);
+  // 以前に保存された空のモデルは、実行時（resolveStageConfig）にエラーになる。使われないモデルを出さない
+  if (themeModel === "") return { model: null, source: "unset", inherited };
   return themeModel
     ? { model: themeModel, source: "theme", inherited }
     : { ...inherited, inherited };
