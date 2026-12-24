@@ -25,6 +25,7 @@ import type {
   ResolvedModel,
   Theme,
 } from "../../services/api/types";
+import type { ProviderModelsState } from "../model/useProviderModels";
 import ThemePipelinePanel from "./ThemePipelinePanel";
 
 vi.mock("../../services/api/apiClient", () => ({
@@ -67,6 +68,12 @@ const openExtractionStage = async (
   return screen.getByLabelText("プロンプト");
 };
 
+/** 接続先は OpenAI 互換で、一覧に2つのモデルがある */
+const providerModels: ProviderModelsState = {
+  providerKind: "openai-compatible",
+  list: { kind: "loaded", models: ["社内-上位モデル", "社内-標準モデル"] },
+};
+
 /** 抽出ステージで、テーマで選ばなかったときに使われるモデルを差し替える */
 const mockInheritedModel = (inherited: ResolvedModel) => {
   vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
@@ -99,7 +106,9 @@ describe("ThemePipelinePanel", () => {
         pipelineConfig: { extraction: { prompt: revisedPrompt } },
       })
     );
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
 
     const promptInput = await openExtractionStage(user);
     await user.clear(promptInput);
@@ -124,7 +133,9 @@ describe("ThemePipelinePanel", () => {
     vi.mocked(apiClient.updateTheme).mockResolvedValue(
       err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
     );
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
 
     const promptInput = await openExtractionStage(user);
     await user.clear(promptInput);
@@ -144,7 +155,9 @@ describe("ThemePipelinePanel", () => {
 
   test("公開中のテーマでは、通常の編集と保存はできない", async () => {
     const user = userEvent.setup();
-    render(<ThemePipelinePanel theme={activeTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
 
     const promptInput = await openExtractionStage(user);
 
@@ -164,7 +177,9 @@ describe("ThemePipelinePanel", () => {
         pipelineConfig: { extraction: { prompt: revisedPrompt } },
       })
     );
-    render(<ThemePipelinePanel theme={activeTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
 
     await openExtractionStage(user);
     // プロンプト欄の横の「緊急修正」（2つ目）を押す
@@ -199,7 +214,9 @@ describe("ThemePipelinePanel", () => {
       err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
     );
 
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
 
     expect(
       await screen.findByText(
@@ -219,7 +236,9 @@ describe("ThemePipelinePanel の保存中・読み込み失敗", () => {
         resolveUpdate = resolve;
       })
     );
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
 
     const promptInput = await openExtractionStage(user);
     await user.type(promptInput, "追記");
@@ -242,7 +261,9 @@ describe("ThemePipelinePanel の保存中・読み込み失敗", () => {
       err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
     );
 
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
     await screen.findByText(
       "パイプライン設定の読み込みに失敗しました。ページを再読み込みしてください。"
     );
@@ -269,7 +290,9 @@ describe("ThemePipelinePanel の緊急修正ダイアログ", () => {
 
   test("緊急修正はダイアログで開き、Esc キーで閉じられる", async () => {
     const user = userEvent.setup();
-    render(<ThemePipelinePanel theme={activeTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
 
     const dialog = await openPromptEmergencyDialog(user);
     expect(dialog).toBeInTheDocument();
@@ -291,7 +314,9 @@ describe("ThemePipelinePanel の緊急修正ダイアログ", () => {
         resolveEmergency = resolve;
       })
     );
-    render(<ThemePipelinePanel theme={activeTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
 
     const dialog = await openPromptEmergencyDialog(user);
     await user.type(
@@ -339,7 +364,9 @@ describe("ThemePipelinePanel の緊急修正ダイアログ", () => {
     vi.mocked(apiClient.emergencyUpdatePipelineConfig).mockResolvedValue(
       err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
     );
-    render(<ThemePipelinePanel theme={activeTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
 
     const dialog = await openPromptEmergencyDialog(user);
     const reasonInput = within(dialog).getByLabelText(/変更理由/);
@@ -368,7 +395,9 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
 
   test("テーマで選んでいなければ、コードの既定ではなく、システム設定のモデルを表示する", async () => {
     const user = userEvent.setup();
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
     await openExtractionStage(user);
 
     expect(
@@ -381,7 +410,12 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
   test("テーマで選んだモデルを表示し、「システム設定に従う」に戻して保存すると、選択を送らない", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
-    render(<ThemePipelinePanel theme={themeWithModel} />);
+    render(
+      <ThemePipelinePanel
+        providerModels={providerModels}
+        theme={themeWithModel}
+      />
+    );
     await openExtractionStage(user);
     expect(
       await screen.findByText(
@@ -389,7 +423,9 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
       )
     ).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("モデル"), "");
+    await user.click(
+      screen.getByRole("button", { name: "システム設定に従う" })
+    );
     expect(
       screen.getByText("使われるモデル: 社内-上位モデル（システム設定）")
     ).toBeInTheDocument();
@@ -402,10 +438,48 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
     });
   });
 
+  test("候補からモデルを選んで保存できる", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
+    await openExtractionStage(user);
+    await user.click(screen.getByLabelText("モデル"));
+    await user.click(screen.getByRole("option", { name: "社内-標準モデル" }));
+    await user.click(
+      screen.getByRole("button", { name: "AIパイプラインを保存" })
+    );
+
+    expect(apiClient.updateTheme).toHaveBeenCalledWith(draftTheme._id, {
+      pipelineConfig: { extraction: { model: "社内-標準モデル" } },
+    });
+  });
+
+  test("緊急修正で候補を開いているときの Esc は、候補だけを閉じる", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={activeTheme} />
+    );
+    await openExtractionStage(user);
+    await user.click(screen.getAllByRole("button", { name: "緊急修正" })[0]);
+    await user.click(screen.getByLabelText(/新しいモデル/));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "緊急修正" })
+    ).toBeInTheDocument();
+  });
+
   test("モデルが未登録なら、処理がエラーになることと、登録する場所を伝える", async () => {
     const user = userEvent.setup();
     mockInheritedModel({ model: null, source: "unset" });
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
     await openExtractionStage(user);
 
     expect(
@@ -420,7 +494,9 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
     vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
       err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
     );
-    render(<ThemePipelinePanel theme={draftTheme} />);
+    render(
+      <ThemePipelinePanel providerModels={providerModels} theme={draftTheme} />
+    );
     await openExtractionStage(user);
 
     expect(
@@ -435,11 +511,16 @@ describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
       ok(activeTheme)
     );
     render(
-      <ThemePipelinePanel theme={{ ...themeWithModel, status: "active" }} />
+      <ThemePipelinePanel
+        providerModels={providerModels}
+        theme={{ ...themeWithModel, status: "active" }}
+      />
     );
     await openExtractionStage(user);
     await user.click(screen.getAllByRole("button", { name: "緊急修正" })[0]);
-    await user.selectOptions(screen.getByLabelText(/新しいモデル/), "");
+    await user.click(
+      screen.getByRole("button", { name: "システム設定に従う" })
+    );
     await user.type(screen.getByLabelText(/変更理由/), "接続先を変えたため");
     await user.click(screen.getByRole("button", { name: "修正を適用" }));
 

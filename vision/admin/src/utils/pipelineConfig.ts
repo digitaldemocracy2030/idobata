@@ -27,8 +27,9 @@ export function stripDefaultsFromPipelineConfig(
     const stageDefault = defaults.find((d) => d.id === stageId);
     const customEntry: { model?: string; prompt?: string } = {};
 
-    if (stageConfig.model) {
-      customEntry.model = stageConfig.model;
+    const model = stageConfig.model?.trim();
+    if (model) {
+      customEntry.model = model;
     }
     if (
       stageConfig.prompt !== undefined &&

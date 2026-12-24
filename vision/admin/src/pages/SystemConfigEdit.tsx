@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FC, ReactNode } from "react";
 import OpenRouterUsageCard from "../components/dashboard/OpenRouterUsageCard";
+import ModelPicker from "../components/model/ModelPicker";
 import { useAuth } from "../contexts/AuthContext";
 import { apiClient } from "../services/api/apiClient";
 import type {
@@ -25,6 +26,7 @@ import type {
   SystemConfig,
   UpdateSystemConfigPayload,
 } from "../services/api/types";
+import type { ModelListResult } from "../utils/modelList";
 
 /** 接続先の種類と、画面に出す名前 */
 const PROVIDER_OPTIONS: { kind: LlmProviderKind; label: string }[] = [
@@ -55,7 +57,7 @@ const PROVIDER_HELP: Record<LlmProviderKind, ReactNode> = {
   "openai-compatible":
     "OpenAI と同じ形式の API の URL を入れてください（例: https://api.openai.com/v1）。",
   "azure-openai":
-    "リソースの URL を入れてください（例: https://<リソース名>.openai.azure.com）。モデルの欄にはデプロイ名を入れます。一覧を取れないときは、手で入力してください。",
+    "リソースの URL を入れてください（例: https://<リソース名>.openai.azure.com）。モデルの欄にはデプロイ名を入れます。",
 };
 
 /** 段と、画面に出す名前・使う処理 */
@@ -86,13 +88,6 @@ interface KeyNotice {
   kind: "saved" | "failed";
   message: string;
 }
-
-/** モデルの一覧の取得の結果 */
-type ListResult =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | { kind: "loaded"; models: string[] }
-  | { kind: "failed"; message: string };
 
 /** 画面全体の入力欄の値 */
 interface SettingsForms {
@@ -153,24 +148,6 @@ const embeddingTarget = (config: SystemConfig): string =>
           config.embedding.model,
         ]
   );
-
-/** 埋め込みのモデルの名前によく含まれる語（一覧の API は、モデルの種類を返さない接続先が多いため名前で見分ける） */
-const EMBEDDING_MODEL_NAME = /embed|voyage|bge-|gte-|\be5-|minilm/i;
-
-/** 一覧のうち、LLM のモデルの候補 */
-const llmModelsIn = (result: ListResult): string[] =>
-  result.kind === "loaded"
-    ? result.models.filter((model) => !EMBEDDING_MODEL_NAME.test(model))
-    : [];
-
-/** 一覧のうち、埋め込みのモデルの候補。名前で見分けられなければ（Azure のデプロイ名など）すべてを出す */
-const embeddingModelsIn = (result: ListResult): string[] => {
-  if (result.kind !== "loaded") return [];
-  const matched = result.models.filter((model) =>
-    EMBEDDING_MODEL_NAME.test(model)
-  );
-  return matched.length > 0 ? matched : result.models;
-};
 
 /** 空の欄は null（登録しない）にする */
 const toModelValue = (value: string): string | null => value.trim() || null;
@@ -352,7 +329,7 @@ interface ConnectionFieldsProps {
   onSaveKey: () => void;
   onDeleteKey?: () => void;
   keyNotice: KeyNotice | null;
-  listResult: ListResult;
+  listResult: ModelListResult;
   onListModels: () => void;
 }
 
@@ -466,8 +443,8 @@ const SystemConfigEdit: FC = () => {
   const { user } = useAuth();
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [forms, setForms] = useState<SettingsForms | null>(null);
-  const [llmList, setLlmList] = useState<ListResult>({ kind: "idle" });
-  const [embeddingList, setEmbeddingList] = useState<ListResult>({
+  const [llmList, setLlmList] = useState<ModelListResult>({ kind: "idle" });
+  const [embeddingList, setEmbeddingList] = useState<ModelListResult>({
     kind: "idle",
   });
   const [saving, setSaving] = useState(false);
@@ -529,7 +506,7 @@ const SystemConfigEdit: FC = () => {
   const changeConnection = (
     target: ConnectionTarget,
     nextForms: SettingsForms,
-    setResult: (result: ListResult) => void
+    setResult: (result: ModelListResult) => void
   ) => {
     connectionEdits.current[target] += 1;
     setResult({ kind: "idle" });
@@ -541,7 +518,7 @@ const SystemConfigEdit: FC = () => {
   const listModels = async (
     target: ConnectionTarget,
     form: ConnectionForm,
-    setResult: (result: ListResult) => void
+    setResult: (result: ModelListResult) => void
   ) => {
     const editsAtRequest = connectionEdits.current[target];
     setResult({ kind: "loading" });
@@ -552,7 +529,7 @@ const SystemConfigEdit: FC = () => {
     // 問い合わせた後で接続先を変えていれば、この結果は今の入力の接続先のものではないので出さない
     if (connectionEdits.current[target] !== editsAtRequest) return;
     result.match(
-      (data) => setResult({ kind: "loaded", models: data.models }),
+      (data) => setResult({ kind: "loaded", ...data }),
       (error) => setResult({ kind: "failed", message: error.message })
     );
   };
@@ -687,25 +664,9 @@ const SystemConfigEdit: FC = () => {
     ? isOpenRouter
     : forms.embedding.kind === "openrouter";
 
-  const llmModels = llmModelsIn(llmList);
-  const embeddingModels = embeddingModelsIn(
-    forms.embeddingUsesLlm ? llmList : embeddingList
-  );
-
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">システム設定</h1>
-
-      <datalist id="llm-model-options">
-        {llmModels.map((model) => (
-          <option key={model} value={model} />
-        ))}
-      </datalist>
-      <datalist id="embedding-model-options">
-        {embeddingModels.map((model) => (
-          <option key={model} value={model} />
-        ))}
-      </datalist>
 
       {config.unusedEnvNames.length > 0 && (
         <aside
@@ -766,19 +727,20 @@ const SystemConfigEdit: FC = () => {
                   >
                     {label}
                   </label>
-                  <input
+                  <ModelPicker
                     id={`model-${tier}`}
-                    type="text"
-                    list="llm-model-options"
                     value={forms.models[tier]}
-                    onChange={(e) =>
+                    onChange={(model) =>
                       setForms({
                         ...forms,
-                        models: { ...forms.models, [tier]: e.target.value },
+                        models: { ...forms.models, [tier]: model },
                       })
                     }
-                    className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-                    autoComplete="off"
+                    providerKind={forms.llm.kind}
+                    list={llmList}
+                    emptyLabel={
+                      isOpenRouter ? "処理ごとの既定のモデルを使う" : undefined
+                    }
                   />
                   <p className="text-xs text-gray-500 mt-1">{usage}</p>
                 </div>
@@ -848,16 +810,19 @@ const SystemConfigEdit: FC = () => {
                 >
                   埋め込みのモデル
                 </label>
-                <input
+                <ModelPicker
                   id="embedding-model"
-                  type="text"
-                  list="embedding-model-options"
+                  target="embedding"
                   value={forms.embeddingModel}
-                  onChange={(e) =>
-                    setForms({ ...forms, embeddingModel: e.target.value })
+                  onChange={(embeddingModel) =>
+                    setForms({ ...forms, embeddingModel })
                   }
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-                  autoComplete="off"
+                  providerKind={
+                    forms.embeddingUsesLlm
+                      ? forms.llm.kind
+                      : forms.embedding.kind
+                  }
+                  list={forms.embeddingUsesLlm ? llmList : embeddingList}
                 />
                 <p className="text-xs text-gray-500 mt-1">
                   OpenRouter

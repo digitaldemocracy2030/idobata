@@ -20,6 +20,7 @@ import type {
   ThemeDocument,
   ThemeDocumentList,
 } from "../../services/api/types";
+import type { ModelListResult } from "../../utils/modelList";
 import ThemeDocumentsPanel from "./ThemeDocumentsPanel";
 
 vi.mock("../../services/api/apiClient", () => ({
@@ -79,9 +80,31 @@ beforeEach(() => {
   );
 });
 
+/** 接続先のモデルの一覧。ソースガイドの作成に使うモデルの単価を含む */
+const MODEL_LIST: ModelListResult = {
+  kind: "loaded",
+  models: ["google/gemini-3.1-flash-lite"],
+  details: {
+    "google/gemini-3.1-flash-lite": {
+      name: "Gemini 3.1 Flash Lite",
+      inputUsdPerMillionTokens: 0.25,
+      outputUsdPerMillionTokens: 1.5,
+      contextLength: 1048576,
+      expirationDate: null,
+      isCandidate: true,
+    },
+  },
+};
+
 describe("一覧の表示", () => {
   test("資料のファイル名・文字数と、合計文字数・上限を表示すること", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     expect(await screen.findByText("就業規則.md")).toBeInTheDocument();
     expect(screen.getByText("28字")).toBeInTheDocument();
@@ -92,7 +115,13 @@ describe("一覧の表示", () => {
   test("資料が無いときは、その旨を表示すること", async () => {
     vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(ok(listOf([])));
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     expect(
       await screen.findByText("参考資料はまだ登録されていません。")
@@ -104,7 +133,13 @@ describe("一覧の表示", () => {
       err(new ApiError(ApiErrorType.SERVER_ERROR, "Internal Server Error"))
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "参考資料の読み込みに失敗しました。"
@@ -124,7 +159,13 @@ describe("下書きのテーマ", () => {
     vi.mocked(apiClient.uploadThemeDocument).mockResolvedValue(
       ok(addedDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
     // 準備: 添付後の一覧には、追加した資料が含まれる
     vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
@@ -143,7 +184,13 @@ describe("下書きのテーマ", () => {
   });
 
   test("ファイルを選ぶまで「資料を追加」は押せないこと", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(screen.getByRole("button", { name: "資料を追加" })).toBeDisabled();
@@ -159,7 +206,13 @@ describe("下書きのテーマ", () => {
         )
       )
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.upload(screen.getByLabelText("追加する資料"), historyFile);
@@ -177,7 +230,13 @@ describe("下書きのテーマ", () => {
     vi.mocked(apiClient.updateThemeDocument).mockResolvedValue(
       ok({ ...workRulesDocument, text: editedText })
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -208,7 +267,13 @@ describe("下書きのテーマ", () => {
     vi.mocked(apiClient.updateThemeDocument).mockResolvedValue(
       err(new ApiError(ApiErrorType.UNKNOWN_ERROR, conflictMessage, 409))
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -227,7 +292,13 @@ describe("下書きのテーマ", () => {
   test("削除を確認すると、理由なしで削除し、一覧を読み直すこと", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.deleteThemeDocument).mockResolvedValue(ok(undefined));
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
     // 準備: 削除後の一覧は空になる
     vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(ok(listOf([])));
@@ -255,7 +326,13 @@ describe("意見募集中のテーマ", () => {
     vi.mocked(apiClient.uploadThemeDocument).mockResolvedValue(
       ok(workRulesDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.upload(screen.getByLabelText("追加する資料"), historyFile);
@@ -279,7 +356,13 @@ describe("意見募集中のテーマ", () => {
     vi.mocked(apiClient.updateThemeDocument).mockResolvedValue(
       ok(workRulesDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -308,7 +391,13 @@ describe("意見募集中のテーマ", () => {
   test("削除では、変更理由を入力するまで削除できず、入力した理由を送ること", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.deleteThemeDocument).mockResolvedValue(ok(undefined));
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -339,7 +428,11 @@ describe.each(["closed", "archived"] as const)(
     test("資料のテキストは閲覧できるが、追加・編集・削除はできないこと", async () => {
       const user = userEvent.setup();
       render(
-        <ThemeDocumentsPanel themeId={THEME_ID} themeStatus={themeStatus} />
+        <ThemeDocumentsPanel
+          modelList={MODEL_LIST}
+          themeId={THEME_ID}
+          themeStatus={themeStatus}
+        />
       );
       await screen.findByText("就業規則.md");
 
@@ -382,7 +475,13 @@ describe("処理中の操作", () => {
     vi.mocked(apiClient.uploadThemeDocument).mockReturnValue(
       pendingUpload.promise
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.upload(screen.getByLabelText("追加する資料"), historyFile);
@@ -413,7 +512,13 @@ describe("処理中の操作", () => {
     vi.mocked(apiClient.uploadThemeDocument).mockResolvedValue(
       ok(addedDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     await user.upload(screen.getByLabelText("追加する資料"), historyFile);
     await user.click(screen.getByRole("button", { name: "資料を追加" }));
@@ -434,7 +539,13 @@ describe("処理中の操作", () => {
     vi.mocked(apiClient.updateThemeDocument).mockReturnValue(
       pendingSave.promise
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -471,7 +582,13 @@ describe("処理中の操作", () => {
     vi.mocked(apiClient.deleteThemeDocument).mockReturnValue(
       pendingDelete.promise
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -506,7 +623,13 @@ describe("ソースガイド（issue #200）", () => {
   });
 
   test("注意書きで、資料のテキストとソースガイドが参加者に公開されることを伝えること", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(
@@ -515,7 +638,13 @@ describe("ソースガイド（issue #200）", () => {
   });
 
   test("生成済みのソースガイドの要約と主なトピックを表示すること", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     expect(
       await screen.findByText("在宅勤務の日数を定めた規程です。")
@@ -539,7 +668,13 @@ describe("ソースガイド（issue #200）", () => {
         ok(listOf([withGuide({ sourceGuide: null, sourceGuideStatus })]))
       );
 
-      render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+      render(
+        <ThemeDocumentsPanel
+          modelList={MODEL_LIST}
+          themeId={THEME_ID}
+          themeStatus="draft"
+        />
+      );
 
       expect(await screen.findByText(message)).toBeInTheDocument();
     }
@@ -554,7 +689,13 @@ describe("ソースガイド（issue #200）", () => {
       )
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(
@@ -576,7 +717,13 @@ describe("ソースガイド（issue #200）", () => {
         ])
       )
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("ソースガイドを生成しています。");
 
     await user.click(screen.getByRole("button", { name: "再読み込み" }));
@@ -591,7 +738,13 @@ describe("ソースガイド（issue #200）", () => {
     vi.mocked(apiClient.regenerateThemeDocumentSourceGuide).mockResolvedValue(
       ok(withGuide({ sourceGuideStatus: "generating" }))
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
     vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
       ok(listOf([withGuide({ sourceGuideStatus: "generating" })]))
@@ -621,7 +774,13 @@ describe("ソースガイド（issue #200）", () => {
         )
       )
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -648,7 +807,13 @@ describe("ソースガイド（issue #200）", () => {
       )
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(
@@ -668,7 +833,13 @@ describe("ソースガイド（issue #200）", () => {
     vi.mocked(apiClient.updateThemeDocumentSourceGuide).mockResolvedValue(
       ok(workRulesDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -705,7 +876,13 @@ describe("ソースガイド（issue #200）", () => {
     vi.mocked(apiClient.updateThemeDocumentSourceGuide).mockResolvedValue(
       ok(workRulesDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="active" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="active"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -734,7 +911,13 @@ describe("ソースガイド（issue #200）", () => {
 
   test("要約が空、またはトピックが1つもないときは保存できないこと", async () => {
     const user = userEvent.setup();
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -747,7 +930,13 @@ describe("ソースガイド（issue #200）", () => {
   });
 
   test("意見募集を終えたテーマでは、ソースガイドを表示するが、編集も再生成もできないこと", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="closed" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="closed"
+      />
+    );
 
     expect(
       await screen.findByText("在宅勤務の日数を定めた規程です。")
@@ -770,7 +959,13 @@ describe("ソースガイド（issue #200）", () => {
         resolveRegenerate = resolve;
       }) as never
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -791,7 +986,13 @@ describe("ソースガイド（issue #200）", () => {
     vi.mocked(apiClient.updateThemeDocumentSourceGuide).mockResolvedValue(
       ok(workRulesDocument)
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     await user.click(
@@ -839,7 +1040,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
       ok(listOf([workRulesDocument, longGuidelineDocument]))
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     // Gemini 3.1 Flash Lite（入力 $0.25・出力 $1.50 / 100万トークン）:
     // 1.02 × 0.25 + 0.021 × 1.5 = 0.2865 → 約 $0.29
@@ -869,7 +1076,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
       )
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     expect(await screen.findByText(/費用の目安/)).toHaveTextContent(
       "$0.01 未満"
@@ -884,7 +1097,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
       })
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     const estimate = await screen.findByText(/費用の目安/);
     expect(estimate).toHaveTextContent("入力 約1,020,000 トークン");
@@ -905,7 +1124,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
     vi.mocked(apiClient.generateThemeDocumentSourceGuides).mockResolvedValue(
       ok({ documents: [generating] })
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     const button = await screen.findByRole("button", {
       name: "ソースガイドを作成（1件）",
     });
@@ -940,7 +1165,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
         )
       )
     );
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
 
     await user.click(
       await screen.findByRole("button", { name: "ソースガイドを作成（1件）" })
@@ -952,7 +1183,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
   });
 
   test("すべての資料のソースガイドが作成済みなら、一括作成のボタンを出さないこと", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(
@@ -965,7 +1202,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
       ok(listOf([longGuidelineDocument]))
     );
 
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="closed" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="closed"
+      />
+    );
     await screen.findByText("制度要領.pdf");
 
     expect(
@@ -974,7 +1217,13 @@ describe("ソースガイドの一括作成（issue #273）", () => {
   });
 
   test("公開前にソースガイドが必要なことを、説明で伝えること", async () => {
-    render(<ThemeDocumentsPanel themeId={THEME_ID} themeStatus="draft" />);
+    render(
+      <ThemeDocumentsPanel
+        modelList={MODEL_LIST}
+        themeId={THEME_ID}
+        themeStatus="draft"
+      />
+    );
     await screen.findByText("就業規則.md");
 
     expect(

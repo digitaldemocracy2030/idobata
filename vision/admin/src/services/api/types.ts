@@ -303,9 +303,26 @@ export interface ListProviderModelsPayload extends ConnectionPayload {
   target: "llm" | "embedding";
 }
 
+/** モデルの情報（OpenRouter だけ） */
+export interface ProviderModelDetail {
+  name: string;
+  /** 100万トークンあたりの単価（米ドル）。分からなければ null */
+  inputUsdPerMillionTokens: number | null;
+  outputUsdPerMillionTokens: number | null;
+  contextLength: number | null;
+  /** 提供終了の予定日（YYYY-MM-DD）。決まっていなければ null */
+  expirationDate: string | null;
+  /** 選択欄の候補に出すか */
+  isCandidate: boolean;
+}
+
 /** 接続先のモデルの一覧 */
 export interface ProviderModels {
   models: string[];
+  /** モデルごとの情報（OpenRouter だけ） */
+  details?: Record<string, ProviderModelDetail>;
+  /** 推奨のモデル（OpenRouter だけ） */
+  recommended?: { id: string; usage: string }[];
 }
 
 export interface VectorSearchResult {

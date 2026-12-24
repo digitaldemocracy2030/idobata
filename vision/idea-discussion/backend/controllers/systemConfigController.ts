@@ -15,6 +15,7 @@ import OpenAI from "openai";
 import {
   LLM_MODEL_TIERS,
   type LlmModelTier,
+  type LlmProviderKind,
   isLlmProviderKind,
 } from "../constants/llmProviders.js";
 import {
@@ -36,6 +37,7 @@ import {
   getOpenRouterCreditStatus,
   getOpenRouterUsage,
 } from "../services/openRouterKeyStatusService.js";
+import { describeOpenRouterModels } from "../services/openRouterModels.js";
 
 /** モデルの一覧の問い合わせのタイムアウト（ミリ秒） */
 const MODELS_LIST_TIMEOUT_MS = 15_000;
@@ -193,6 +195,7 @@ export const deleteOpenrouterApiKey = async (_req: Request, res: Response) => {
  */
 export const listProviderModels = async (req: Request, res: Response) => {
   let connection: { baseURL: string; apiKey: string };
+  let kind: LlmProviderKind;
   try {
     const body: unknown = req.body;
     if (
@@ -204,6 +207,7 @@ export const listProviderModels = async (req: Request, res: Response) => {
       );
     }
     const input = parseConnectionInput(body, "");
+    kind = input.kind;
     if (input.apiKey) {
       connection = {
         baseURL: connectionBaseURL(input.kind, input.baseUrl),
@@ -240,7 +244,11 @@ export const listProviderModels = async (req: Request, res: Response) => {
     });
     const page = await client.models.list();
     const models = page.data.map((model) => model.id).sort();
-    res.status(200).json({ models });
+    res.status(200).json({
+      models,
+      // OpenRouter は件数が多いので、選びやすいよう単価・終了日・推奨を添える（Issue #568）
+      ...(kind === "openrouter" ? describeOpenRouterModels(page.data) : {}),
+    });
   } catch (error) {
     // 応答とログには、キーを含みうるエラーの全体を出さない（種類と HTTP の状態だけ）
     const status = error instanceof OpenAI.APIError ? error.status : undefined;

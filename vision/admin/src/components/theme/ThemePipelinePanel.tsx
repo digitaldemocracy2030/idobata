@@ -18,6 +18,8 @@ import type {
   Theme,
 } from "../../services/api/types";
 import { THEME_STATUS_LABELS } from "../../utils/themeStatus";
+import ModelPicker from "../model/ModelPicker";
+import type { ProviderModelsState } from "../model/useProviderModels";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -27,7 +29,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import ModelOptions from "./ModelOptions";
 import PipelineConfigEditor from "./PipelineConfigEditor";
 import type { PipelineField } from "./PipelineConfigEditor";
 import { usePipelineConfig } from "./usePipelineConfig";
@@ -49,12 +50,15 @@ interface EmergencyDraft {
 interface ThemePipelinePanelProps {
   /** 編集するテーマ。status は保存済みのステータスとして扱う */
   theme: Theme;
+  /** 接続先の種類と、モデルの一覧（モデルの選択欄に使う） */
+  providerModels: ProviderModelsState;
   /** 保存・緊急修正に成功したときに呼ぶ（ほかのタブの、使われるモデルの表示を更新するため） */
   onSaved?: () => void;
 }
 
 const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
   theme,
+  providerModels,
   onSaved,
 }) => {
   const pipeline = usePipelineConfig(theme.pipelineConfig);
@@ -126,7 +130,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
       stageId: emergencyDraft.stageId,
       reason: emergencyDraft.reason,
       ...(emergencyDraft.field === "model"
-        ? { model: emergencyDraft.newValue || null }
+        ? { model: emergencyDraft.newValue.trim() || null }
         : { prompt: emergencyDraft.newValue }),
     };
 
@@ -188,6 +192,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
       <PipelineConfigEditor
         pipeline={pipeline}
         modelSettings={modelSettings.settings}
+        providerModels={providerModels}
         hasModelSettingsError={modelSettings.hasError}
         isLocked={isLocked || isSaving}
         onEmergencyEdit={
@@ -212,7 +217,18 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
         onOpenChange={handleEmergencyOpenChange}
       >
         {emergencyDraft && (
-          <DialogContent className="max-w-lg">
+          <DialogContent
+            className="max-w-lg"
+            onEscapeKeyDown={(e) => {
+              // モデルの候補を開いているときの Esc は、ダイアログではなく候補を閉じる
+              if (
+                e.target instanceof HTMLElement &&
+                e.target.getAttribute("aria-expanded") === "true"
+              ) {
+                e.preventDefault();
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle>緊急修正</DialogTitle>
               <DialogDescription>
@@ -229,17 +245,15 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
                 <span className="text-destructive ml-1">*</span>
               </label>
               {emergencyDraft.field === "model" ? (
-                <select
+                <ModelPicker
                   id="emergencyNewValue"
                   value={emergencyDraft.newValue}
-                  onChange={(e) =>
-                    updateEmergencyDraft({ newValue: e.target.value })
-                  }
+                  onChange={(newValue) => updateEmergencyDraft({ newValue })}
+                  providerKind={providerModels.providerKind}
+                  list={providerModels.list}
+                  emptyLabel="システム設定に従う"
                   disabled={isApplyingEmergency}
-                  className="w-full h-10 px-3 py-2 border border-input rounded-md bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <ModelOptions currentModel={emergencyDraft.newValue} />
-                </select>
+                />
               ) : (
                 <textarea
                   id="emergencyNewValue"
