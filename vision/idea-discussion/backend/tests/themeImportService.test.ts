@@ -171,6 +171,42 @@ describe("importThemeData", () => {
       expect(result.isOk()).toBe(true);
     });
 
+    test.each([
+      [
+        "チャットのプロンプトが無ければ、モデルを残して移す",
+        { chat: { model: "test/chat-model" } },
+        {
+          model: "test/chat-model",
+          prompt: "交通の困りごとから聞いてください",
+        },
+      ],
+      [
+        "チャットのプロンプトがあれば、それを残す",
+        { chat: { prompt: "バスの話から聞いてください" } },
+        { prompt: "バスの話から聞いてください" },
+      ],
+    ])(
+      "ファイルの customPrompt は pipelineConfig に入れる: %s",
+      async (_name, pipelineConfig, expectedChat) => {
+        (Theme.findOne as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+        (Theme.create as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+        mockAllInsertMany();
+        const exportData = createMinimalExportData();
+        exportData.theme.customPrompt = "交通の困りごとから聞いてください";
+        exportData.theme.pipelineConfig = pipelineConfig;
+
+        const result = await importThemeData(exportData);
+
+        expect(result.isOk()).toBe(true);
+        const [[created]] = vi.mocked(Theme.create).mock
+          .calls[0] as unknown as [
+          [{ pipelineConfig: Map<string, unknown>; customPrompt?: string }],
+        ];
+        expect(created.pipelineConfig.get("chat")).toEqual(expectedChat);
+        expect(created).not.toHaveProperty("customPrompt");
+      }
+    );
+
     test("インポートされたテーマは常に draft ステータスで作成される", async () => {
       // 準備: エクスポート元が closed でも、インポート先では draft になる
       const mockThemeId = new Types.ObjectId();

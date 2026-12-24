@@ -4,6 +4,7 @@
  * 目的: MongoDB に接続し、Express アプリ（app.ts）と Socket.IO サーバーを起動する。
  * 注意: MongoDB 接続後に既存テーマの status フィールドを一度だけマイグレーションし、
  *       廃止した slug の一意インデックス（slug_1）が残っていれば消す。
+ *       v1.0 の「AI プロンプト」（customPrompt）は、pipelineConfig に移す。
  *       DB に LLM の設定が無ければ、.env の LLM・埋め込みの設定を1回だけ取り込む（Issue #552）。
  *       WebSocket のみに限定し polling フォールバックを無効化している（スケール性能上の理由）。
  *       ルートやミドルウェアは app.ts に足す。このファイルは読み込むだけで DB につなぎ、ポートを開く。
@@ -22,6 +23,7 @@ import {
   authorizeThreadSubscription,
   initSocketService,
 } from "./services/socketService.js";
+import { migrateLegacyCustomPrompt } from "./utils/convertLegacyCustomPrompt.js";
 import {
   LEGACY_THEME_SLUG_INDEX_NAME,
   dropLegacyThemeSlugIndex,
@@ -77,6 +79,14 @@ try {
   if (await dropLegacyThemeSlugIndex(Theme.collection)) {
     console.log(
       `[Migration] テーマの廃止したインデックス ${LEGACY_THEME_SLUG_INDEX_NAME} を削除しました`
+    );
+  }
+
+  // v1.0 の「AI プロンプト」を、管理画面の「AIパイプライン」で見て直せるように移す
+  const prompts = await migrateLegacyCustomPrompt(Theme.collection);
+  if (prompts.moved + prompts.removed > 0) {
+    console.log(
+      `[Migration] テーマの AI プロンプト（customPrompt）を、AIパイプラインのチャットの設定に移しました: 移した=${prompts.moved}, 使われていないので消した=${prompts.removed}`
     );
   }
 } catch (err) {
