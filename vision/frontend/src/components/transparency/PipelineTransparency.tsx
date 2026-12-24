@@ -43,6 +43,22 @@ function groupChangeLogs(changeLogs: ChangeLog[]): ChangeLog[][] {
   return groups;
 }
 
+/** 前後のモデルが同じ変更を 1 行にまとめる（処理の数だけ同じ行が並ばないようにする） */
+function summarizeModelChanges(
+  logs: ChangeLog[]
+): { modelChange: string; stageIds: string[] }[] {
+  const stageIdsByChange = new Map<string, string[]>();
+  for (const log of logs) {
+    const modelChange = `${log.previousModel ?? "モデル未設定"} → ${log.newModel ?? "モデル未設定"}`;
+    const stageIds = stageIdsByChange.get(modelChange) ?? [];
+    stageIdsByChange.set(modelChange, [...stageIds, log.stageId]);
+  }
+  return [...stageIdsByChange].map(([modelChange, stageIds]) => ({
+    modelChange,
+    stageIds,
+  }));
+}
+
 /**
  * パイプライン設定の変更ログを表示するコンポーネント
  */
@@ -71,18 +87,18 @@ function ChangeLogSection({
             >
               <p className="font-medium text-zinc-800 mb-1">
                 [{new Date(log.changedAt).toLocaleString("ja-JP")}]{" "}
-                {isSystem ? "使用モデルの変更" : `${log.stageId} ステージ`}
+                {isSystem ? "使用モデルの変更" : stageName(log.stageId)}
               </p>
               <p className="text-zinc-600">理由: {log.reason}</p>
               {isSystem && (
                 <ul className="mt-1 list-disc pl-5 break-words">
-                  {logs.map((change) => (
-                    <li key={change.stageId}>
-                      {stageName(change.stageId)}:{" "}
-                      {change.previousModel ?? "モデル未設定"} →{" "}
-                      {change.newModel ?? "モデル未設定"}
-                    </li>
-                  ))}
+                  {summarizeModelChanges(logs).map(
+                    ({ modelChange, stageIds }) => (
+                      <li key={modelChange}>
+                        {modelChange}（{stageIds.map(stageName).join("、")}）
+                      </li>
+                    )
+                  )}
                 </ul>
               )}
             </li>
