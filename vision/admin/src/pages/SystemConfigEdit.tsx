@@ -4,14 +4,17 @@
  * 目的: LLM と埋め込みの接続先（OpenRouter・OpenAI 互換・Azure OpenAI）、API キー、
  *       段（標準・上位・図表）ごとのモデルを、admin 画面から登録・変更する（Issue #552）。
  * 注意: API キーの実値はサーバーから返されない。末尾だけを表示する。
- *       キーの欄を空のまま保存すると、登録済みのキーを変えない。接続先の種類か URL を変えるときは、
+ *       登録済みのキーは「設定済み」と出し、「再設定」を押すまで入力欄を出さない（空欄だと未設定に見えるため）。
+ *       キーは欄の横のボタンで接続先と一緒に保存でき、そのとき、ほかの欄の未保存の入力は残す。
+ *       キーを入れずに保存すると、登録済みのキーを変えない。接続先の種類か URL を変えるときは、
  *       キーを入れ直さないとサーバーが保存を断る（登録済みのキーを別の送り先へ送らないため）。
- *       「モデルの一覧を取得」は、入力した接続先に問い合わせ、モデルの欄の候補にする（接続の確認も兼ねる）。
+ *       モデルの一覧は、画面を開いたときと保存した後に、保存済みの接続先から自動で取り、モデルの欄の候補にする。
+ *       「モデルの一覧を取得」は、入力中の接続先に問い合わせる（保存する前の接続の確認も兼ねる）。
  *       admin には、接続先が OpenRouter のとき OpenRouter API の利用状況も表示する（issue #256）。
  */
 
 import { useEffect, useRef, useState } from "react";
-import type { FC } from "react";
+import type { FC, ReactNode } from "react";
 import OpenRouterUsageCard from "../components/dashboard/OpenRouterUsageCard";
 import { useAuth } from "../contexts/AuthContext";
 import { apiClient } from "../services/api/apiClient";
@@ -34,9 +37,21 @@ const PROVIDER_OPTIONS: { kind: LlmProviderKind; label: string }[] = [
 ];
 
 /** 種類ごとの、URL とモデルの入れ方の説明 */
-const PROVIDER_HELP: Record<LlmProviderKind, string> = {
-  openrouter:
-    "OpenRouter（https://openrouter.ai/）で API キーを取得してください。URL は要りません。",
+const PROVIDER_HELP: Record<LlmProviderKind, ReactNode> = {
+  openrouter: (
+    <>
+      <a
+        href="https://openrouter.ai/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-blue-600 hover:underline"
+      >
+        OpenRouter
+        <span className="sr-only">（新しいタブで開く）</span>
+      </a>{" "}
+      で API キーを取得してください。
+    </>
+  ),
   "openai-compatible":
     "OpenAI と同じ形式の API の URL を入れてください（例: https://api.openai.com/v1）。",
   "azure-openai":
@@ -58,7 +73,18 @@ const TIER_FIELDS: { tier: LlmModelTier; label: string; usage: string }[] = [
 interface ConnectionForm {
   kind: LlmProviderKind;
   baseUrl: string;
-  apiKey: string;
+  /** 入力中のキー。null は、入れ直さない（登録済みのキーのまま） */
+  apiKey: string | null;
+}
+
+/** 接続先の区別 */
+type ConnectionTarget = "llm" | "embedding";
+
+/** キーの保存の結果（キーの欄のそばに出す） */
+interface KeyNotice {
+  target: ConnectionTarget;
+  kind: "saved" | "failed";
+  message: string;
 }
 
 /** モデルの一覧の取得の結果 */
@@ -68,12 +94,21 @@ type ListResult =
   | { kind: "loaded"; models: string[] }
   | { kind: "failed"; message: string };
 
+/** 画面全体の入力欄の値 */
+interface SettingsForms {
+  llm: ConnectionForm;
+  models: Record<LlmModelTier, string>;
+  embeddingUsesLlm: boolean;
+  embedding: ConnectionForm;
+  embeddingModel: string;
+}
+
 /** 保存済みの設定から、入力欄の値を作る */
-const toForms = (config: SystemConfig) => ({
+const toForms = (config: SystemConfig): SettingsForms => ({
   llm: {
     kind: config.llm.kind,
     baseUrl: config.llm.baseUrl ?? "",
-    apiKey: "",
+    apiKey: null,
   },
   models: {
     standard: config.models.standard ?? "",
@@ -84,17 +119,25 @@ const toForms = (config: SystemConfig) => ({
   embedding: {
     kind: config.embedding.kind ?? "openai-compatible",
     baseUrl: config.embedding.baseUrl ?? "",
-    apiKey: "",
+    apiKey: null,
   },
   embeddingModel: config.embedding.model ?? "",
 });
 
 /** 入力欄の値から、送る接続先を作る（キーが空なら送らない＝登録済みのキーのまま） */
-const toConnectionPayload = (form: ConnectionForm): ConnectionPayload => ({
-  kind: form.kind,
-  ...(form.kind === "openrouter" ? {} : { baseUrl: form.baseUrl.trim() }),
-  ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
-});
+const toConnectionPayload = (form: ConnectionForm): ConnectionPayload => {
+  const apiKey = form.apiKey?.trim();
+  return {
+    kind: form.kind,
+    ...(form.kind === "openrouter" ? {} : { baseUrl: form.baseUrl.trim() }),
+    ...(apiKey ? { apiKey } : {}),
+  };
+};
+
+/** 入力中の接続先（種類・URL）が、保存済みのものと同じか。同じときだけ、登録済みのキーを使える */
+const isSameConnection = (form: ConnectionForm, saved: ConnectionForm) =>
+  form.kind === saved.kind &&
+  (form.kind === "openrouter" || form.baseUrl.trim() === saved.baseUrl);
 
 /**
  * 埋め込みに実際に使う接続先とモデル（変わったかどうかの比較に使う）
@@ -111,20 +154,204 @@ const embeddingTarget = (config: SystemConfig): string =>
         ]
   );
 
+/** 埋め込みのモデルの名前によく含まれる語（一覧の API は、モデルの種類を返さない接続先が多いため名前で見分ける） */
+const EMBEDDING_MODEL_NAME = /embed|voyage|bge-|gte-|\be5-|minilm/i;
+
+/** 一覧のうち、LLM のモデルの候補 */
+const llmModelsIn = (result: ListResult): string[] =>
+  result.kind === "loaded"
+    ? result.models.filter((model) => !EMBEDDING_MODEL_NAME.test(model))
+    : [];
+
+/** 一覧のうち、埋め込みのモデルの候補。名前で見分けられなければ（Azure のデプロイ名など）すべてを出す */
+const embeddingModelsIn = (result: ListResult): string[] => {
+  if (result.kind !== "loaded") return [];
+  const matched = result.models.filter((model) =>
+    EMBEDDING_MODEL_NAME.test(model)
+  );
+  return matched.length > 0 ? matched : result.models;
+};
+
 /** 空の欄は null（登録しない）にする */
 const toModelValue = (value: string): string | null => value.trim() || null;
 
+interface ApiKeyFieldProps {
+  idPrefix: ConnectionTarget;
+  labelPrefix: string;
+  value: string | null;
+  onChange: (value: string | null) => void;
+  /** 今の接続先で使える、登録済みのキーの末尾。無ければ null */
+  savedKeyMasked: string | null;
+  savedKeyUnreadable: boolean;
+  /** キーは登録済みだが、接続先を変えたので使えない */
+  connectionChanged: boolean;
+  onSave: () => void;
+  /** 登録済みのキーの削除。削除できない接続先（埋め込み）では渡さない */
+  onDelete?: () => void;
+  notice: KeyNotice | null;
+}
+
+/** API キーの欄。登録済みなら状態だけを出し、「再設定」を押すと入力欄を開く */
+const ApiKeyField: FC<ApiKeyFieldProps> = ({
+  idPrefix,
+  labelPrefix,
+  value,
+  onChange,
+  savedKeyMasked,
+  savedKeyUnreadable,
+  connectionChanged,
+  onSave,
+  onDelete,
+  notice,
+}) => {
+  const inputId = `${idPrefix}-api-key`;
+  const label = `${labelPrefix} API キー`;
+  // LLM と埋め込みに同じ欄があるので、画面には「API キー」だけを出し、どちらの欄かは読み上げで伝える
+  const visibleLabel = (
+    <>
+      <span className="sr-only">{labelPrefix} </span>API キー
+    </>
+  );
+  const showsSavedKey = savedKeyMasked !== null && value === null;
+  const canSave = Boolean(value?.trim());
+  const deleteButton = onDelete && (
+    <button
+      type="button"
+      onClick={onDelete}
+      aria-label={`${label}を削除`}
+      className="bg-red-100 text-red-700 px-3 py-2 rounded text-sm hover:bg-red-200 disabled:opacity-50"
+    >
+      削除
+    </button>
+  );
+
+  return (
+    <div>
+      {showsSavedKey ? (
+        <>
+          <p className="text-sm font-medium text-gray-700 mb-1">
+            {visibleLabel}
+          </p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="bg-green-100 text-green-800 px-2 py-1 rounded text-xs font-medium">
+              設定済み
+            </span>
+            <span className="font-mono bg-gray-100 px-3 py-2 rounded text-sm">
+              {savedKeyMasked}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChange("")}
+              aria-label={`${label}を再設定`}
+              className="bg-gray-200 text-gray-700 px-3 py-2 rounded text-sm hover:bg-gray-300 disabled:opacity-50"
+            >
+              再設定
+            </button>
+            {deleteButton}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center gap-2 mb-1">
+            <label
+              htmlFor={inputId}
+              className="block text-sm font-medium text-gray-700"
+            >
+              {visibleLabel}
+            </label>
+            {savedKeyMasked === null &&
+              !savedKeyUnreadable &&
+              !connectionChanged && (
+                <span className="bg-yellow-100 text-yellow-900 px-2 py-0.5 rounded text-xs font-medium">
+                  未設定
+                </span>
+              )}
+          </div>
+          {savedKeyUnreadable && (
+            <p className="text-xs text-red-700 mb-1" role="alert">
+              保存済みの API キーを復号できません。SYSTEM_CONFIG_ENCRYPTION_KEY
+              が変わった可能性があります。キーを入れ直してください。
+            </p>
+          )}
+          {connectionChanged && (
+            <p className="text-xs text-gray-600 mb-1">
+              プロバイダーか URL を変えたので、API キーを入れてください。
+            </p>
+          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            <input
+              id={inputId}
+              type="password"
+              value={value ?? ""}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  canSave
+                ) {
+                  onSave();
+                }
+              }}
+              placeholder="API キーを入力"
+              className="flex-1 min-w-48 border border-gray-300 rounded px-3 py-2 text-sm font-mono"
+              autoComplete="off"
+              // biome-ignore lint/a11y/noAutofocus: 「再設定」を押した直後だけ、続けて入力できるようにする
+              autoFocus={value !== null}
+            />
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={!canSave}
+              aria-label={`${label}を保存`}
+              className="bg-blue-600 text-white px-4 py-2 rounded text-sm hover:bg-blue-700 disabled:opacity-50"
+            >
+              保存
+            </button>
+            {savedKeyMasked !== null && (
+              <button
+                type="button"
+                onClick={() => onChange(null)}
+                className="bg-gray-200 text-gray-700 px-3 py-2 rounded text-sm hover:bg-gray-300 disabled:opacity-50"
+              >
+                キャンセル
+              </button>
+            )}
+            {savedKeyUnreadable && deleteButton}
+          </div>
+          <p className="text-xs text-gray-500 mt-1">
+            「保存」で、上のプロバイダーの設定と API キーを保存します。
+          </p>
+        </>
+      )}
+      {notice && (
+        <p
+          className={`text-sm mt-1 ${notice.kind === "saved" ? "text-green-700" : "text-red-700"}`}
+          role={notice.kind === "saved" ? "status" : "alert"}
+        >
+          {notice.message}
+        </p>
+      )}
+    </div>
+  );
+};
+
 interface ConnectionFieldsProps {
   /** 要素の id の接頭辞 */
-  idPrefix: "llm" | "embedding";
-  /** ラベルの接頭辞（「LLM の」「埋め込みの」） */
+  idPrefix: ConnectionTarget;
+  /** 読み上げ用のラベルの接頭辞（「LLM の」「埋め込みの」） */
   labelPrefix: string;
   value: ConnectionForm;
   onChange: (value: ConnectionForm) => void;
+  /** 保存済みの接続先 */
+  savedConnection: ConnectionForm;
   /** 登録済みのキーの末尾。この接続先にキーが無ければ null */
   savedKeyMasked: string | null;
   /** 登録済みのキーを復号できない */
   savedKeyUnreadable: boolean;
+  onSaveKey: () => void;
+  onDeleteKey?: () => void;
+  keyNotice: KeyNotice | null;
   listResult: ListResult;
   onListModels: () => void;
 }
@@ -135,8 +362,12 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
   labelPrefix,
   value,
   onChange,
+  savedConnection,
   savedKeyMasked,
   savedKeyUnreadable,
+  onSaveKey,
+  onDeleteKey,
+  keyNotice,
   listResult,
   onListModels,
 }) => (
@@ -146,7 +377,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
         htmlFor={`${idPrefix}-kind`}
         className="block text-sm font-medium text-gray-700 mb-1"
       >
-        {labelPrefix}接続先の種類
+        {idPrefix === "llm" ? "LLM プロバイダー" : "埋め込みのプロバイダー"}
       </label>
       <select
         id={`${idPrefix}-kind`}
@@ -171,7 +402,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
           htmlFor={`${idPrefix}-base-url`}
           className="block text-sm font-medium text-gray-700 mb-1"
         >
-          {labelPrefix}接続先の URL
+          <span className="sr-only">{labelPrefix}</span>接続先の URL
         </label>
         <input
           id={`${idPrefix}-base-url`}
@@ -191,39 +422,22 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
       </div>
     )}
 
-    <div>
-      <label
-        htmlFor={`${idPrefix}-api-key`}
-        className="block text-sm font-medium text-gray-700 mb-1"
-      >
-        {`${labelPrefix} API キー`}
-      </label>
-      {savedKeyMasked && (
-        <p className="text-xs text-gray-600 mb-1 font-mono">
-          登録済みのキー: {savedKeyMasked}
-        </p>
-      )}
-      {savedKeyUnreadable && (
-        <p className="text-xs text-red-700 mb-1" role="alert">
-          保存済みの API キーを復号できません。SYSTEM_CONFIG_ENCRYPTION_KEY
-          が変わった可能性があります。キーを入れ直してください。
-        </p>
-      )}
-      <input
-        id={`${idPrefix}-api-key`}
-        type="password"
-        value={value.apiKey}
-        onChange={(e) => onChange({ ...value, apiKey: e.target.value })}
-        placeholder={
-          savedKeyMasked ? "変えないときは空欄のまま" : "API キーを入力"
-        }
-        className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-        autoComplete="off"
-      />
-      <p className="text-xs text-gray-500 mt-1">
-        接続先の種類か URL を変えるときは、API キーも入れ直してください。
-      </p>
-    </div>
+    <ApiKeyField
+      idPrefix={idPrefix}
+      labelPrefix={labelPrefix}
+      value={value.apiKey}
+      onChange={(apiKey) => onChange({ ...value, apiKey })}
+      savedKeyMasked={
+        isSameConnection(value, savedConnection) ? savedKeyMasked : null
+      }
+      savedKeyUnreadable={savedKeyUnreadable}
+      connectionChanged={
+        savedKeyMasked !== null && !isSameConnection(value, savedConnection)
+      }
+      onSave={onSaveKey}
+      onDelete={onDeleteKey}
+      notice={keyNotice}
+    />
 
     <div>
       <button
@@ -232,7 +446,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
         disabled={listResult.kind === "loading"}
         className="bg-gray-200 text-gray-700 px-3 py-2 rounded text-sm hover:bg-gray-300 disabled:opacity-50"
       >
-        {labelPrefix}モデルの一覧を取得
+        <span className="sr-only">{labelPrefix}</span>モデルの一覧を取得
       </button>
       <p className="text-sm mt-1" aria-live="polite">
         {listResult.kind === "loading" && "問い合わせています…"}
@@ -244,12 +458,6 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
           {listResult.message}
         </p>
       )}
-      <datalist id={`${idPrefix}-model-options`}>
-        {listResult.kind === "loaded" &&
-          listResult.models.map((model) => (
-            <option key={model} value={model} />
-          ))}
-      </datalist>
     </div>
   </div>
 );
@@ -257,7 +465,7 @@ const ConnectionFields: FC<ConnectionFieldsProps> = ({
 const SystemConfigEdit: FC = () => {
   const { user } = useAuth();
   const [config, setConfig] = useState<SystemConfig | null>(null);
-  const [forms, setForms] = useState<ReturnType<typeof toForms> | null>(null);
+  const [forms, setForms] = useState<SettingsForms | null>(null);
   const [llmList, setLlmList] = useState<ListResult>({ kind: "idle" });
   const [embeddingList, setEmbeddingList] = useState<ListResult>({
     kind: "idle",
@@ -267,6 +475,7 @@ const SystemConfigEdit: FC = () => {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [keyNotice, setKeyNotice] = useState<KeyNotice | null>(null);
   const [needsEmbeddingRebuild, setNeedsEmbeddingRebuild] = useState(false);
   /**
    * 接続先の入力を変えた回数（LLM・埋め込みごと）。
@@ -275,21 +484,25 @@ const SystemConfigEdit: FC = () => {
   const connectionEdits = useRef({ llm: 0, embedding: 0 });
 
   /**
-   * モデルの一覧の結果を消し、問い合わせ中の応答も出さないようにする
-   * 保存・削除で保存済みの接続先やキーが変わると、前に確かめた結果は今の設定のものではなくなるため
+   * 保存済みの接続先のモデルの一覧を取り直す
+   * 前に確かめた結果は今の設定のものではないので消し、問い合わせ中の応答も出さないようにする。
+   * 使えるキーが無ければ、消すだけにする
    */
-  const resetModelLists = () => {
-    connectionEdits.current.llm += 1;
-    connectionEdits.current.embedding += 1;
-    setLlmList({ kind: "idle" });
-    setEmbeddingList({ kind: "idle" });
+  const reloadModelList = (target: ConnectionTarget, saved: SystemConfig) => {
+    const setResult = target === "llm" ? setLlmList : setEmbeddingList;
+    connectionEdits.current[target] += 1;
+    setResult({ kind: "idle" });
+    if (target === "embedding" && saved.embedding.useLlmConnection) return;
+    if (!saved[target].hasApiKey || saved[target].apiKeyUnreadable) return;
+    void listModels(target, toForms(saved)[target], setResult);
   };
 
   /** サーバーが返した設定で、表示と入力欄を作り直す */
   const applyConfig = (next: SystemConfig) => {
     setConfig(next);
     setForms(toForms(next));
-    resetModelLists();
+    reloadModelList("llm", next);
+    reloadModelList("embedding", next);
   };
 
   useEffect(() => {
@@ -314,18 +527,19 @@ const SystemConfigEdit: FC = () => {
    * 確かめた接続先と違うものになるので、一覧の結果（接続できた・候補）を消す
    */
   const changeConnection = (
-    target: "llm" | "embedding",
-    nextForms: NonNullable<typeof forms>,
+    target: ConnectionTarget,
+    nextForms: SettingsForms,
     setResult: (result: ListResult) => void
   ) => {
     connectionEdits.current[target] += 1;
     setResult({ kind: "idle" });
+    setKeyNotice(null);
     setForms(nextForms);
   };
 
   /** 入力した接続先のモデルの一覧を取る */
   const listModels = async (
-    target: "llm" | "embedding",
+    target: ConnectionTarget,
     form: ConnectionForm,
     setResult: (result: ListResult) => void
   ) => {
@@ -343,11 +557,58 @@ const SystemConfigEdit: FC = () => {
     );
   };
 
+  /** 埋め込みの接続先かモデルが変わると、以前の埋め込みは検索に使えないので作り直しを案内する */
+  const noticeEmbeddingChange = (
+    previous: SystemConfig | null,
+    next: SystemConfig
+  ) => {
+    if (previous && embeddingTarget(previous) !== embeddingTarget(next)) {
+      setNeedsEmbeddingRebuild(true);
+    }
+  };
+
+  /** 接続先と API キーだけを保存する（ほかの欄の未保存の入力は残す） */
+  const handleSaveKey = async (target: ConnectionTarget) => {
+    if (!forms) return;
+    setSaving(true);
+    setActionError(null);
+    setSavedMessage(null);
+    setKeyNotice(null);
+    const connection = toConnectionPayload(forms[target]);
+    const result = await apiClient.updateSystemConfig(
+      target === "llm"
+        ? { llm: connection }
+        : { embedding: { useLlmConnection: false, ...connection } }
+    );
+    result.match(
+      (data) => {
+        noticeEmbeddingChange(config, data);
+        setConfig(data);
+        setForms({ ...forms, [target]: toForms(data)[target] });
+        reloadModelList(target, data);
+        setKeyNotice({
+          target,
+          kind: "saved",
+          message: "API キーを保存しました。",
+        });
+      },
+      (error) => {
+        setKeyNotice({
+          target,
+          kind: "failed",
+          message: `保存に失敗しました: ${error.message}`,
+        });
+      }
+    );
+    setSaving(false);
+  };
+
   const handleSave = async () => {
     if (!forms) return;
     setSaving(true);
     setActionError(null);
     setSavedMessage(null);
+    setKeyNotice(null);
 
     const payload: UpdateSystemConfigPayload = {
       llm: toConnectionPayload(forms.llm),
@@ -367,14 +628,10 @@ const SystemConfigEdit: FC = () => {
             model: toModelValue(forms.embeddingModel),
           },
     };
-    const previous = config;
     const result = await apiClient.updateSystemConfig(payload);
     result.match(
       (data) => {
-        // 埋め込みの接続先かモデルが変わると、以前の埋め込みは検索に使えないので作り直しを案内する
-        if (previous && embeddingTarget(previous) !== embeddingTarget(data)) {
-          setNeedsEmbeddingRebuild(true);
-        }
+        noticeEmbeddingChange(config, data);
         applyConfig(data);
         setSavedMessage("保存しました。");
       },
@@ -397,12 +654,13 @@ const SystemConfigEdit: FC = () => {
     setDeleting(true);
     setActionError(null);
     setSavedMessage(null);
+    setKeyNotice(null);
     const result = await apiClient.deleteSystemConfig();
     result.match(
       // キーの表示と一覧の結果だけを変え、保存していないほかの欄の入力は残す
       (data) => {
         setConfig(data);
-        resetModelLists();
+        reloadModelList("llm", data);
       },
       (error) => {
         setActionError(`削除に失敗しました: ${error.message}`);
@@ -423,14 +681,31 @@ const SystemConfigEdit: FC = () => {
     return <div className="text-center py-4">読み込み中...</div>;
   }
 
+  const savedForms = toForms(config);
   const isOpenRouter = forms.llm.kind === "openrouter";
   const embeddingIsOpenRouter = forms.embeddingUsesLlm
     ? isOpenRouter
     : forms.embedding.kind === "openrouter";
 
+  const llmModels = llmModelsIn(llmList);
+  const embeddingModels = embeddingModelsIn(
+    forms.embeddingUsesLlm ? llmList : embeddingList
+  );
+
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">システム設定</h1>
+
+      <datalist id="llm-model-options">
+        {llmModels.map((model) => (
+          <option key={model} value={model} />
+        ))}
+      </datalist>
+      <datalist id="embedding-model-options">
+        {embeddingModels.map((model) => (
+          <option key={model} value={model} />
+        ))}
+      </datalist>
 
       {config.unusedEnvNames.length > 0 && (
         <aside
@@ -454,7 +729,7 @@ const SystemConfigEdit: FC = () => {
         {/* 保存・削除の応答を待つ間は入力させない（応答で入力欄を作り直すので、その間の入力が消えるため） */}
         <fieldset disabled={saving || deleting} className="space-y-8">
           <section>
-            <h2 className="text-lg font-semibold mb-3">LLM の接続先</h2>
+            <h2 className="text-lg font-semibold mb-3">LLM</h2>
             <ConnectionFields
               idPrefix="llm"
               labelPrefix="LLM の"
@@ -462,21 +737,15 @@ const SystemConfigEdit: FC = () => {
               onChange={(llm) =>
                 changeConnection("llm", { ...forms, llm }, setLlmList)
               }
+              savedConnection={savedForms.llm}
               savedKeyMasked={config.llm.apiKeyMasked}
               savedKeyUnreadable={config.llm.apiKeyUnreadable}
+              onSaveKey={() => handleSaveKey("llm")}
+              onDeleteKey={handleDeleteKey}
+              keyNotice={keyNotice?.target === "llm" ? keyNotice : null}
               listResult={llmList}
               onListModels={() => listModels("llm", forms.llm, setLlmList)}
             />
-            {config.llm.hasApiKey && (
-              <button
-                type="button"
-                onClick={handleDeleteKey}
-                disabled={deleting}
-                className="mt-3 bg-red-100 text-red-700 px-3 py-2 rounded text-sm hover:bg-red-200 disabled:opacity-50"
-              >
-                {deleting ? "削除中..." : "LLM の API キーを削除"}
-              </button>
-            )}
           </section>
 
           <section>
@@ -484,9 +753,9 @@ const SystemConfigEdit: FC = () => {
             <p className="text-xs text-gray-500 mb-3">
               {isOpenRouter
                 ? "空欄の用途は、処理ごとの既定のモデルを使います。"
-                : "OpenRouter 以外の接続先では、3 つとも登録してください。登録していない用途の処理は、エラーで止まります。"}
+                : "OpenRouter 以外のプロバイダーでは、3 つとも登録してください。登録していない用途の処理は、エラーで止まります。"}
               テーマの AI
-              パイプラインでモデルを選んでいる処理は、接続先に関わらず、そのモデルの名前をそのまま送ります。接続先で使えるモデルか確かめてください。
+              パイプラインでモデルを選んでいる処理は、プロバイダーに関わらず、そのモデルの名前をそのまま送ります。プロバイダーで使えるモデルか確かめてください。
             </p>
             <div className="space-y-3">
               {TIER_FIELDS.map(({ tier, label, usage }) => (
@@ -529,7 +798,7 @@ const SystemConfigEdit: FC = () => {
                 }
               />
               <label htmlFor="embedding-uses-llm" className="text-sm">
-                埋め込みも LLM と同じ接続先を使う
+                埋め込みも LLM と同じプロバイダーを使う
               </label>
             </div>
             {!forms.embeddingUsesLlm && (
@@ -545,6 +814,7 @@ const SystemConfigEdit: FC = () => {
                       setEmbeddingList
                     )
                   }
+                  savedConnection={savedForms.embedding}
                   savedKeyMasked={
                     config.embedding.useLlmConnection
                       ? null
@@ -554,6 +824,10 @@ const SystemConfigEdit: FC = () => {
                     !config.embedding.useLlmConnection &&
                     config.embedding.apiKeyUnreadable
                   }
+                  onSaveKey={() => handleSaveKey("embedding")}
+                  keyNotice={
+                    keyNotice?.target === "embedding" ? keyNotice : null
+                  }
                   listResult={embeddingList}
                   onListModels={() =>
                     listModels("embedding", forms.embedding, setEmbeddingList)
@@ -561,33 +835,36 @@ const SystemConfigEdit: FC = () => {
                 />
               </div>
             )}
-            <label
-              htmlFor="embedding-model"
-              className="block text-sm font-medium text-gray-700 mb-1"
-            >
-              埋め込みのモデル
-            </label>
-            <input
-              id="embedding-model"
-              type="text"
-              list={
-                forms.embeddingUsesLlm
-                  ? "llm-model-options"
-                  : "embedding-model-options"
-              }
-              value={forms.embeddingModel}
-              onChange={(e) =>
-                setForms({ ...forms, embeddingModel: e.target.value })
-              }
-              className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
-              autoComplete="off"
-            />
-            <p className="text-xs text-gray-500 mt-1">
-              {embeddingIsOpenRouter
-                ? "OpenRouter では、テーマごとに選んだ埋め込みモデルを使います（この欄は使いません）。"
-                : "OpenRouter 以外の接続先では、この欄のモデルを使い、テーマごとの選択は使いません。"}
-              埋め込みのモデルを変えると、作り直すまで以前の埋め込みは検索に使われません。
-            </p>
+            {embeddingIsOpenRouter ? (
+              <p className="text-sm text-gray-600">
+                OpenRouter
+                では、埋め込みのモデルは、テーマごとに「埋め込み生成」の画面で選びます。
+              </p>
+            ) : (
+              <>
+                <label
+                  htmlFor="embedding-model"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  埋め込みのモデル
+                </label>
+                <input
+                  id="embedding-model"
+                  type="text"
+                  list="embedding-model-options"
+                  value={forms.embeddingModel}
+                  onChange={(e) =>
+                    setForms({ ...forms, embeddingModel: e.target.value })
+                  }
+                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm font-mono"
+                  autoComplete="off"
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  OpenRouter
+                  以外の接続先では、この欄のモデルを使い、テーマごとの選択は使いません。埋め込みのモデルを変えると、作り直すまで以前の埋め込みは検索に使われません。
+                </p>
+              </>
+            )}
           </section>
         </fieldset>
 
@@ -609,7 +886,7 @@ const SystemConfigEdit: FC = () => {
 
         {needsEmbeddingRebuild && (
           <p className="bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
-            埋め込みの接続先かモデルが変わりました。埋め込みを使っているテーマは、テーマの「埋め込み生成」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
+            埋め込みのプロバイダーかモデルが変わりました。埋め込みを使っているテーマは、テーマの「埋め込み生成」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
           </p>
         )}
 

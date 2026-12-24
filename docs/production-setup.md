@@ -128,13 +128,13 @@ curl -X POST http://localhost:8081/api/auth/users \
 LLM と埋め込みの接続先・API キー・モデルは、管理画面の「システム設定」で登録します。登録するまで、AI のチャットや重要論点の生成は動きません（ダッシュボードに「LLM の API キーが設定されていません。」と出ます）。
 
 1. 管理画面（既定で `http://サーバー:8081`）に、3. で作ったアカウントでログインし、「システム設定」を開く
-2. 「LLM の接続先」で、接続先の種類（OpenRouter・OpenAI 互換・Azure OpenAI）を選び、API キーを入れる。OpenRouter 以外では、API の URL も入れる
-3. 「モデルの一覧を取得」を押す。一覧が取れれば、URL とキーで接続できています
+2. 「LLM プロバイダー」で OpenRouter・OpenAI 互換・Azure OpenAI のどれかを選び、API キーを入れて、横の「保存」を押す。OpenRouter 以外では、接続先の URL も入れる
+3. モデルの一覧が自動で取れ、「接続できました。」と出ることを確かめる。取れなければ、URL とキーを見直す
 4. 「用途ごとのモデル」で、標準・上位・図表のモデルを選ぶ
    - 標準: チャット・重要論点の生成・レポートなど。上位: 意見の抽出と、意見と重要論点の結び付け。図表: ビジュアルレポート
    - OpenRouter では、空欄の用途は処理ごとの既定のモデルを使います
    - OpenRouter 以外では、3 つとも登録してください。登録していない用途の処理は、エラーで止まります
-5. 「埋め込み」を使うなら、「埋め込みも LLM と同じ接続先を使う」を選ぶか、別の接続先・キー・モデルを入れる
+5. 「埋め込み」を使うなら、「埋め込みも LLM と同じプロバイダーを使う」を選ぶか、別の接続先・キー・モデルを入れる
 6. 「設定を保存」を押す
 
 API キーは、`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` で暗号化して保存します。保存に失敗するときは、この値が設定されているか（32 バイトの Base64 の文字列か）を確かめてください。
@@ -155,11 +155,11 @@ API キーは、`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` で暗号化して保�
 
 | 送り元 | 送り先 | 送るもの | 替え方 |
 |---|---|---|---|
-| `idea-backend` | LLM の API（既定は OpenRouter、`https://openrouter.ai/api/v1`） | 参加者のチャットの発言と AI の応答、抽出した課題・解決策、テーマの説明。重要論点やレポートの生成では、テーマに集まった意見をまとめて送ります | 管理画面のシステム設定の「LLM の接続先」と「用途ごとのモデル」 |
+| `idea-backend` | LLM の API（既定は OpenRouter、`https://openrouter.ai/api/v1`） | 参加者のチャットの発言と AI の応答、抽出した課題・解決策、テーマの説明。重要論点やレポートの生成では、テーマに集まった意見をまとめて送ります | 管理画面のシステム設定の「LLM プロバイダー」と「用途ごとのモデル」 |
 | `python-service`（動かすときだけ） | 埋め込みの API（システム設定で登録した接続先） | 課題・解決策の文 | 管理画面のシステム設定の「埋め込み」 |
 | 参加者と管理者のブラウザ | Google Fonts（`fonts.googleapis.com`・`fonts.gstatic.com`） | フォントのファイルを読み込むだけで、意見の中身は送りません。利用者画面の `index.html` と、イラストまとめの HTML が読み込みます | 今は設定では替えられません |
 
-LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI なら、システム設定で接続先の種類に「Azure OpenAI」を選び、URL を `https://<リソース名>.openai.azure.com` にし、API キーにはそのリソースのキー、用途ごとのモデルの 3 つにはデプロイ名を入れます。
+LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI なら、システム設定の「LLM プロバイダー」で「Azure OpenAI」を選び、URL を `https://<リソース名>.openai.azure.com` にし、API キーにはそのリソースのキー、用途ごとのモデルの 3 つにはデプロイ名を入れます。
 
 backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
 
@@ -211,8 +211,8 @@ git switch v1.0
 
 | `.env` の変数 | システム設定 |
 |---|---|
-| `LLM_API_KEY`（無ければ `OPENROUTER_API_KEY`） | 「LLM の接続先」の API キー |
-| `LLM_BASE_URL` | 「LLM の接続先」の URL と種類。`openrouter.ai` なら OpenRouter、`*.openai.azure.com` なら Azure OpenAI、それ以外は OpenAI 互換になります。無ければ OpenRouter です |
+| `LLM_API_KEY`（無ければ `OPENROUTER_API_KEY`） | 「LLM」の API キー |
+| `LLM_BASE_URL` | 「LLM プロバイダー」と、接続先の URL。`openrouter.ai` なら OpenRouter、`*.openai.azure.com` なら Azure OpenAI、それ以外は OpenAI 互換になります。無ければ OpenRouter です |
 | `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 「用途ごとのモデル」の標準・上位・図表。OpenRouter 以外の接続先で無い変数は、`v1.0` が送っていた `google/gemini-3.8-flash` を登録し、ログに警告を出します |
 | `OPENAI_API_KEY` | 「埋め込み」の API キー。LLM とは別の接続先として登録します |
 | `OPENAI_BASE_URL` | 「埋め込み」の URL と種類（決め方は `LLM_BASE_URL` と同じ）。無ければ `https://api.openai.com/v1` です |
