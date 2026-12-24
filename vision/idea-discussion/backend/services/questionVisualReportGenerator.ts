@@ -187,7 +187,8 @@ ${markdownContent}
     const completion = (await callLLM(
       [{ role: "user", content: visualPrompt }],
       false,
-      visualModel
+      visualModel,
+      { purpose: "visual_report" }
     )) as string;
     if (!completion) {
       throw new Error("Failed to generate visual report");

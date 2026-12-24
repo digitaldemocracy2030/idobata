@@ -199,7 +199,8 @@ const requestSourceGuide = async (
       { role: "user", content: userContent },
     ],
     true,
-    model
+    model,
+    { purpose: "source_guide" }
   );
   const sourceGuide = parseThemeDocumentSourceGuide(output);
   if (sourceGuide === null) {

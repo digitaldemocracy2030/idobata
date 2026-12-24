@@ -131,11 +131,9 @@ Please provide the output as a JSON object with "introduction" and "issues" keys
     const { model: reportModel } = await resolveStageConfig(themeId, "report");
 
     console.log("[ReportGenerator] Calling LLM to generate report example...");
-    const response = (await callLLM(
-      messages,
-      true,
-      reportModel
-    )) as ReportLLMResponse;
+    const response = (await callLLM(messages, true, reportModel, {
+      purpose: "report",
+    })) as ReportLLMResponse;
     if (
       !response ||
       typeof response !== "object" ||

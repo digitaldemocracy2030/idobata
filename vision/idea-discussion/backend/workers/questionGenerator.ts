@@ -233,7 +233,9 @@ async function generateQuestionsFromAllProblems(
 
   // 3. Call LLM
   console.log("[QuestionGenerator] Calling LLM to generate questions...");
-  const llmResponse = (await callLLM(messages, true, questionModel)) as {
+  const llmResponse = (await callLLM(messages, true, questionModel, {
+    purpose: "question_generation",
+  })) as {
     questions?: GeneratedQuestionObject[];
   };
 
@@ -388,7 +390,7 @@ async function generateQuestionsFromClusters(
         ],
         true,
         stanceConfig.model,
-        { jsonSchema: CLUSTER_STANCE_SCHEMA }
+        { purpose: "cluster_stance", jsonSchema: CLUSTER_STANCE_SCHEMA }
       );
       const classification = parseStanceClassification(response, items.length);
       const decision = decideQuestionForm({
@@ -452,7 +454,10 @@ async function generateQuestionsFromClusters(
     ],
     true,
     model,
-    { jsonSchema: CLUSTER_QUESTIONS_SCHEMA }
+    {
+      purpose: "question_generation_cluster",
+      jsonSchema: CLUSTER_QUESTIONS_SCHEMA,
+    }
   );
   const questions = parseClusterQuestions(
     llmResponse,

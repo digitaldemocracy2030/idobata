@@ -17,6 +17,7 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionTool,
 } from "openai/resources/chat/completions.js";
+import type { CompletionUsage } from "openai/resources/completions.js";
 import {
   type LlmConnection,
   getLlmConnection,
@@ -46,6 +47,8 @@ export interface LLMJsonSchema {
 
 /** callLLM の追加の指定 */
 export interface LLMCallOptions {
+  /** 何のための呼び出しか（処理の ID）。使ったトークン数のログに出す */
+  purpose?: string;
   /** 指定すると、このスキーマに従う出力（structured output）を要求する */
   jsonSchema?: LLMJsonSchema;
 }
@@ -69,6 +72,28 @@ const requireParametersParam = (
   connection.kind === "openrouter"
     ? { provider: { require_parameters: true } }
     : {};
+
+/**
+ * 使ったトークン数を、1 回の呼び出しにつき 1 行の JSON でログに出す
+ *
+ * 目的: どの処理がトークンを多く使っているかを、ログの集計で調べられるようにする。
+ * 注意: 送った内容と応答の本文は含めない。接続先が返さなかった値は null にする（推定値で埋めない）。
+ */
+const logTokenUsage = (
+  purpose: string | undefined,
+  model: string,
+  usage: CompletionUsage | undefined
+): void => {
+  console.log(
+    `[LLM usage] ${JSON.stringify({
+      purpose: purpose ?? null,
+      model,
+      promptTokens: usage?.prompt_tokens ?? null,
+      cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? null,
+      completionTokens: usage?.completion_tokens ?? null,
+    })}`
+  );
+};
 
 /** 接続先の OpenAI SDK のクライアントを作る */
 const createClient = (connection: LlmConnection): OpenAI =>
@@ -107,7 +132,7 @@ const outputFormatParams = (
  * @param messages - メッセージオブジェクトの配列（role と content を持つ）
  * @param jsonOutput - JSON 出力を要求するかどうか
  * @param model - 使用するモデル ID（デフォルト: google/gemini-3.1-flash-lite）
- * @param options - jsonSchema を渡すと、そのスキーマに従う出力（structured output）を要求する
+ * @param options - jsonSchema を渡すと、そのスキーマに従う出力（structured output）を要求する。purpose はログに出す処理の ID
  * @returns jsonOutput=true の場合はパース済みオブジェクト、それ以外は文字列
  * @throws jsonSchema を渡したのに jsonOutput が false の場合（LLM は呼ばない）
  * 注意: 接続先が OpenRouter のとき、jsonSchema を渡すと、スキーマ指定に対応するプロバイダーだけに送る
@@ -175,6 +200,7 @@ async function callLLM(
 
   try {
     const completion = await openai.chat.completions.create(requestParams);
+    logTokenUsage(options.purpose, model, completion.usage);
     console.log("LLM Response:", JSON.stringify(completion, null, 2)); // Log full response
     const content = completion.choices[0].message?.content;
 
@@ -235,6 +261,8 @@ export interface LLMTool {
 
 /** callLLMWithTools の指定 */
 export interface LLMToolCallOptions {
+  /** 何のための呼び出しか（処理の ID）。使ったトークン数のログに出す */
+  purpose?: string;
   tools: LLMTool[];
   /**
    * ツールを実行し、AI に返す結果の文を返す
@@ -295,7 +323,7 @@ const runToolCall = async (
 async function callLLMWithTools(
   messages: LLMMessage[],
   model: string,
-  { tools, executeTool, maxToolRounds }: LLMToolCallOptions
+  { purpose, tools, executeTool, maxToolRounds }: LLMToolCallOptions
 ): Promise<string> {
   const connection = await getLlmConnection();
   const openai = createClient(connection);
@@ -319,12 +347,7 @@ async function callLLMWithTools(
         ...requireParametersParam(connection),
       };
       const completion = await openai.chat.completions.create(requestParams);
-      console.log(
-        "[LLM] ツールつきの呼び出し: model=%s round=%d usage=%j",
-        model,
-        round,
-        completion.usage ?? null
-      );
+      logTokenUsage(purpose, model, completion.usage);
       const message = completion.choices[0].message;
       const toolCalls = message.tool_calls ?? [];
       if (toolCalls.length === 0 || round >= maxToolRounds) {

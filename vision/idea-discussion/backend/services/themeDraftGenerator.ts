@@ -81,7 +81,8 @@ export const generateThemeDraft = async ({
     ],
     true,
     // 標準の段のモデル（OpenRouter で未登録なら THEME_DRAFT_MODEL。Issue #552）
-    await resolveTierModel("standard", THEME_DRAFT_MODEL)
+    await resolveTierModel("standard", THEME_DRAFT_MODEL),
+    { purpose: "theme_draft" }
   );
   return parseThemeDraft(output);
 };

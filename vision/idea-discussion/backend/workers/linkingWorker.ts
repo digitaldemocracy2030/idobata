@@ -153,6 +153,7 @@ Analyze the relationship and provide the JSON output.`,
   try {
     const judgement = parseLinkingJudgement(
       await callLLM(promptMessages, true, linkingModel, {
+        purpose: "linking",
         jsonSchema: LINKING_JUDGEMENT_SCHEMA,
       })
     );

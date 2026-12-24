@@ -171,6 +171,16 @@ LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completio
 
 backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
 
+LLM を呼ぶたびに、使ったトークン数も `[LLM usage]` で始まる 1 行で出します（処理、モデル、入力・入力のうちキャッシュが効いた分・出力のトークン数。発言の本文は含みません）。どの処理が多く使っているかは、次のように集計できます（`jq` が要ります）。
+
+```bash
+docker compose -f deploy/vision/compose.yml logs --no-log-prefix idea-backend \
+  | sed -n 's/^\[LLM usage\] //p' \
+  | jq -s 'group_by(.purpose) | map({purpose: .[0].purpose, calls: length, prompt: (map(.promptTokens) | add), cached: (map(.cachedTokens) | add), completion: (map(.completionTokens) | add)}) | sort_by(-.prompt)'
+```
+
+`purpose` は、管理画面の「AIパイプライン」の処理の ID です。このほかに、`other_opinions`（そのほかの意見のまとめ）と `theme_draft`（テーマの下書き）があります。
+
 ## 更新
 
 ```bash

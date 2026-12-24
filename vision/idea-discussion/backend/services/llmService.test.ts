@@ -312,6 +312,95 @@ describe("llmService", () => {
     });
   });
 
+  describe("トークン数のログ", () => {
+    const messages = [{ role: "user" as const, content: "参加者の発言" }];
+    /** 出たログのうち、トークン数の行を読む */
+    const readUsageLogs = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith("[LLM usage] "))
+        .map((line) => JSON.parse(line.slice("[LLM usage] ".length)));
+
+    it("処理・モデル・トークン数を 1 行の JSON で出し、発言の本文は含めない", async () => {
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: "応答" } }],
+        usage: {
+          prompt_tokens: 1200,
+          completion_tokens: 80,
+          total_tokens: 1280,
+          prompt_tokens_details: { cached_tokens: 1000 },
+        },
+      });
+
+      await callLLM(messages, false, "モデル", { purpose: "chat" });
+
+      expect(readUsageLogs(spy)).toEqual([
+        {
+          purpose: "chat",
+          model: "モデル",
+          promptTokens: 1200,
+          cachedTokens: 1000,
+          completionTokens: 80,
+        },
+      ]);
+    });
+
+    it("応答が空でエラーになっても、使ったトークン数は出す", async () => {
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: "" } }],
+        usage: { prompt_tokens: 10, completion_tokens: 0, total_tokens: 10 },
+      });
+
+      await expect(callLLM(messages, false, "モデル")).rejects.toThrow();
+
+      expect(readUsageLogs(spy)).toMatchObject([{ promptTokens: 10 }]);
+    });
+
+    it("ツールつきの呼び出しでは往復ごとに出し、接続先が返さない値は null にする", async () => {
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      const toolCall = {
+        id: "call-1",
+        type: "function",
+        function: { name: "検索", arguments: "{}" },
+      };
+      mockCreate
+        .mockResolvedValueOnce({
+          choices: [{ message: { content: null, tool_calls: [toolCall] } }],
+          usage: { prompt_tokens: 50, completion_tokens: 5, total_tokens: 55 },
+        })
+        .mockResolvedValueOnce({
+          choices: [{ message: { content: "応答" } }],
+        });
+
+      await callLLMWithTools(messages, "モデル", {
+        purpose: "chat",
+        tools: [],
+        executeTool: () => "結果",
+        maxToolRounds: 1,
+      });
+
+      expect(readUsageLogs(spy)).toEqual([
+        {
+          purpose: "chat",
+          model: "モデル",
+          promptTokens: 50,
+          cachedTokens: null,
+          completionTokens: 5,
+        },
+        {
+          purpose: "chat",
+          model: "モデル",
+          promptTokens: null,
+          cachedTokens: null,
+          completionTokens: null,
+        },
+      ]);
+    });
+  });
+
   describe("testLLM", () => {
     it("should call callLLM and log the response", async () => {
       const mockResponseContent = "Hello from LLM!";
