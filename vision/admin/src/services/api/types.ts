@@ -13,6 +13,48 @@ export interface PipelineStageDefault {
 }
 
 /**
+ * 使われるモデルが決まった場所（Issue #568）
+ * theme: テーマで選んだ / system: システム設定 / default: 既定 / unset: 未登録（処理はエラーになる）
+ */
+export type ModelSource = "theme" | "system" | "default" | "unset";
+
+/** 使われるモデルと、それが決まった場所。未登録なら model は null */
+export interface ResolvedModel {
+  model: string | null;
+  source: ModelSource;
+}
+
+/** テーマで使われるモデル（GET /api/themes/:themeId/model-settings） */
+export interface ThemeModelSettings {
+  /** 処理ごと。inherited は、テーマで選ばなかったときに使われるモデル */
+  stages: (ResolvedModel & { id: string; inherited: ResolvedModel })[];
+  embedding: ResolvedModel & {
+    inherited: ResolvedModel;
+    /** テーマで選んだモデルが効く接続先か（OpenRouter だけ） */
+    selectableInTheme: boolean;
+    /** 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデル */
+    searchableModels: string[];
+    /** 前に埋め込みを作った意見に、今使うモデルと接続先のものが無いか */
+    needsRebuild: boolean;
+  };
+}
+
+/** テーマごとのモデルの状況（GET /api/system-config/theme-models） */
+export interface ThemeModelsOverview {
+  /** 個別にモデルを選んでいるテーマ */
+  customizedThemes: {
+    id: string;
+    title: string;
+    stages: { id: string; name: string; model: string }[];
+    embeddingModel: string | null;
+  }[];
+  /** 埋め込みを作ってあるテーマの数 */
+  embeddedThemeCount: number;
+  /** 埋め込みの作り直しが必要なテーマと、作り直しに使うモデル（未登録なら null） */
+  rebuildThemes: { id: string; title: string; model: string | null }[];
+}
+
+/**
  * テーマのライフサイクルステータス
  *
  * 遷移ルール: draft → active → closed ⇄ archived
@@ -101,8 +143,8 @@ export interface UpdateThemePayload {
   pipelineConfig?: Record<string, PipelineStageConfig>;
   /** 取り下げた重要論点を参加者に見せるか（issue #272）。どのステータスでも変更できる */
   showWithdrawnQuestions?: boolean;
-  /** 埋め込みベクトル生成に使用するモデル。省略時はデフォルトモデル（openai/text-embedding-3-small）を使用 */
-  embeddingModel?: string;
+  /** 埋め込みベクトル生成に使用するモデル。null は、テーマの選択を消す（Issue #568） */
+  embeddingModel?: string | null;
   /** 重要論点の生成方法（issue #296）。どのステータスでも変更できる */
   questionGenerationMethod?: QuestionGenerationMethod;
 }
@@ -110,7 +152,8 @@ export interface UpdateThemePayload {
 /** パイプライン設定の緊急修正リクエスト */
 export interface EmergencyUpdatePipelineConfigPayload {
   stageId: string;
-  model?: string;
+  /** null は、テーマの選択を消してシステム設定に従う（Issue #568） */
+  model?: string | null;
   prompt?: string;
   /** 変更理由（必須） */
   reason: string;
@@ -177,6 +220,8 @@ export interface SiteConfig {
   _id: string;
   title: string;
   aboutMessage: string;
+  /** 利用者画面の利用にログインを必須にするかどうか */
+  requireLogin: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -184,6 +229,7 @@ export interface SiteConfig {
 export interface UpdateSiteConfigPayload {
   title: string;
   aboutMessage: string;
+  requireLogin: boolean;
 }
 
 /** システム設定レスポンス（APIキーは実値を返さずマスク表示のみ） */
@@ -210,16 +256,92 @@ export interface OpenRouterUsage {
   nextResetAt: string | null;
 }
 
-export interface SystemConfig {
-  /** APIキーが設定済みかどうかのフラグ */
-  hasOpenrouterApiKey: boolean;
-  /** APIキーの部分マスク表示（例: "sk-or-v1-abc...xyz"）。未設定時はnull */
-  openrouterApiKeyMasked: string | null;
+/** LLM・埋め込みの接続先の種類（Issue #552） */
+export type LlmProviderKind =
+  | "openrouter"
+  | "openai-compatible"
+  | "azure-openai";
+
+/** LLM のモデルの段（標準・上位・図表） */
+export type LlmModelTier = "standard" | "pro" | "visual";
+
+/** 保存済みの接続先（API キーは実値を返さず、末尾だけを見せる） */
+interface SavedConnection {
+  kind: LlmProviderKind;
+  /** OpenAI 互換・Azure OpenAI の URL。OpenRouter なら null */
+  baseUrl: string | null;
+  hasApiKey: boolean;
+  /** キーを保存しているが復号できない（SYSTEM_CONFIG_ENCRYPTION_KEY が変わったなど）。入れ直してもらう */
+  apiKeyUnreadable: boolean;
+  /** API キーの末尾（例: "...cdef"）。未登録か復号できなければ null */
+  apiKeyMasked: string | null;
 }
 
-/** システム設定更新リクエスト */
+/** システム設定（GET /api/system-config） */
+export interface SystemConfig {
+  llm: SavedConnection;
+  /** 段ごとのモデル。未登録なら null */
+  models: Record<LlmModelTier, string | null>;
+  embedding: {
+    /** LLM と同じ接続先を使うなら true */
+    useLlmConnection: boolean;
+    /** 別の接続先の種類。LLM と同じ接続先なら null */
+    kind: LlmProviderKind | null;
+    baseUrl: string | null;
+    hasApiKey: boolean;
+    /** キーを保存しているが復号できない */
+    apiKeyUnreadable: boolean;
+    apiKeyMasked: string | null;
+    /** 埋め込みのモデル（OpenRouter では、テーマで選んでいないときに使う）。未登録なら null */
+    model: string | null;
+  };
+  /** 起動時に .env の設定を取り込んだ日時（ISO 8601）。取り込んでいなければ null */
+  envImportedAt: string | null;
+  /** .env に残っている、使われていない LLM・埋め込みの設定の名前 */
+  unusedEnvNames: string[];
+}
+
+/** 接続先の入力（API キーを省くと、保存済みのキーを変えない） */
+export interface ConnectionPayload {
+  kind: LlmProviderKind;
+  baseUrl?: string | null;
+  apiKey?: string;
+}
+
+/** システム設定更新リクエスト（省いた項目は変えない） */
 export interface UpdateSystemConfigPayload {
-  openrouterApiKey: string;
+  llm?: ConnectionPayload;
+  models?: Partial<Record<LlmModelTier, string | null>>;
+  embedding?:
+    | { useLlmConnection: true; model?: string | null }
+    | ({ useLlmConnection: false; model?: string | null } & ConnectionPayload);
+}
+
+/** 接続先のモデルの一覧の取得リクエスト（POST /api/system-config/models） */
+export interface ListProviderModelsPayload extends ConnectionPayload {
+  target: "llm" | "embedding";
+}
+
+/** モデルの情報（OpenRouter だけ） */
+export interface ProviderModelDetail {
+  name: string;
+  /** 100万トークンあたりの単価（米ドル）。分からなければ null */
+  inputUsdPerMillionTokens: number | null;
+  outputUsdPerMillionTokens: number | null;
+  contextLength: number | null;
+  /** 提供終了の予定日（YYYY-MM-DD）。決まっていなければ null */
+  expirationDate: string | null;
+  /** 選択欄の候補に出すか */
+  isCandidate: boolean;
+}
+
+/** 接続先のモデルの一覧 */
+export interface ProviderModels {
+  models: string[];
+  /** モデルごとの情報（OpenRouter だけ） */
+  details?: Record<string, ProviderModelDetail>;
+  /** 推奨のモデル（OpenRouter だけ） */
+  recommended?: { id: string; usage: string }[];
 }
 
 export interface VectorSearchResult {

@@ -45,12 +45,19 @@ vi.mock("../models/OtherOpinions.js", () => {
   };
 });
 vi.mock("../services/llmService.js", () => ({ callLLM: vi.fn() }));
+// 接続先の段のモデル。既定は、OpenRouter で段のモデルを登録していない状態（ステージの既定モデルを返す。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveTierModel: vi.fn(
+    async (_tier: string, openRouterDefault: string) => openRouterDefault
+  ),
+}));
 
 import OtherOpinions from "../models/OtherOpinions.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Theme from "../models/Theme.js";
+import { resolveTierModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 import { generateOtherOpinions } from "../workers/otherOpinionsGenerator.js";
 
@@ -260,6 +267,20 @@ describe("generateOtherOpinions のモデル", () => {
 
     const [, , model] = vi.mocked(callLLM).mock.calls[0];
     expect(model).toBe("google/gemini-3.8-flash");
+  });
+
+  test("標準の段にモデルを登録していれば、そのモデルで LLM を呼ぶこと（Issue #552）", async () => {
+    // 前提: OpenRouter 以外の接続先で、標準の段にモデルを登録している
+    vi.mocked(resolveTierModel).mockImplementationOnce(
+      async (tier) => `${tier} の段のモデル`
+    );
+    setUpTheme();
+    vi.mocked(callLLM).mockResolvedValue({ groups: [workStyleGroup] });
+
+    await generateOtherOpinions(ids.themeId);
+
+    const [, , model] = vi.mocked(callLLM).mock.calls[0];
+    expect(model).toBe("standard の段のモデル");
   });
 });
 

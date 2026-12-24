@@ -8,7 +8,9 @@
 
 import { Document, Types } from "mongoose";
 import type { Model } from "mongoose";
+import type { AdminUserRole } from "../constants/adminUserRoles.js";
 import type { LikeTargetType } from "../constants/likeTargetTypes.js";
+import type { LlmProviderKind } from "../constants/llmProviders.js";
 import type { QuestionGenerationMethod } from "../constants/questionGenerationMethods.js";
 import type {
   THEME_DOCUMENT_CHANGE_ACTIONS,
@@ -245,7 +247,7 @@ export interface IAdminUser extends BaseDocument {
   name: string;
   email: string;
   password: string;
-  role: "admin" | "editor";
+  role: AdminUserRole;
   googleId: string | null;
   lastLogin: Date | null;
 }
@@ -262,6 +264,8 @@ export interface ISiteConfig extends BaseDocument {
   title: string;
   aboutMessage?: string;
   showTransparency: boolean;
+  /** 利用者画面の利用にログインを必須にするかどうか */
+  requireLogin: boolean;
 }
 
 // =====================
@@ -270,12 +274,35 @@ export interface ISiteConfig extends BaseDocument {
 
 /** システム設定モデル（APIキーなどの機密情報を管理する） */
 export interface ISystemConfig extends BaseDocument {
-  /** 暗号化されたOpenRouter APIキー（hex文字列） */
+  /**
+   * 暗号化された LLM の接続先の API キー（hex 文字列）
+   * 注意: 名前は以前の版（OpenRouter に固定だった版）のまま。llmProvider が OpenRouter 以外なら、その接続先のキー
+   */
   openrouterApiKey?: string;
   /** AES-256-GCMの初期化ベクトル（hex文字列） */
   openrouterApiKeyIv?: string;
   /** AES-256-GCMの認証タグ（hex文字列） */
   openrouterApiKeyTag?: string;
+  /** LLM の接続先の種類。無ければ OpenRouter（以前の版で保存した設定） */
+  llmProvider?: LlmProviderKind;
+  /** LLM の接続先の URL（OpenAI 互換・Azure OpenAI のとき） */
+  llmBaseUrl?: string;
+  /** 段ごとのモデル名（Azure OpenAI ならデプロイ名）。無い段はステージの既定（OpenRouter のときだけ） */
+  llmModelStandard?: string;
+  llmModelPro?: string;
+  llmModelVisual?: string;
+  /** 埋め込みに LLM と別の接続先を使うか */
+  embeddingUseSeparateConnection?: boolean;
+  /** 埋め込みの別の接続先の種類・URL・暗号化した API キー */
+  embeddingProvider?: LlmProviderKind;
+  embeddingBaseUrl?: string;
+  embeddingApiKey?: string;
+  embeddingApiKeyIv?: string;
+  embeddingApiKeyTag?: string;
+  /** 埋め込みのモデル名。OpenRouter 以外の接続先では必須 */
+  embeddingModel?: string;
+  /** 起動時に .env の LLM・埋め込みの設定を取り込んだ日時（Issue #552。1回だけ取り込む） */
+  envImportedAt?: Date;
 }
 
 // =====================

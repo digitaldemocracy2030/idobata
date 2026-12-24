@@ -29,7 +29,7 @@
 | `web` | `vision/frontend`（利用者画面）と `vision/admin`（管理画面）を静的ファイルにビルドし、nginx で配信します（[`web.Dockerfile`](../deploy/vision/web.Dockerfile)、[`nginx.conf`](../deploy/vision/nginx.conf)）。`/api`・`/uploads`・`/socket.io` は backend に渡すので、ブラウザから見ると API はページと同じオリジンにあります |
 | `idea-backend` | `vision/idea-discussion/backend` の Dockerfile の `production` ステージ。外には公開しません |
 | `mongo` | MongoDB 7。データはボリューム `mongo_data` に残ります |
-| `python-service` | 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かします（`embedding` プロファイル、`OPENAI_API_KEY` と `PYTHON_SERVICE_API_KEY` が要ります）。外には公開しません。idea-backend だけが呼びます |
+| `python-service` | 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かします（`embedding` プロファイル、`PYTHON_SERVICE_API_KEY` が要ります）。埋め込みの接続先とキーは、管理画面のシステム設定で登録したものを idea-backend が呼ぶたびに渡します。外には公開しません。idea-backend だけが呼びます |
 
 利用者画面と管理画面は、別のポート（既定で 8080 と 8081）で配信します。前段で、それぞれに別のホスト名を割り当ててください（例: 利用者画面は `https://idobata.example.org`、管理画面は `https://admin.idobata.example.org`）。管理画面のホスト名には、組織の IP 制限やアクセス制御をかけておくと安全です。
 
@@ -38,8 +38,8 @@ HTTPS は、この構成の前段（クラウドのロードバランサ、Caddy
 ## 前提
 
 - Docker と Docker Compose が入った Linux のサーバー
-- LLM の API キー。既定は [OpenRouter](https://openrouter.ai/) です。OpenAI 互換の API（Azure OpenAI の v1 API、組織の LLM ゲートウェイ、LiteLLM など）にも替えられます（後の「外部への送り先」を参照）
-- 「埋め込み」「クラスタリング」を使うなら、OpenAI の API キー
+- LLM の API キー。既定は [OpenRouter](https://openrouter.ai/) です。OpenAI 互換の API（OpenAI・LiteLLM・Ollama など）や Azure OpenAI にも替えられます。キーは `.env` ではなく、起動した後に管理画面のシステム設定で登録します（後の「4. 管理画面で LLM の接続先を登録する」を参照）
+- 「埋め込み」「クラスタリング」を使うなら、埋め込みの API のキー（LLM と同じ接続先を使うこともできます）
 
 ## 手順
 
@@ -51,25 +51,23 @@ cd idobata
 cp .env.template .env
 ```
 
-`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
+`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。この文書は `main` の版の手順です。`main` で動かすときは、上のコマンドの `--branch v1.0` を外して clone してください。`v1.0` で動かすときは、`v1.0` ブランチの `docs/production-setup.md` を見てください（LLM の設定の仕方が違います）。`v1.0` から `main` に移すときの手順は、後の「v1.0 から移すとき」にあります。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
 
 `.env` のうち、いどばたビジョンの本番で使うのは次の変数です。GitHub やいどばた政策の変数は、空のままで構いません。
 
 | 変数 | 設定する値 |
 |---|---|
-| `OPENROUTER_API_KEY` | OpenRouter の API キー（`LLM_API_KEY` を使わないときは必須） |
-| `LLM_BASE_URL`・`LLM_API_KEY` | LLM を OpenRouter 以外の OpenAI 互換の API に送るときだけ。送り先の URL とキー（後の「外部への送り先」を参照） |
-| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 使う LLM のモデル ID（任意）。空なら既定の `google/gemini-3.8-flash` を使います。モデルは提供が終わることがあるので、そのときは [OpenRouter のモデル一覧](https://openrouter.ai/models)で今あるモデルを確かめて設定してください。`LLM_BASE_URL` で送り先を替えるときは、3 つとも設定してください。`LLM_API_KEY` も必ず設定してください（空だと、`OPENROUTER_API_KEY` の値がその送り先に送られます） |
+| `SYSTEM_CONFIG_ENCRYPTION_KEY` | 管理画面で登録した API キーを、暗号化してデータベースに保存するための鍵（必須）。32 バイトの Base64 の文字列で、`openssl rand -base64 32` で作れます。後から変えると、保存済みの API キーを読めなくなります（管理画面で入れ直すことになります）。データベースのバックアップとは別の場所に控えておいてください |
 | `JWT_SECRET` | 管理画面のログインのトークンに署名する鍵。`openssl rand -hex 32` などで作った長いランダムな文字列（必須） |
-| `JWT_EXPIRES_IN` | 管理画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
+| `JWT_EXPIRES_IN` | 管理画面と、ログイン必須にした利用者画面のログインの有効期間（例: `1d`）。空だとログインに失敗します（必須） |
 | `ADMIN_BOOTSTRAP_TOKEN` | 最初の管理者を作るときだけ使うトークン。`openssl rand -hex 32` などで作った長いランダムな文字列。作り終えたら空に戻します（後の「3. 最初の管理者を作る」を参照） |
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
-| `OPENAI_API_KEY` | `python-service` を動かすときだけ |
-| `OPENAI_BASE_URL`・`EMBEDDING_MODEL` | `python-service` の埋め込みを OpenAI 以外の OpenAI 互換の API に送るときだけ。送り先の URL と、その送り先でのモデル名（Azure OpenAI ならデプロイ名） |
 | `RATE_LIMIT_CHAT_PER_USER_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_DAY` | AI のチャットの回数制限（既定は 1 人 1 分 10 回、1 つの IP から 1 分 600 回、1 日の上限なし）。0 で外れます（任意。後の「研修や授業で使うとき」を参照） |
-| `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、管理者のログインの失敗の上限（既定は 15 分に 10 回）（任意） |
+| `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、ログインの失敗の上限（既定は 15 分に 10 回）。管理画面と、ログイン必須にした利用者画面の合計で数えます（任意） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
+
+LLM と埋め込みの接続先・キー・モデル（`OPENROUTER_API_KEY`・`LLM_BASE_URL`・`LLM_API_KEY`・`LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL`・`OPENAI_API_KEY`・`OPENAI_BASE_URL`・`EMBEDDING_MODEL`）は、`.env` には書かず、空のままにしてください。これらは `v1.0` から移すときに、起動時に 1 回だけ取り込むためのものです（後の「v1.0 から移すとき」を参照）。`.env.template` をコピーしたときに見本の値が入っていたら、消してください。見本の値が本物のキーとして取り込まれます。
 
 `NODE_ENV`・`MONGODB_URI`・`TRUST_PROXY` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。`TRUST_PROXY` は、回数制限で利用者の IP を取るために、前段の web（nginx）を 1 段だけ信じる設定（`1`）です。web の前にもう 1 段（クラウドのロードバランサーなど）を置くなら、`compose.yml` で `2` にしてください。
 
@@ -125,9 +123,33 @@ curl -X POST http://localhost:8081/api/auth/users \
   -d '{"email":"editor@example.org","password":"別の長いパスワード","name":"2 人目","role":"admin"}'
 ```
 
-### 4. 管理画面でテーマを作る
+### 4. 管理画面で LLM の接続先を登録する
 
-1. 管理画面（既定で `http://サーバー:8081`）に、3. で作ったアカウントでログインする
+LLM と埋め込みの接続先・API キー・モデルは、管理画面の「システム設定」で登録します。登録するまで、AI のチャットや重要論点の生成は動きません（ダッシュボードに「LLM の API キーが設定されていません。」と出ます）。
+
+1. 管理画面（既定で `http://サーバー:8081`）に、3. で作ったアカウントでログインし、「システム設定」を開く
+2. 「LLM プロバイダー」で OpenRouter・OpenAI 互換・Azure OpenAI のどれかを選び、API キーを入れて、横の「保存」を押す。OpenRouter 以外では、接続先の URL も入れる
+3. モデルの一覧が自動で取れ、「接続できました。」と出ることを確かめる。取れなければ、URL とキーを見直す
+4. 「用途ごとのモデル」で、標準・上位・図表のモデルを選ぶ
+   - 標準: チャット・重要論点の生成・レポートなど。上位: 意見の抽出と、意見と重要論点の結び付け。図表: ビジュアルレポート
+   - OpenRouter では、空欄の用途は処理ごとの既定のモデルを使います
+   - OpenRouter 以外では、3 つとも登録してください。登録していない用途の処理は、エラーで止まります
+5. 「埋め込み」を使うなら、「埋め込みも LLM と同じプロバイダーを使う」を選ぶか、別の接続先・キーを入れ、「埋め込みのモデル」を決める
+   - OpenRouter では、テーマの「埋め込み生成」の画面で選んだモデル、この欄のモデル、既定のモデルの順に使います
+   - OpenRouter 以外では、この欄のモデルをすべてのテーマで使います。空欄だと、埋め込みはエラーで止まります
+6. 「設定を保存」を押す
+
+API キーは、`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` で暗号化して保存します。保存に失敗するときは、この値が設定されているか（32 バイトの Base64 の文字列か）を確かめてください。
+
+接続先の種類を切り替えると、用途ごとのモデルと埋め込みのモデルの欄は空になります（前の接続先のモデル名を、新しい接続先に送らないため）。新しい接続先で使うモデルを選んでから保存してください。種類を変えずに URL だけを変えたときは、欄はそのまま残るので、新しい接続先で使えるモデルか見直してください。
+
+テーマの「AIパイプライン」でモデルを選んでいる処理は、接続先に関わらずそのモデルの名前を送ります。システム設定の「個別にモデルを選んでいるテーマ」に出るので、切り替えたら見直してください。
+
+埋め込みのモデルか接続先を変えると、ベクトル検索・クラスタリングに使う埋め込みの作り直しが必要になります。システム設定の「埋め込みの作り直しが必要なテーマ」に出たテーマは、テーマの「埋め込み生成」の画面で作り直してください。費用がかかり、テーマの意見を接続先へ送り直すので、自動では作り直しません。重要論点の生成（クラスタリング方式）は、生成するたびに埋め込みを作るので、作り直しは要りません。
+
+### 5. 管理画面でテーマを作る
+
+1. 管理画面に、3. で作ったアカウントでログインする
 2. 「サイト設定」で、サイトの名前や説明を自分の組織のものにする
 3. テーマを作り、アクティブにする
 4. 利用者画面（既定で `http://サーバー:8080`）でテーマに意見を投稿する
@@ -139,11 +161,11 @@ curl -X POST http://localhost:8081/api/auth/users \
 
 | 送り元 | 送り先 | 送るもの | 替え方 |
 |---|---|---|---|
-| `idea-backend` | LLM の API（既定は OpenRouter、`https://openrouter.ai/api/v1`） | 参加者のチャットの発言と AI の応答、抽出した課題・解決策、テーマの説明。重要論点やレポートの生成では、テーマに集まった意見をまとめて送ります | `LLM_BASE_URL`・`LLM_API_KEY`・`LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` |
-| `python-service`（動かすときだけ） | 埋め込みの API（既定は OpenAI） | 課題・解決策の文 | `OPENAI_BASE_URL`・`OPENAI_API_KEY`・`EMBEDDING_MODEL` |
+| `idea-backend` | LLM の API（既定は OpenRouter、`https://openrouter.ai/api/v1`） | 参加者のチャットの発言と AI の応答、抽出した課題・解決策、テーマの説明。重要論点やレポートの生成では、テーマに集まった意見をまとめて送ります | 管理画面のシステム設定の「LLM プロバイダー」と「用途ごとのモデル」 |
+| `python-service`（動かすときだけ） | 埋め込みの API（システム設定で登録した接続先） | 課題・解決策の文 | 管理画面のシステム設定の「埋め込み」 |
 | 参加者と管理者のブラウザ | Google Fonts（`fonts.googleapis.com`・`fonts.gstatic.com`） | フォントのファイルを読み込むだけで、意見の中身は送りません。利用者画面の `index.html` と、イラストまとめの HTML が読み込みます | 今は設定では替えられません |
 
-LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI の v1 API なら、`LLM_BASE_URL` を `https://<リソース名>.openai.azure.com/openai/v1/` にし、`LLM_API_KEY` にはそのリソースのキー、`LLM_MODEL` などの 3 つにはデプロイ名を書きます。
+LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI なら、システム設定の「LLM プロバイダー」で「Azure OpenAI」を選び、URL を `https://<リソース名>.openai.azure.com` にし、API キーにはそのリソースのキー、用途ごとのモデルの 3 つにはデプロイ名を入れます。
 
 backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
 
@@ -154,7 +176,7 @@ git pull
 docker compose -f deploy/vision/compose.yml up -d --build
 ```
 
-利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。
+利用者画面と管理画面はビルドの時にイメージに入るので、更新のたびに `--build` が要ります。「埋め込み」「クラスタリング」を使っているなら、`--profile embedding` も付けてください（付けないと `python-service` が古い版のまま残ります）。
 
 v1.0 のリリースより前に clone した環境は、`main` を追いかけたままです。次のように `v1.0` ブランチに切り替えてから、上の手順で更新してください（どのブランチかは `git branch --show-current` で分かります）。切り替えの前に、後の「バックアップ」の手順でデータを保存しておくと安全です。
 
@@ -162,6 +184,50 @@ v1.0 のリリースより前に clone した環境は、`main` を追いかけ�
 git fetch origin
 git switch v1.0
 ```
+
+## v1.0 から移すとき
+
+`main` では、LLM と埋め込みの接続先・API キー・モデルを、`.env` ではなく管理画面のシステム設定（データベース）で決めます。`v1.0` の `.env` に書いていた設定は、`main` の idea-backend が起動したときに 1 回だけ、システム設定に取り込みます。
+
+### 手順
+
+1. 後の「バックアップ」の手順で、データを保存しておく
+2. `.env` に `SYSTEM_CONFIG_ENCRYPTION_KEY` を足す（`openssl rand -base64 32` で作った値）。この値が無いと、取り込みは失敗します（ログに「`[Migration] .env の LLM・埋め込みの設定を取り込めませんでした（SYSTEM_CONFIG_ENCRYPTION_KEY が設定されていません）`」と出ます）。足してコンテナを作り直せば、次の起動で取り込みます
+3. `.env` に、`.env.template` の見本の値のまま残っている LLM・埋め込みの変数があれば、消す（見本の値も、本物のキーとして取り込まれるため）
+4. `main` に切り替えて、ビルドし直す
+   ```bash
+   git fetch origin
+   git switch main
+   git pull
+   docker compose -f deploy/vision/compose.yml up -d --build
+   ```
+   「埋め込み」「クラスタリング」を使っているなら、`python-service` もビルドし直すよう `--profile embedding` を付けます（`docker compose -f deploy/vision/compose.yml --profile embedding up -d --build`）
+5. 取り込めたかを、idea-backend のログで確かめる
+   ```bash
+   docker compose -f deploy/vision/compose.yml logs idea-backend | grep Migration
+   ```
+   「`[Migration] .env の LLM・埋め込みの設定（…）を、システム設定に取り込みました。`」と出ていれば、括弧の中の変数を取り込んでいます。警告が出ていたら、その内容に沿って管理画面で直してください
+6. 管理画面のシステム設定で、取り込んだ接続先とモデルを確かめる。画面の下に「この設定は、… に .env から取り込みました。」と出ます。「モデルの一覧を取得」で、接続できることも確かめてください
+7. 「埋め込み」「クラスタリング」を使っていたテーマは、テーマごとの「埋め込み」で作り直す。`main` は、埋め込みをテーマと埋め込みのモデルごとに分けて保存するので、`v1.0` で作った埋め込みは使われません
+8. `.env` から、取り込んだ LLM・埋め込みの変数を消し、`docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直す。取り込んだ後の `main` は、これらの変数を読みません。残しておくと、API キーが `.env` に平文のまま残ります
+
+### 取り込みの決まり
+
+`.env` の変数は、次のようにシステム設定に入ります。
+
+| `.env` の変数 | システム設定 |
+|---|---|
+| `LLM_API_KEY`（無ければ `OPENROUTER_API_KEY`） | 「LLM」の API キー |
+| `LLM_BASE_URL` | 「LLM プロバイダー」と、接続先の URL。`openrouter.ai` なら OpenRouter、`*.openai.azure.com` なら Azure OpenAI、それ以外は OpenAI 互換になります。無ければ OpenRouter です |
+| `LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL` | 「用途ごとのモデル」の標準・上位・図表。OpenRouter 以外の接続先で無い変数は、`v1.0` が送っていた `google/gemini-3.8-flash` を登録し、ログに警告を出します |
+| `OPENAI_API_KEY` | 「埋め込み」の API キー。LLM とは別の接続先として登録します |
+| `OPENAI_BASE_URL` | 「埋め込み」の URL と種類（決め方は `LLM_BASE_URL` と同じ）。無ければ `https://api.openai.com/v1` です |
+| `EMBEDDING_MODEL` | 「埋め込み」のモデル。無ければ `text-embedding-3-small` です |
+
+- 取り込むのは、システム設定に LLM の設定が無く、まだ一度も取り込んでいないときだけです。一度取り込んだ後は、`.env` を書き換えても使われません。管理画面で API キーを消しても、`.env` から戻しません。設定を変えるときは、管理画面で直してください
+- `.env` の URL が正しくないときは、何も保存しません。何も取り込めなかったときは、取り込んだ印も付けないので、`.env` を直してコンテナを作り直せば、次の起動で取り込みます
+- `LLM_BASE_URL` だけがあり、`LLM_API_KEY` も `OPENROUTER_API_KEY` も無いときは、LLM の接続先は取り込みません（ログに警告が出ます）
+- 取り込んだ後も `.env` に LLM・埋め込みの変数が残っていると、起動のたびにログに「`[Migration] .env の … は使われていません。`」と出て、システム設定の画面にも同じ案内が出ます。消してかまいません
 
 ## バックアップ
 
@@ -194,11 +260,40 @@ AI のチャットには回数制限があります。研修や授業では大�
 - IP ごとの上限は研修を止めないために緩くしてあり、IP を変えれば逃れることもできます
 - `compose.yml` を使わず、前段に別のプロキシ（自前の nginx、クラウドのロードバランサーなど）を置くときは、`.env` の `TRUST_PROXY` にその段数を設定してください。設定しないと全員が同じ IP に見え、IP ごとの上限がサイト全体の上限になります
 
-費用の上限は、OpenRouter の API キーに付けてください。OpenRouter はキーごとに使える額の上限（Credit limit）と、日・週・月ごとのリセットを設定できます（[OpenRouter の API キーの説明](https://openrouter.ai/docs/guides/overview/auth/api-keys)）。上限に達すると、そのキーのリクエストは断られ、その間は全員の AI のチャットが止まります。研修の日に当たらない額にしておき、利用量は OpenRouter の画面で見てください。埋め込み（`python-service`）を使うなら、OpenAI のキーにも予算の上限を付けます。 `LLM_BASE_URL` で OpenRouter 以外に送っているときは、その送り先の予算や使用量の上限の仕組み（クラウドの予算のアラート、LLM ゲートウェイの上限など）で付けてください。
+費用の上限は、OpenRouter の API キーに付けてください。OpenRouter はキーごとに使える額の上限（Credit limit）と、日・週・月ごとのリセットを設定できます（[OpenRouter の API キーの説明](https://openrouter.ai/docs/guides/overview/auth/api-keys)）。上限に達すると、そのキーのリクエストは断られ、その間は全員の AI のチャットが止まります。研修の日に当たらない額にしておき、利用量は OpenRouter の画面で見てください。埋め込み（`python-service`）を使うなら、OpenAI のキーにも予算の上限を付けます。 システム設定で OpenRouter 以外に送っているときは、その送り先の予算や使用量の上限の仕組み（クラウドの予算のアラート、LLM ゲートウェイの上限など）で付けてください。
+
+## 関係者だけに公開するとき（ログイン必須）
+
+既定では、URL を知っている人は誰でも利用者画面を使えます。自治体や企業などの組織の中だけで使うときは、利用者画面を見るのにもログインを求められます。
+
+1. 管理画面の「ユーザー管理」で、役割が「利用者画面の閲覧用（viewer）」のユーザーを作る
+2. 管理画面の「サイト設定」で、「利用者画面の閲覧にログインを必須にする」にチェックを入れて「更新」を押す
+3. 参加者に、1. のメールアドレスとパスワードを配る
+
+ログインできるユーザーの役割は、次の 3 つです。
+
+| 役割 | できること |
+|---|---|
+| `admin` | 管理画面のすべての操作 |
+| `editor` | 管理画面へのログイン（管理用の API の多くは `admin` だけが使えるので、できることは限られます） |
+| `viewer` | ログイン必須にした利用者画面へのログインだけ。管理画面にはログインできません |
+
+ログイン必須の利用者画面には、`admin` と `editor` のアカウントでも入れます。
+
+知っておいてほしいこと:
+
+- ログインは入口を閉じるためのもので、参加者が誰かを見分けるものではありません。1 つの `viewer` のアカウントを全員に配れます。ログインした後は、今までどおり端末ごとの匿名の ID で区別します
+- サイトの名前と説明（サイト設定）は、ログイン画面を出すために、ログインしなくても読めます。関係者以外に知られたくないことは書かないでください
+- プロフィール画像（`/uploads`）は、ログイン必須にしても、URL を知っていれば見られます
+- `JWT_EXPIRES_IN` の期間が過ぎると、参加者はログインし直す必要があります
+- パスワードを変えても、すでにログインしている端末は、有効期間が切れるまで使えます。すぐに使えなくするには、そのユーザーを削除して作り直してください
+- ログイン必須にした時点で開いていた画面は、次に API を呼んだときにログイン画面に変わります。それまでの間、つながっているリアルタイムの通知は届き続けます。ログイン必須をやめたときは、ログイン画面を出したままの端末ではページを読み込み直してもらってください
+- 大勢が同じネットワークからログインするときは、パスワードの打ち間違いが重なって上限に当たることがあります。`RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` を大きくしてください
 
 ## うまく動かないとき
 
-- **AI チャットで「エラーが発生しました」になる**: `docker compose -f deploy/vision/compose.yml logs idea-backend` を見てください。OpenRouter の `404` なら、`LLM_MODEL` などのモデルが提供終了しています。`401` なら `OPENROUTER_API_KEY` が違います。`.env` を直したら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直します
+- **AI チャットで「エラーが発生しました」になる**: `docker compose -f deploy/vision/compose.yml logs idea-backend` を見てください。`404` なら、使っているモデルが接続先に無いか、提供が終わっています。システム設定の「用途ごとのモデル」か、テーマの「AI パイプライン」で選んだモデルを、今あるものに替えてください（OpenRouter なら [モデルの一覧](https://openrouter.ai/models) で確かめられます）。`401` なら、システム設定の API キーが違います。どちらも管理画面で直せば、コンテナを作り直す必要はありません
+- **システム設定で API キーを保存できない、または「保存済みの API キーを復号できません」と出る**: `.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` が無いか、キーを保存した後に値が変わっています。値を直して `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。前の値が分からないときは、管理画面で API キーを入れ直します
 - **管理画面にログインできない**: `JWT_SECRET` と `JWT_EXPIRES_IN` が設定されているかを確かめてください
 - **チャットの応答が画面に出ない**: 前段のプロキシが WebSocket（`/socket.io`）を通しているかを確かめてください
 - **プロフィール画像が表示されない**: `API_BASE_URL` が利用者画面の公開 URL になっているかを確かめてください

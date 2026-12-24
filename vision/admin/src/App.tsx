@@ -6,7 +6,6 @@ import Header from "./components/layout/Header";
 import MainContent from "./components/layout/MainContent";
 import Sidebar from "./components/layout/Sidebar";
 import { AuthProvider } from "./contexts/AuthContext";
-import Changelog from "./pages/Changelog";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Setup from "./pages/Setup";
@@ -25,7 +24,7 @@ import UserList from "./pages/UserList";
 const App: React.FC = () => {
   return (
     <AuthProvider>
-      {/* basename は vite の base 設定と一致させる（本番: /admin/、開発: /）*/}
+      {/* basename は vite の base 設定と一致させる */}
       <Router basename={import.meta.env.BASE_URL}>
         <Routes>
           <Route path="/setup" element={<Setup />} />
@@ -71,7 +70,6 @@ const App: React.FC = () => {
                           path="/systemConfig/edit"
                           element={<SystemConfigEdit />}
                         />
-                        <Route path="/changelog" element={<Changelog />} />
                         <Route
                           path="/users"
                           element={

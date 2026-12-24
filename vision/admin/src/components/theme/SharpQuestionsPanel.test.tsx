@@ -33,6 +33,7 @@
  *       - 下書きがあるときは「下書きの確認」の中に出すこと
  *       - 下書きが無いときは、論点の一覧の下に閉じた形で置くこと
  *       - 論点を生成して一覧を読み直したら、散布図も読み直すこと
+ *   使われるモデル（Issue #568）: 選んだ生成方法で使うモデルだけを、決まった場所と一緒に表示することを検証する。
  *   テーマの切り替え: 前のテーマの応答や再読み込みで、新しいテーマの一覧を上書きしないことを検証する。
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
@@ -48,13 +49,16 @@ import type {
   Question,
   QuestionClusterMap,
   QuestionGenerationMethod,
+  ResolvedModel,
   Theme,
+  ThemeModelSettings,
 } from "../../services/api/types";
 import SharpQuestionsPanel from "./SharpQuestionsPanel";
 
 vi.mock("../../services/api/apiClient", () => ({
   apiClient: {
     getQuestionsByTheme: vi.fn(),
+    getThemeModelSettings: vi.fn(),
     getQuestionLikeCounts: vi.fn(),
     getQuestionClusterMap: vi.fn(),
     generateQuestions: vi.fn(),
@@ -128,7 +132,35 @@ const findQuestionRow = async (tagLine: string) => {
   return row;
 };
 
+/** 論点の生成に関係する処理で使われるモデル */
+const modelSettings: ThemeModelSettings = {
+  stages: [
+    { id: "question_generation", model: "一括生成のモデル", source: "default" },
+    { id: "cluster_stance", model: "立場の判定のモデル", source: "system" },
+    {
+      id: "question_generation_cluster",
+      model: "クラスタごとの生成のモデル",
+      source: "theme",
+    },
+    { id: "linking", model: "紐付けのモデル", source: "system" },
+  ].map((stage) => ({
+    ...(stage as { id: string } & ResolvedModel),
+    inherited: { model: "標準のモデル", source: "system" },
+  })),
+  embedding: {
+    model: "埋め込みのモデル",
+    source: "system",
+    inherited: { model: "埋め込みのモデル", source: "system" },
+    selectableInTheme: false,
+    searchableModels: [],
+    needsRebuild: false,
+  },
+};
+
 beforeEach(() => {
+  vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
+    ok(modelSettings)
+  );
   vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(
     ok([workStyleQuestion, evaluationQuestion])
   );
@@ -1232,5 +1264,57 @@ describe("SharpQuestionsPanel の意見の散布図（issue #301・#277）", () 
     await waitFor(() =>
       expect(apiClient.getQuestionClusterMap).toHaveBeenCalledTimes(2)
     );
+  });
+});
+
+describe("使われるモデルの表示（Issue #568）", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(ok([]));
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(ok({}));
+  });
+
+  test("LLM 方式では、課題をまとめて渡すモデルと、紐付けのモデルを表示する", async () => {
+    renderPanel("llm");
+
+    const list = await screen.findByRole("list", {
+      name: "この生成方法で使われるモデル",
+    });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "重要論点生成: 一括生成のモデル（既定）",
+      "リンキング判定（生成の後に自動で実行）: 紐付けのモデル（システム設定）",
+    ]);
+  });
+
+  test("クラスタリング方式では、埋め込み・立場の判定・クラスタごとの生成・紐付けのモデルを表示する", async () => {
+    renderPanel("clustering");
+
+    const list = await screen.findByRole("list", {
+      name: "この生成方法で使われるモデル",
+    });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "埋め込み（意見をまとまりに分ける）: 埋め込みのモデル（システム設定）",
+      "立場の判定（クラスタごと）: 立場の判定のモデル（システム設定）",
+      "重要論点生成（クラスタごと）: クラスタごとの生成のモデル（このテーマの設定）",
+      "リンキング判定（生成の後に自動で実行）: 紐付けのモデル（システム設定）",
+    ]);
+  });
+
+  test("取得できなければ、取得できなかったと伝える", async () => {
+    vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+    renderPanel("clustering");
+
+    expect(
+      await screen.findByText(/使われるモデルを取得できませんでした/)
+    ).toBeInTheDocument();
   });
 });

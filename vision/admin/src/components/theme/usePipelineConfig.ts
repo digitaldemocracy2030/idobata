@@ -2,7 +2,8 @@
  * テーマの AIパイプライン設定（ステージごとのモデルとプロンプト）の編集状態を管理するフック
  *
  * ステージの既定値を API から読み込み、保存済みの設定に既定値を補って編集欄に出す。
- * 保存するときは toPayload() で、既定値と同じ項目を除いた設定を作る
+ * モデルは、テーマで選んでいなければ空文字（システム設定に従う）にする（Issue #568）。
+ * 保存するときは toPayload() で、選んでいないモデルと、既定値と同じプロンプトを除いた設定を作る
  * （既定値が将来変わったとき、変えていないステージが新しい既定値に追従するため）。
  *
  * 注意: 既定値の読み込みに失敗したときは loadError にメッセージを入れる。
@@ -31,7 +32,7 @@ const fillDefaults = (
   const filled: PipelineConfig = {};
   for (const stage of stages) {
     filled[stage.id] = {
-      model: config[stage.id]?.model ?? stage.defaultModel,
+      model: config[stage.id]?.model ?? "",
       prompt: config[stage.id]?.prompt ?? stage.defaultPrompt,
     };
   }
@@ -117,7 +118,7 @@ export const usePipelineConfig = (
     if (!stage) return;
     setConfig((prev) => ({
       ...prev,
-      [stageId]: { model: stage.defaultModel, prompt: stage.defaultPrompt },
+      [stageId]: { model: "", prompt: stage.defaultPrompt },
     }));
   };
 

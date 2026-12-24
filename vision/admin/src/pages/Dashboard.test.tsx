@@ -68,6 +68,8 @@ describe("Dashboard の OpenRouter API の利用状況", () => {
     expect(card).toHaveTextContent("上限$20.00（毎月リセット）");
     expect(card).toHaveTextContent("上限までの残り$12.50");
     expect(card).toHaveTextContent("次のリセット（予定）2027年1月1日 09:00");
+    // 検証: リセットの規則の時刻の基準を、分かる言葉で示す
+    expect(card).toHaveTextContent("日付は UTC（協定世界時）で数えます");
   });
 
   test("上限が設定されていなければ、上限は「設定なし」と表示し、残りとリセット日時は表示しない", async () => {
@@ -137,6 +139,31 @@ describe("Dashboard の OpenRouter API の利用状況", () => {
       )
     ).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  test("LLM の接続先が OpenRouter でなければ、利用状況のカードを出さない（Issue #552）", async () => {
+    // 前提: 社内の OpenAI 互換の窓口を使っている（バックエンドは 404 と LLM_PROVIDER_NOT_OPENROUTER を返す）
+    loginAs("admin");
+    vi.mocked(apiClient.getUsage).mockResolvedValue(
+      err(
+        new ApiError(
+          ApiErrorType.NOT_FOUND,
+          "LLM の接続先が OpenRouter ではないため、OpenRouter の利用額はありません。",
+          404,
+          "LLM_PROVIDER_NOT_OPENROUTER"
+        )
+      )
+    );
+
+    render(<Dashboard />);
+
+    // 検証: 問い合わせの後、カードが消える
+    await vi.waitFor(() => expect(apiClient.getUsage).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "OpenRouter API の利用状況" })
+      ).not.toBeInTheDocument()
+    );
   });
 
   test("editor には利用状況を表示せず、利用額の API も呼ばない", () => {

@@ -3,18 +3,31 @@
  *
  * 目的: OpenRouter の GET /api/v1/key の応答から、APIキーの利用上限に達しているかを判定できること（issue #255）と、
  *       管理画面のダッシュボードに出す利用額・上限・次のリセット日時を返せること（issue #256）を検証する。
- * 前提: axios と apiKeyService はモックし、OpenRouter には実際に通信しない。
+ *       問い合わせに失敗したときのエラーに、APIキーが含まれないことも確かめる。
+ * 前提: axios と LLM の接続先（llmConnectionService）はモックし、OpenRouter には実際に通信しない。
  */
+import { inspect } from "node:util";
 import axios from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("axios", () => ({ default: { get: vi.fn() } }));
-vi.mock("./apiKeyService.js", () => ({
-  getOpenRouterApiKey: vi.fn(),
-}));
+vi.mock("./llmConnectionService.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./llmConnectionService.js")>();
+  return {
+    LlmApiKeyNotConfiguredError: actual.LlmApiKeyNotConfiguredError,
+    getLlmConnection: vi.fn(),
+    getLlmProviderKind: vi.fn(),
+  };
+});
 
-import { getOpenRouterApiKey } from "./apiKeyService.js";
 import {
+  LlmApiKeyNotConfiguredError,
+  getLlmConnection,
+  getLlmProviderKind,
+} from "./llmConnectionService.js";
+import {
+  NotOpenRouterConnectionError,
   getOpenRouterCreditStatus,
   getOpenRouterUsage,
 } from "./openRouterKeyStatusService.js";
@@ -39,7 +52,87 @@ const keyResponse = (data: Record<string, unknown>) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getOpenRouterApiKey).mockResolvedValue("sk-or-v1-いどばた本番用");
+  vi.mocked(getLlmProviderKind).mockResolvedValue("openrouter");
+  vi.mocked(getLlmConnection).mockResolvedValue({
+    kind: "openrouter",
+    baseURL: "https://openrouter.ai/api/v1",
+    apiKey: "sk-or-v1-いどばた本番用",
+  });
+});
+
+describe("種類を確かめた後で接続先が変わったとき", () => {
+  it("取得した接続先が OpenRouter でなければ、そのキーを OpenRouter へ送らない", async () => {
+    // 前提: 種類を確かめたときは OpenRouter だったが、キーを取るまでに管理者が社内の窓口に変えた
+    vi.mocked(getLlmProviderKind).mockResolvedValue("openrouter");
+    vi.mocked(getLlmConnection).mockResolvedValue({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "sk-社内の窓口のキー",
+    });
+
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    // 検証: 別の接続先のキーを OpenRouter へ送らない
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("対照: 取得した接続先も OpenRouter なら、そのキーで問い合わせる", async () => {
+    vi.mocked(axios.get).mockResolvedValue(keyResponse({}));
+
+    await getOpenRouterCreditStatus();
+
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: { Authorization: "Bearer sk-or-v1-いどばた本番用" },
+      })
+    );
+  });
+});
+
+describe("OpenRouter 以外の接続先（Issue #552）", () => {
+  // 前提: LLM の接続先に、社内の OpenAI 互換の窓口を選んでいる
+  beforeEach(() => {
+    vi.mocked(getLlmProviderKind).mockResolvedValue("openai-compatible");
+    vi.mocked(getLlmConnection).mockResolvedValue({
+      kind: "openai-compatible",
+      baseURL: "https://llm-gateway.example.com/v1",
+      apiKey: "sk-社内の窓口のキー",
+    });
+  });
+
+  it("上限の状態は、OpenRouter に問い合わせず NotOpenRouterConnectionError にする", async () => {
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    // 検証: ほかの接続先のキーを OpenRouter へ送らない
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("利用額も、OpenRouter に問い合わせず NotOpenRouterConnectionError にする", async () => {
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it("その接続先のキーを削除した後も、キーが無いエラーではなく NotOpenRouterConnectionError にする", async () => {
+    // 前提: OpenAI 互換の接続先のまま、管理画面で API キーを削除した
+    vi.mocked(getLlmConnection).mockRejectedValue(
+      new LlmApiKeyNotConfiguredError()
+    );
+
+    await expect(getOpenRouterCreditStatus()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+    await expect(getOpenRouterUsage()).rejects.toBeInstanceOf(
+      NotOpenRouterConnectionError
+    );
+  });
 });
 
 describe("getOpenRouterCreditStatus", () => {
@@ -209,4 +302,37 @@ describe("getOpenRouterUsage", () => {
 
     await expect(getOpenRouterUsage(now)).rejects.toThrow();
   });
+});
+
+/**
+ * 前提: axios のエラーは、送った Authorization ヘッダーを config と request に持つ。
+ *       呼び出し元がエラーをそのままログに出すと、APIキーがログに残る。
+ */
+describe("OpenRouter への問い合わせに失敗したとき", () => {
+  /** axios が投げるエラーの形（送ったヘッダーを config と request に持つ） */
+  const axiosLikeError = (message: string) =>
+    Object.assign(new Error(message), {
+      isAxiosError: true,
+      config: { headers: { Authorization: "Bearer sk-or-v1-いどばた本番用" } },
+      request: { _header: "Authorization: Bearer sk-or-v1-いどばた本番用" },
+    });
+
+  it.each([
+    ["キーが無効", "Request failed with status code 401"],
+    ["接続できない", "connect ECONNREFUSED 127.0.0.1:443"],
+  ])(
+    "%sなら、理由だけを持ち、APIキーを含まないエラーにする",
+    async (_label, reason) => {
+      vi.mocked(axios.get).mockRejectedValue(axiosLikeError(reason));
+
+      for (const request of [getOpenRouterCreditStatus, getOpenRouterUsage]) {
+        const error = await request().catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        const logged = inspect(error, { depth: 10, showHidden: true });
+        expect(logged).toContain(reason);
+        expect(logged).not.toContain("いどばた本番用");
+      }
+    }
+  );
 });

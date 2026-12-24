@@ -3,6 +3,7 @@
  *
  * 目的: テーマ単位のパイプラインステージ別モデル/プロンプト設定を解決する。
  *       設定の優先度は Theme.pipelineConfig > customPrompt（chatステージのみ）> デフォルト値 の順。
+ *       モデルのデフォルト値は、接続先の段（標準・上位・図表）に登録したモデル。OpenRouter で未登録ならステージの既定（Issue #552）。
  *       プロンプト解決後に {{theme_title}} / {{theme_description}} 変数を実値で置換する。
  * 注意: テーマが見つからない場合やエラー時はデフォルト値にフォールバックする。
  *       テーマが見つからない場合は変数置換をスキップし、テンプレート文字列がそのまま使われる。
@@ -10,6 +11,7 @@
 
 import { getPipelineStageById } from "../constants/pipelineStages.js";
 import Theme from "../models/Theme.js";
+import { resolveTierModel } from "./llmConnectionService.js";
 
 /**
  * XML特殊文字をエスケープする。
@@ -76,7 +78,8 @@ export function applyTemplateVariables(
  * 優先度:
  * 1. Theme.pipelineConfig.get(stageId).model / .prompt
  * 2. chatステージのみ: Theme.customPrompt（後方互換）
- * 3. pipelineStages.ts の defaultModel / defaultPrompt
+ * 3. モデル: 接続先の段に登録したモデル（OpenRouter で未登録なら pipelineStages.ts の defaultModel）
+ *    プロンプト: pipelineStages.ts の defaultPrompt
  *
  * プロンプト解決後に applyTemplateVariables でテーマ変数を置換する。
  * テーマが見つからない/DBエラー時は変数置換をスキップしてデフォルト値を返す。
@@ -84,6 +87,8 @@ export function applyTemplateVariables(
  * @param themeId - テーマのMongoose ObjectID文字列
  * @param stageId - パイプラインステージID（pipelineStages.ts 参照）
  * @returns 解決済みのモデルとプロンプト（変数置換済み）
+ * @throws 接続先が OpenRouter 以外で段のモデルが未登録なら LlmModelNotConfiguredError
+ *         （テーマで上書きしていないとき。OpenRouter のモデル ID を黙って送らないため、既定にはしない）
  */
 export async function resolveStageConfig(
   themeId: string,
@@ -93,10 +98,10 @@ export async function resolveStageConfig(
   if (!stageDefaults) {
     throw new Error(`[PipelineConfigService] Unknown stageId: ${stageId}`);
   }
-  const defaultModel = stageDefaults.defaultModel;
   const defaultPrompt = stageDefaults.defaultPrompt;
 
-  let model = defaultModel;
+  // テーマの上書きを読む（DB エラーのときは上書きなしとして扱う）
+  let themeModel: string | undefined;
   let prompt = defaultPrompt;
 
   try {
@@ -104,7 +109,7 @@ export async function resolveStageConfig(
     if (theme) {
       const stageConfig = theme.pipelineConfig?.get(stageId);
 
-      model = stageConfig?.model ?? defaultModel;
+      themeModel = stageConfig?.model;
 
       // プロンプトの解決: pipelineConfig > customPrompt（chatステージのみ）> デフォルト
       if (stageConfig?.prompt) {
@@ -123,10 +128,15 @@ export async function resolveStageConfig(
       stageId,
       error
     );
-    // DBエラー時はデフォルト値にリセットし、下の空modelチェックを通過させる
-    model = defaultModel;
+    // DBエラー時はデフォルト値にリセットする
+    themeModel = undefined;
     prompt = defaultPrompt;
   }
+
+  // テーマで上書きしていなければ、接続先の段のモデル（未登録ならエラー）を使う
+  const model =
+    themeModel ??
+    (await resolveTierModel(stageDefaults.tier, stageDefaults.defaultModel));
 
   if (!model) {
     throw new Error(

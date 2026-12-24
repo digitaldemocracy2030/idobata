@@ -20,7 +20,8 @@ import type {
   ThemeDocument,
   ThemeDocumentList,
 } from "../../services/api/types";
-import ThemeDocumentsPanel from "./ThemeDocumentsPanel";
+import type { ModelListResult } from "../../utils/modelList";
+import DocumentsPanel from "./ThemeDocumentsPanel";
 
 vi.mock("../../services/api/apiClient", () => ({
   apiClient: {
@@ -78,6 +79,27 @@ beforeEach(() => {
     ok(listOf([workRulesDocument]))
   );
 });
+
+/** 接続先のモデルの一覧。ソースガイドの作成に使うモデルの単価を含む */
+const MODEL_LIST: ModelListResult = {
+  kind: "loaded",
+  models: ["google/gemini-3.1-flash-lite"],
+  details: {
+    "google/gemini-3.1-flash-lite": {
+      name: "Gemini 3.1 Flash Lite",
+      inputUsdPerMillionTokens: 0.25,
+      outputUsdPerMillionTokens: 1.5,
+      contextLength: 1048576,
+      expirationDate: null,
+      isCandidate: true,
+    },
+  },
+};
+
+/** モデルの一覧を渡した参考資料のパネル */
+const ThemeDocumentsPanel = (
+  props: Omit<React.ComponentProps<typeof DocumentsPanel>, "modelList">
+) => <DocumentsPanel {...props} modelList={MODEL_LIST} />;
 
 describe("一覧の表示", () => {
   test("資料のファイル名・文字数と、合計文字数・上限を表示すること", async () => {
@@ -850,6 +872,27 @@ describe("ソースガイドの一括作成（issue #273）", () => {
     expect(estimate).toHaveTextContent("約 $0.29");
     expect(estimate).toHaveTextContent("Gemini 3.1 Flash Lite");
     expect(estimate).toHaveTextContent("AI の呼び出し 21 回");
+  });
+
+  test("AIパイプラインを保存したら、作成に使うモデルを読み直すこと", async () => {
+    vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
+      ok(listOf([longGuidelineDocument]))
+    );
+    const props = { themeId: THEME_ID, themeStatus: "draft" } as const;
+    const { rerender } = render(<ThemeDocumentsPanel {...props} />);
+    expect(await screen.findByText(/費用の目安/)).toHaveTextContent(
+      "Gemini 3.1 Flash Lite"
+    );
+
+    vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
+      ok({
+        ...listOf([longGuidelineDocument]),
+        sourceGuideModel: "社内-標準モデル",
+      })
+    );
+    rerender(<ThemeDocumentsPanel {...props} modelSettingsVersion={1} />);
+
+    expect(await screen.findByText(/社内-標準モデル/)).toBeInTheDocument();
   });
 
   test("費用の目安が1セント未満のときは「$0.01 未満」と表示すること", async () => {

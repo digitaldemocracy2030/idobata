@@ -62,14 +62,19 @@ describe("Sidebar", () => {
   });
 
   test.each(["admin", "editor"] as const)(
-    "%s のユーザーには「更新履歴」のリンクが表示されること",
+    "%s のユーザーには、GitHub のリリース一覧を新しいタブで開く「更新履歴」のリンクが表示されること",
     (role) => {
       loginAs(role);
       renderSidebar();
 
-      expect(
-        screen.getByRole("link", { name: "更新履歴" }).getAttribute("href")
-      ).toBe("/changelog");
+      const link = screen.getByRole("link", {
+        name: "更新履歴（新しいタブで開く）",
+      });
+      expect(link.getAttribute("href")).toBe(
+        "https://github.com/digitaldemocracy2030/idobata/releases"
+      );
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     }
   );
 });

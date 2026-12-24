@@ -1,10 +1,24 @@
 import OpenAI from "openai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// apiKeyServiceをモックしてDBアクセスなしにテストする
-vi.mock("./apiKeyService.js", () => ({
-  getOpenRouterApiKey: vi.fn().mockResolvedValue("test-key"),
+// 接続先の設定をモックしてDBアクセスなしにテストする（既定は OpenRouter）
+vi.mock("./llmConnectionService.js", () => ({
+  getLlmConnection: vi.fn(),
 }));
+
+/** OpenRouter の接続先 */
+const OPENROUTER_CONNECTION = {
+  kind: "openrouter" as const,
+  baseURL: "https://openrouter.ai/api/v1",
+  apiKey: "test-key",
+};
+
+/** 組織の LLM ゲートウェイ（OpenAI 互換）の接続先 */
+const GATEWAY_CONNECTION = {
+  kind: "openai-compatible" as const,
+  baseURL: "https://llm-gateway.example.com/v1",
+  apiKey: "組織のゲートウェイのキー",
+};
 
 // Mock the OpenAI client
 vi.mock("openai", () => {
@@ -21,7 +35,7 @@ vi.mock("openai", () => {
   };
 });
 
-import { getOpenRouterApiKey } from "./apiKeyService.js";
+import { getLlmConnection } from "./llmConnectionService.js";
 import { LlmCreditLimitExceededError } from "./llmErrors.js";
 import { callLLM, callLLMWithTools, testLLM } from "./llmService.js";
 
@@ -34,7 +48,7 @@ describe("llmService", () => {
   beforeEach(() => {
     // Reset mocks and environment variables before each test
     vi.resetAllMocks();
-    vi.mocked(getOpenRouterApiKey).mockResolvedValue("test-key");
+    vi.mocked(getLlmConnection).mockResolvedValue(OPENROUTER_CONNECTION);
     process.env = { ...originalEnv };
 
     // Get a reference to the mocked create function for easier use
@@ -133,6 +147,45 @@ describe("llmService", () => {
       expect(response).toEqual({ is_relevant: true });
     });
 
+    it("OpenRouter のときは、OpenRouter の URL と登録したキーで呼ぶ", async () => {
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: "返答" } }],
+      });
+
+      await callLLM(messages);
+
+      expect(OpenAI).toHaveBeenCalledWith({
+        baseURL: "https://openrouter.ai/api/v1",
+        apiKey: "test-key",
+      });
+    });
+
+    it("OpenAI 互換の接続先では、その URL とキーで呼び、OpenRouter だけの provider の指定は送らない", async () => {
+      // 前提: OpenAI の API などは、知らない引数（provider）があると 400 で断る
+      vi.mocked(getLlmConnection).mockResolvedValue(GATEWAY_CONNECTION);
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: '{"is_relevant":true}' } }],
+      });
+
+      await callLLM(messages, true, "gpt-4.1-mini", {
+        jsonSchema: {
+          name: "linking_judgement",
+          schema: { type: "object", properties: {} },
+        },
+      });
+
+      expect(OpenAI).toHaveBeenCalledWith({
+        baseURL: "https://llm-gateway.example.com/v1",
+        apiKey: "組織のゲートウェイのキー",
+      });
+      const request = mockCreate.mock.calls[0]?.[0];
+      expect(request).toMatchObject({
+        model: "gpt-4.1-mini",
+        response_format: { type: "json_schema" },
+      });
+      expect(request).not.toHaveProperty("provider");
+    });
+
     it("JSON Schema を渡したのに JSON 出力を要求していなければ、LLM を呼ばずにエラーにする", async () => {
       // 前提: スキーマは JSON 出力のときだけ意味を持つ。黙って無視すると呼び出し元の意図と食い違う
       await expect(
@@ -176,6 +229,26 @@ describe("llmService", () => {
 
       await expect(callLLM(messages, true)).rejects.toThrow(
         `LLM did not return valid JSON. Raw response: ${invalidJsonContent}`
+      );
+    });
+
+    // 本家 PR #541 の積み直し。長い出力で、末尾に余分な "}" が 1 つ付くことがある
+    it("末尾に余分な閉じ括弧が 1 つ付いた JSON を読む", async () => {
+      const expected = { title: "題", content: "本文 {括弧} を含む" };
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: `${JSON.stringify(expected)}\n}` } }],
+      });
+
+      await expect(callLLM(messages, true)).resolves.toEqual(expected);
+    });
+
+    it("途中で切れた JSON は、括弧を外しても読めないのでエラーにする", async () => {
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: '{"title": "題", "content": {}' } }],
+      });
+
+      await expect(callLLM(messages, true)).rejects.toThrow(
+        "LLM did not return valid JSON."
       );
     });
 
@@ -268,9 +341,9 @@ describe("llmService", () => {
       consoleSpy.mockRestore();
     });
 
-    it("should throw an error if getOpenRouterApiKey fails", async () => {
-      // APIキー取得が失敗した場合（DBも環境変数もない場合）
-      vi.mocked(getOpenRouterApiKey).mockRejectedValue(
+    it("should throw an error if getLlmConnection fails", async () => {
+      // APIキー取得が失敗した場合（DBにキーがない場合）
+      vi.mocked(getLlmConnection).mockRejectedValue(
         new Error("OpenRouter APIキーが設定されていません")
       );
 
@@ -404,6 +477,25 @@ describe("llmService", () => {
         provider: { require_parameters: true },
       });
       expect(executeTool).not.toHaveBeenCalled();
+    });
+
+    it("OpenAI 互換の接続先では、ツールつきの呼び出しでも provider の指定は送らない", async () => {
+      vi.mocked(getLlmConnection).mockResolvedValue(GATEWAY_CONNECTION);
+      mockCreate.mockResolvedValueOnce(
+        answerResponse("お話を聞かせてください。")
+      );
+
+      await callLLMWithTools(messages, model, {
+        tools: [searchTool],
+        executeTool: vi.fn(),
+        maxToolRounds: 2,
+      });
+
+      expect(OpenAI).toHaveBeenCalledWith({
+        baseURL: "https://llm-gateway.example.com/v1",
+        apiKey: "組織のゲートウェイのキー",
+      });
+      expect(mockCreate.mock.calls[0]?.[0]).not.toHaveProperty("provider");
     });
 
     it("AI がツールを呼んだら、引数を読んで実行し、AI の発言と結果を返して応答を得る", async () => {

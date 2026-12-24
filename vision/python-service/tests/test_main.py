@@ -11,24 +11,102 @@ from unittest.mock import MagicMock, patch
 
 
 class TestClientInitialization:
-    """OpenAIクライアント初期化のテスト。"""
+    """OpenAIクライアント初期化のテスト（Issue #552: 接続先は backend からヘッダーで受け取る）。"""
 
-    def test_ヘッダーにAPIキーがある場合_正しいbase_urlでクライアントが初期化される(self):
-        """ヘッダーにAPIキーが指定された場合、OpenAIクライアントがOpenRouterのbase_urlで初期化されること。"""
+    def _load_main(self):
         import sys
         if "app.main" in sys.modules:
             del sys.modules["app.main"]
 
+    def test_受け取った接続先のURLとAPIキーでクライアントが初期化される(self):
+        """backend が渡した接続先（OpenAI の API など）の URL と API キーで、OpenAI クライアントを作ること。"""
+        import sys
+        self._load_main()
         try:
             with patch("chromadb.PersistentClient"), \
                  patch("openai.OpenAI") as mock_openai:
                 import app.main  # noqa: F401
                 mock_openai.reset_mock()
-                app.main.get_openai_client("test-key-from-header")
+                app.main.get_openai_client("https://api.openai.com/v1", "sk-openai-key")
                 mock_openai.assert_called_once_with(
-                    base_url="https://openrouter.ai/api/v1",
-                    api_key="test-key-from-header",
+                    base_url="https://api.openai.com/v1",
+                    api_key="sk-openai-key",
                 )
+        finally:
+            if "app.main" in sys.modules:
+                del sys.modules["app.main"]
+
+    def test_APIキーが無ければ_理由を添えて断る(self):
+        """埋め込みの API キーが登録されていないときは、管理画面での登録を促す理由で断ること。"""
+        import sys
+        from fastapi import HTTPException
+        self._load_main()
+        try:
+            with patch("chromadb.PersistentClient"), patch("openai.OpenAI"):
+                import app.main
+                with pytest.raises(HTTPException) as raised:
+                    app.main.get_openai_client("https://openrouter.ai/api/v1", None)
+                assert raised.value.status_code == 500
+                assert "API キー" in raised.value.detail
+        finally:
+            if "app.main" in sys.modules:
+                del sys.modules["app.main"]
+
+    @pytest.mark.parametrize("base_url", [None, "", "ftp://llm.example.com/v1", "file:///etc/passwd"])
+    def test_接続先のURLが無いかhttp以外なら断る(self, base_url):
+        """接続先の URL が渡されていない、または http・https 以外のときは、外へ送らずに断ること。"""
+        import sys
+        from fastapi import HTTPException
+        self._load_main()
+        try:
+            with patch("chromadb.PersistentClient"), patch("openai.OpenAI") as mock_openai:
+                import app.main
+                mock_openai.reset_mock()
+                with pytest.raises(HTTPException):
+                    app.main.get_openai_client(base_url, "sk-openai-key")
+                mock_openai.assert_not_called()
+        finally:
+            if "app.main" in sys.modules:
+                del sys.modules["app.main"]
+
+
+class TestEmbeddingDestinationHeaders:
+    """backend がヘッダーで渡した接続先で、埋め込みを作ること（Issue #552）。"""
+
+    def test_一時的な埋め込みは_ヘッダーの接続先で作る(self, monkeypatch):
+        """X-Embedding-Base-URL・X-Embedding-API-Key の接続先とキーで、OpenAI クライアントを作って埋め込むこと。"""
+        import sys
+        from fastapi.testclient import TestClient
+        if "app.main" in sys.modules:
+            del sys.modules["app.main"]
+        monkeypatch.setenv("PYTHON_SERVICE_API_KEY", "shared-key-for-test")
+
+        mock_client = MagicMock()
+        mock_embedding = MagicMock()
+        mock_embedding.embedding = [0.1, 0.2, 0.3]
+        mock_client.embeddings.create.return_value = MagicMock(data=[mock_embedding])
+
+        try:
+            with patch("chromadb.PersistentClient"), \
+                 patch("openai.OpenAI", return_value=mock_client) as mock_openai:
+                import app.main as m
+                http = TestClient(m.app)
+                response = http.post(
+                    "/api/embeddings/transient",
+                    json={"text": "駅前の広場", "model": "text-embedding-3-small"},
+                    headers={
+                        "x-service-key": "shared-key-for-test",
+                        "X-Embedding-Base-URL": "https://api.openai.com/v1",
+                        "X-Embedding-API-Key": "sk-openai-key",
+                    },
+                )
+                assert response.status_code == 200
+                assert response.json() == {"embedding": [0.1, 0.2, 0.3]}
+                mock_openai.assert_called_with(
+                    base_url="https://api.openai.com/v1",
+                    api_key="sk-openai-key",
+                )
+                assert mock_client.embeddings.create.call_args.kwargs["model"] == "text-embedding-3-small"
         finally:
             if "app.main" in sys.modules:
                 del sys.modules["app.main"]
@@ -88,7 +166,7 @@ class TestGenerateEmbeddingsModel:
              patch("openai.OpenAI", return_value=mock_client):
             import app.main as m
 
-            result = await m.generate_embeddings(["テスト文字列"], model="google/gemini-embedding-001", api_key="test-key")
+            result = await m.generate_embeddings(["テスト文字列"], model="google/gemini-embedding-001", base_url="https://openrouter.ai/api/v1", api_key="test-key")
 
             mock_client.embeddings.create.assert_called_once()
             call_args = mock_client.embeddings.create.call_args
@@ -116,7 +194,7 @@ class TestGenerateEmbeddingsModel:
              patch("openai.OpenAI", return_value=mock_client):
             import app.main as m
 
-            await m.generate_embeddings(["テスト文字列"], api_key="test-key")
+            await m.generate_embeddings(["テスト文字列"], base_url="https://openrouter.ai/api/v1", api_key="test-key")
 
             call_kwargs = mock_client.embeddings.create.call_args.kwargs
             assert call_kwargs["model"] == "openai/text-embedding-3-small"

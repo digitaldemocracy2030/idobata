@@ -8,6 +8,7 @@
  *       - login: ログイン・初期管理者作成。IP ごと・15分あたり。失敗したリクエストだけを数える
  *       - chatPerUser / chatPerIp: チャット送信。参加者ごとと IP ごとの二段で数える。
  *         参加者ごとの制限を先に通し、そこで断った送信は IP ごとの上限に数えない
+ *       - chatPerIpPerDay: チャット送信。IP ごと・1日あたり。既定では外れている（公開運用で費用を抑えたいとき用）
  *       - participantWrite: 参加者の書き込み（表示名・プロフィール画像・いいね）。参加者ごと・1分あたり
  *       - generation: 管理者専用の生成系ルート。管理者ごと・15分あたり。全ルートの合計で数える
  *       - search: 管理者の検索。管理者ごと・15分あたり。生成系とは別に数える
@@ -18,14 +19,16 @@
  *       参加者ごとの制限を逃れる送信は、IP ごとの上限で止める。
  *       記録はプロセスのメモリに持つ。backend を複数台で動かす場合は共有ストアが要る。
  *       リバースプロキシの後ろでは trust proxy の設定が要る（utils/parseTrustProxy.ts を参照）。
+ *       環境変数の名前と、0 でその上限を外す扱いは、本家 v1.0（PR #534）に合わせている。
  */
 
 import { createHash } from "node:crypto";
-import type { Request } from "express";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 const ONE_MINUTE_MS = 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * ONE_MINUTE_MS;
+const ONE_DAY_MS = 24 * 60 * ONE_MINUTE_MS;
 
 /** 上限を超えたときに返す本文 */
 const TOO_MANY_REQUESTS_BODY = {
@@ -36,12 +39,14 @@ const TOO_MANY_REQUESTS_BODY = {
 export type RateLimitConfig = {
   /** API 全体: IP ごと・1分あたりのリクエスト数 */
   apiPerIpPerMinute: number;
-  /** ログイン・初期管理者作成: IP ごと・15分あたりの失敗数 */
+  /** ログイン・初期管理者作成: IP ごと・15分あたりの失敗数（0 で外れる。以下も同じ） */
   loginPerIpPer15Minutes: number;
   /** チャット送信: 参加者（userId）ごと・1分あたりの送信数 */
   chatPerUserPerMinute: number;
   /** チャット送信: IP ごと・1分あたりの送信数（参加者全員の合計） */
   chatPerIpPerMinute: number;
+  /** チャット送信: IP ごと・1日あたりの送信数（既定は 0 = 上限なし） */
+  chatPerIpPerDay: number;
   /** 生成系ルート: 管理者ごと・15分あたりの呼び出し数 */
   generationPerAdminPer15Minutes: number;
   /** 検索: 管理者ごと・15分あたりの呼び出し数 */
@@ -58,7 +63,7 @@ const CONFIG_SOURCES = {
     defaultValue: 3000,
   },
   loginPerIpPer15Minutes: {
-    envName: "RATE_LIMIT_LOGIN_PER_IP_PER_15_MINUTES",
+    envName: "RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES",
     defaultValue: 10,
   },
   chatPerUserPerMinute: {
@@ -69,6 +74,10 @@ const CONFIG_SOURCES = {
     envName: "RATE_LIMIT_CHAT_PER_IP_PER_MINUTE",
     // 300人が同じIPから、1人あたり1分2件ずつ送っても弾かない
     defaultValue: 600,
+  },
+  chatPerIpPerDay: {
+    envName: "RATE_LIMIT_CHAT_PER_IP_PER_DAY",
+    defaultValue: 0,
   },
   generationPerAdminPer15Minutes: {
     envName: "RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES",
@@ -88,27 +97,46 @@ const CONFIG_SOURCES = {
   { envName: string; defaultValue: number }
 >;
 
-/** 正の整数を表す文字列 */
-const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/;
+/** 0 以上の整数を表す文字列 */
+const NON_NEGATIVE_INTEGER_PATTERN = /^(0|[1-9]\d*)$/;
+
+/**
+ * 以前に使っていた環境変数の名前と、代わりの名前。
+ * 設定されていたら起動を止める。黙って既定値で動かすと、設定したつもりの上限が効かないため。
+ */
+const RENAMED_ENV_NAMES: ReadonlyArray<{ oldName: string; newName: string }> = [
+  {
+    oldName: "RATE_LIMIT_LOGIN_PER_IP_PER_15_MINUTES",
+    newName: "RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES",
+  },
+];
 
 /**
  * 環境変数からレート制限の上限値を読む。
- * 未設定の項目は既定値を使う。正の整数でない値が設定されていれば、起動時にエラーにする（Fail-Fast）。
+ * 未設定の項目は既定値を使う。0 はその上限を外す。
+ * 0 以上の整数でない値や、以前の名前の環境変数が設定されていれば、起動時にエラーにする（Fail-Fast）。
  *
  * @param env - 環境変数（通常は process.env）
  * @returns 上限値
- * @throws 正の整数でない値が設定されているとき
+ * @throws 0 以上の整数でない値、または以前の名前の環境変数が設定されているとき
  */
 export const parseRateLimitConfig = (
   env: Record<string, string | undefined>
 ): RateLimitConfig => {
+  for (const { oldName, newName } of RENAMED_ENV_NAMES) {
+    if (env[oldName] !== undefined) {
+      throw new Error(
+        `${oldName} は ${newName} に名前が変わりました。.env の名前を直してください`
+      );
+    }
+  }
   const read = (key: keyof RateLimitConfig): number => {
     const { envName, defaultValue } = CONFIG_SOURCES[key];
     const raw = env[envName];
     if (raw === undefined) return defaultValue;
-    if (!POSITIVE_INTEGER_PATTERN.test(raw)) {
+    if (!NON_NEGATIVE_INTEGER_PATTERN.test(raw)) {
       throw new Error(
-        `${envName} には正の整数を指定してください（指定された値: '${raw}'）`
+        `${envName} には 0 以上の整数を指定してください（0 で上限を外します。指定された値: '${raw}'）`
       );
     }
     return Number(raw);
@@ -119,6 +147,7 @@ export const parseRateLimitConfig = (
     loginPerIpPer15Minutes: read("loginPerIpPer15Minutes"),
     chatPerUserPerMinute: read("chatPerUserPerMinute"),
     chatPerIpPerMinute: read("chatPerIpPerMinute"),
+    chatPerIpPerDay: read("chatPerIpPerDay"),
     generationPerAdminPer15Minutes: read("generationPerAdminPer15Minutes"),
     searchPerAdminPer15Minutes: read("searchPerAdminPer15Minutes"),
     participantWritePerUserPerMinute: read("participantWritePerUserPerMinute"),
@@ -173,8 +202,58 @@ const adminKey = (req: Request): string => {
 const COMMON_OPTIONS = {
   standardHeaders: "draft-8",
   legacyHeaders: false,
-  message: TOO_MANY_REQUESTS_BODY,
 } as const;
+
+/** チャットの上限に当たったときに返す本文。参加者に、待てば送れることを伝える */
+const TOO_MANY_CHAT_MESSAGES_BODY = {
+  message: "メッセージの送信が多すぎます。しばらく待ってから送ってください。",
+};
+
+/** 上限を外したときに使う、何もせずに次へ進むミドルウェア */
+const passThrough: RequestHandler = (
+  _req: Request,
+  _res: Response,
+  next: NextFunction
+) => {
+  next();
+};
+
+/** 制限ごとに変える設定（上限値は config から、環境変数の名前は CONFIG_SOURCES から取る） */
+type LimiterOptions = {
+  windowMs: number;
+  keyGenerator: (req: Request) => string;
+  skipSuccessfulRequests?: boolean;
+  /** 上限に当たったときに返す本文（省略時は TOO_MANY_REQUESTS_BODY） */
+  body?: { message: string };
+};
+
+/**
+ * 1 つの制限のミドルウェアを作る。
+ * 上限が 0 なら制限を掛けない（express-rate-limit は limit が 0 だとすべてを断るため）。
+ * 上限に当たったときは、どの環境変数の上限かをログに出す。運用者が値を直せるようにするため。
+ *
+ * @param config - 上限値
+ * @param key - 制限の項目
+ * @param options - 制限ごとの設定
+ */
+const buildLimiter = (
+  config: RateLimitConfig,
+  key: keyof RateLimitConfig,
+  { body = TOO_MANY_REQUESTS_BODY, ...options }: LimiterOptions
+): RequestHandler => {
+  const limit = config[key];
+  if (limit === 0) return passThrough;
+  const { envName } = CONFIG_SOURCES[key];
+  return rateLimit({
+    ...COMMON_OPTIONS,
+    ...options,
+    limit,
+    handler: (_req, res, _next, usedOptions) => {
+      console.warn(`[RateLimit] ${envName} の上限（${limit}）に達しました`);
+      res.status(usedOptions.statusCode).json(body);
+    },
+  });
+};
 
 /**
  * レート制限ミドルウェアを作る。
@@ -185,48 +264,41 @@ const COMMON_OPTIONS = {
  * @returns 用途ごとのレート制限ミドルウェア
  */
 export const createRateLimiters = (config: RateLimitConfig) => ({
-  api: rateLimit({
-    ...COMMON_OPTIONS,
+  api: buildLimiter(config, "apiPerIpPerMinute", {
     windowMs: ONE_MINUTE_MS,
-    limit: config.apiPerIpPerMinute,
     keyGenerator: ipKey,
   }),
-  login: rateLimit({
-    ...COMMON_OPTIONS,
+  login: buildLimiter(config, "loginPerIpPer15Minutes", {
     windowMs: FIFTEEN_MINUTES_MS,
-    limit: config.loginPerIpPer15Minutes,
     keyGenerator: ipKey,
     // 正しいパスワードでのログインは数えず、総当たりの失敗だけを数える
     skipSuccessfulRequests: true,
   }),
-  chatPerUser: rateLimit({
-    ...COMMON_OPTIONS,
+  chatPerUser: buildLimiter(config, "chatPerUserPerMinute", {
     windowMs: ONE_MINUTE_MS,
-    limit: config.chatPerUserPerMinute,
     keyGenerator: participantKey,
+    body: TOO_MANY_CHAT_MESSAGES_BODY,
   }),
-  chatPerIp: rateLimit({
-    ...COMMON_OPTIONS,
+  chatPerIp: buildLimiter(config, "chatPerIpPerMinute", {
     windowMs: ONE_MINUTE_MS,
-    limit: config.chatPerIpPerMinute,
     keyGenerator: ipKey,
+    body: TOO_MANY_CHAT_MESSAGES_BODY,
   }),
-  participantWrite: rateLimit({
-    ...COMMON_OPTIONS,
+  chatPerIpPerDay: buildLimiter(config, "chatPerIpPerDay", {
+    windowMs: ONE_DAY_MS,
+    keyGenerator: ipKey,
+    body: TOO_MANY_CHAT_MESSAGES_BODY,
+  }),
+  participantWrite: buildLimiter(config, "participantWritePerUserPerMinute", {
     windowMs: ONE_MINUTE_MS,
-    limit: config.participantWritePerUserPerMinute,
     keyGenerator: participantKey,
   }),
-  generation: rateLimit({
-    ...COMMON_OPTIONS,
+  generation: buildLimiter(config, "generationPerAdminPer15Minutes", {
     windowMs: FIFTEEN_MINUTES_MS,
-    limit: config.generationPerAdminPer15Minutes,
     keyGenerator: adminKey,
   }),
-  search: rateLimit({
-    ...COMMON_OPTIONS,
+  search: buildLimiter(config, "searchPerAdminPer15Minutes", {
     windowMs: FIFTEEN_MINUTES_MS,
-    limit: config.searchPerAdminPer15Minutes,
     keyGenerator: adminKey,
   }),
 });

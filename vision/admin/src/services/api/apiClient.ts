@@ -12,11 +12,13 @@ import type {
   DraftQuestionsPublicationResponse,
   EmergencyUpdatePipelineConfigPayload,
   InitializeAdminResponse,
+  ListProviderModelsPayload,
   LoginCredentials,
   LoginResponse,
   OpenRouterUsage,
   OtherOpinions,
   PipelineStageDefault,
+  ProviderModels,
   Question,
   QuestionClusterMap,
   QuestionRegenerationResponse,
@@ -29,6 +31,8 @@ import type {
   ThemeDocumentSourceGuideGeneration,
   ThemeDraft,
   ThemeImportStats,
+  ThemeModelSettings,
+  ThemeModelsOverview,
   UpdateSiteConfigPayload,
   UpdateSystemConfigPayload,
   UpdateThemeDocumentPayload,
@@ -102,7 +106,9 @@ export class ApiClient {
             errorType = ApiErrorType.UNKNOWN_ERROR;
         }
 
-        return err(new ApiError(errorType, message, response.status));
+        const code =
+          typeof errorData.code === "string" ? errorData.code : undefined;
+        return err(new ApiError(errorType, message, response.status, code));
       }
 
       // 本文のない成功（204 No Content。削除など）は、本文を読まずに成功として返す
@@ -261,6 +267,11 @@ export class ApiClient {
     return this.request<SystemConfig>("/system-config");
   }
 
+  /** 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマを取得する */
+  async getThemeModelsOverview(): Promise<ApiResult<ThemeModelsOverview>> {
+    return this.request<ThemeModelsOverview>("/system-config/theme-models");
+  }
+
   /** OpenRouter の APIキーが利用上限に達しているかを取得する */
   async getCreditStatus(): Promise<ApiResult<CreditStatus>> {
     return this.request<CreditStatus>("/system-config/credit-status");
@@ -286,15 +297,29 @@ export class ApiClient {
     });
   }
 
+  /** 接続先のモデルの一覧を取得する（接続の確認も兼ねる。admin のみ） */
+  async listProviderModels(
+    payload: ListProviderModelsPayload
+  ): Promise<ApiResult<ProviderModels>> {
+    return this.request<ProviderModels>("/system-config/models", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
   async generateThemeEmbeddings(
     themeId: string,
-    itemType?: "problem" | "solution"
+    options: {
+      itemType?: "problem" | "solution";
+      /** 画面に出ているモデル。サーバーで決まるモデルと違えば、作らずに 409 が返る */
+      expectedModel?: string;
+    }
   ): Promise<ApiResult<{ status: string; processedCount: number }>> {
     return this.request<{ status: string; processedCount: number }>(
       `/themes/${themeId}/embeddings/generate`,
       {
         method: "POST",
-        body: JSON.stringify({ itemType }),
+        body: JSON.stringify(options),
       }
     );
   }
@@ -443,6 +468,15 @@ export class ApiClient {
   > {
     return this.request<{ stages: PipelineStageDefault[] }>(
       "/themes/pipeline-defaults"
+    );
+  }
+
+  /** テーマで使われるモデルと、それがどこで決まったかを取得する（Issue #568。admin のみ） */
+  async getThemeModelSettings(
+    themeId: string
+  ): Promise<ApiResult<ThemeModelSettings>> {
+    return this.request<ThemeModelSettings>(
+      `/themes/${themeId}/model-settings`
     );
   }
 

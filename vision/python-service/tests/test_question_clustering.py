@@ -185,16 +185,21 @@ class TestAssignToNearestCluster:
 
 
 @pytest.fixture
-def client():
-    """ChromaDB と OpenAI クライアントを差し替えて app.main を読み込み、テスト用クライアントを返す"""
+def client(monkeypatch):
+    """ChromaDB と OpenAI クライアントを差し替えて app.main を読み込み、テスト用クライアントを返す
+
+    /api/* は共有の鍵（PYTHON_SERVICE_API_KEY）を求めるので、鍵を設定し、ヘッダーに付けて呼ぶ。
+    """
     import sys
 
+    service_key = "test-service-key"
+    monkeypatch.setenv("PYTHON_SERVICE_API_KEY", service_key)
     if "app.main" in sys.modules:
         del sys.modules["app.main"]
     with patch("chromadb.PersistentClient"), patch("openai.OpenAI"):
         from app import main
 
-        yield main, TestClient(main.app)
+        yield main, TestClient(main.app, headers={"x-service-key": service_key})
     if "app.main" in sys.modules:
         del sys.modules["app.main"]
 
@@ -218,7 +223,10 @@ class TestClusterQuestionsEndpoint:
                     "model": "openai/text-embedding-3-small",
                     "seed": 0,
                 },
-                headers={"X-OpenRouter-API-Key": "sk-or-test-key"},
+                headers={
+                    "X-Embedding-Base-URL": "https://openrouter.ai/api/v1",
+                    "X-Embedding-API-Key": "sk-or-test-key",
+                },
             )
 
         assert response.status_code == 200
@@ -238,10 +246,11 @@ class TestClusterQuestionsEndpoint:
         assert member_sets == sorted(
             sorted(f"problem-{i}" for i in range(t * 10, t * 10 + 10)) for t in range(3)
         )
-        # 埋め込みには、受け取った文・モデル・ヘッダーのキーをそのまま渡す
+        # 埋め込みには、受け取った文・モデル・ヘッダーの接続先の URL とキーをそのまま渡す（Issue #552）
         fake_embed.assert_awaited_once_with(
             [item["text"] for item in items],
             model="openai/text-embedding-3-small",
+            base_url="https://openrouter.ai/api/v1",
             api_key="sk-or-test-key",
         )
 

@@ -86,7 +86,6 @@ services:
       # デバッグ用。ホストの外からは届かないように 127.0.0.1 にだけ公開する
       - "127.0.0.1:8000:8000"
     environment:
-      - OPENAI_API_KEY=${OPENAI_API_KEY} # Pass from host environment
       # /api/* に求める共有の鍵。idea-backend と同じ値にする（.env が空なら開発用の値）
       - PYTHON_SERVICE_API_KEY=${PYTHON_SERVICE_API_KEY:-local-dev-python-service-key}
     volumes:

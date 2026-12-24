@@ -18,7 +18,7 @@ import { listenOnLoopback, request } from "./helpers/loopbackServer.js";
 
 const fixtures = vi.hoisted(() => {
   // ルーターの読み込み前に上限値を小さくする
-  process.env.RATE_LIMIT_LOGIN_PER_IP_PER_15_MINUTES = "3";
+  process.env.RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES = "3";
   process.env.RATE_LIMIT_CHAT_PER_USER_PER_MINUTE = "2";
   process.env.RATE_LIMIT_CHAT_PER_IP_PER_MINUTE = "5";
   process.env.RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES = "2";
@@ -239,6 +239,10 @@ const questionPath = `${themePath}/questions/${fixtures.questionId}`;
 const tooManyRequestsMessage =
   "リクエストが多すぎます。しばらく待ってから、もう一度お試しください";
 
+/** チャットの上限を超えたときの本文（参加者に、待てば送れることを伝える） */
+const tooManyChatMessagesMessage =
+  "メッセージの送信が多すぎます。しばらく待ってから送ってください。";
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
@@ -340,7 +344,7 @@ describe("チャット送信 POST /api/themes/:themeId/chat/messages", () => {
     const res = await sendMessage(app, participant);
 
     expect(res.status).toBe(429);
-    expect(res.body.message).toBe(tooManyRequestsMessage);
+    expect(res.body.message).toBe(tooManyChatMessagesMessage);
     expect(handleNewMessageByTheme).not.toHaveBeenCalled();
   });
 

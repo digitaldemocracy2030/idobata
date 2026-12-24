@@ -42,7 +42,8 @@ services:
     depends_on:
       - idea-backend
 
-  # 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かす（OPENAI_API_KEY が要る）
+  # 管理画面の「埋め込み」「クラスタリング」を使うときだけ動かす。
+  # 埋め込みの接続先と API キーは、管理画面のシステム設定で登録する（idea-backend が呼び出しのたびに渡す）
   #   docker compose -f deploy/vision/compose.yml --profile embedding up -d --build
   python-service:
     profiles: ["embedding"]

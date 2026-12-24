@@ -28,6 +28,7 @@ import type {
   ThemeDocumentSourceGuideStatus,
   ThemeStatus,
 } from "../../services/api/types";
+import { type ModelListResult, findModelDetail } from "../../utils/modelList";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -37,13 +38,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../ui/dialog";
-import { findModelPricing } from "./ModelOptions";
 import ThemeDocumentSourceGuideDialog from "./ThemeDocumentSourceGuideDialog";
 
 interface ThemeDocumentsPanelProps {
   themeId: string;
   /** テーマの保存済みのステータス（未保存のフォームの値ではない） */
   themeStatus: ThemeStatus;
+  /** 接続先のモデルの一覧（費用の目安の単価に使う） */
+  modelList: ModelListResult;
+  /** 変えると読み直す（AIパイプラインを保存して、作成に使うモデルが変わったとき） */
+  modelSettingsVersion?: number;
 }
 
 /**
@@ -104,10 +108,12 @@ const MIN_DISPLAYED_COST_USD = 0.01;
  *
  * @param documents - 作成の対象にする資料
  * @param modelId - 作成に使うモデル
+ * @param modelList - 接続先のモデルの一覧（単価を含むのは OpenRouter だけ）
  */
 const describeGenerationCost = (
   documents: ThemeDocument[],
-  modelId: string
+  modelId: string,
+  modelList: ModelListResult
 ): string => {
   const total = documents.reduce(
     (sum, doc) => ({
@@ -117,8 +123,12 @@ const describeGenerationCost = (
     }),
     { llmCalls: 0, inputTokens: 0, outputTokens: 0 }
   );
-  const pricing = findModelPricing(modelId);
-  if (pricing === null) {
+  const pricing = findModelDetail(modelList, modelId);
+  if (
+    !pricing ||
+    pricing.inputUsdPerMillionTokens === null ||
+    pricing.outputUsdPerMillionTokens === null
+  ) {
     return `費用の目安: 入力 約${formatNumber(total.inputTokens)} トークン・出力 約${formatNumber(total.outputTokens)} トークン（${modelId} の単価が分からないため、金額は計算できません。AI の呼び出し ${total.llmCalls} 回）`;
   }
   const costUsd =
@@ -145,6 +155,8 @@ const countChars = (text: string) => Array.from(text).length;
 const ThemeDocumentsPanel = ({
   themeId,
   themeStatus,
+  modelList,
+  modelSettingsVersion = 0,
 }: ThemeDocumentsPanelProps) => {
   const isReadOnly = themeStatus === "closed" || themeStatus === "archived";
   const requiresReason = themeStatus === "active";
@@ -210,9 +222,10 @@ const ThemeDocumentsPanel = ({
     );
   }, [themeId]);
 
+  // modelSettingsVersion は、変わったら読み直すための合図
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, modelSettingsVersion]);
 
   /** 選んだファイルを添付する */
   const handleUpload = async () => {
@@ -356,7 +369,7 @@ const ThemeDocumentsPanel = ({
           件あります。
         </p>
         <p className="mt-1 text-muted-foreground">
-          {describeGenerationCost(targets, list.sourceGuideModel)}
+          {describeGenerationCost(targets, list.sourceGuideModel, modelList)}
         </p>
         <Button
           type="button"

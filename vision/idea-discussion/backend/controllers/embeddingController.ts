@@ -6,10 +6,6 @@
  */
 
 import type { Request, Response } from "express";
-import {
-  ALLOWED_EMBEDDING_MODELS,
-  DEFAULT_EMBEDDING_MODEL,
-} from "../constants/pipelineStages.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -22,7 +18,10 @@ import {
   generateTransientEmbedding,
   searchVectors,
 } from "../services/embedding/embeddingService.js";
-import { deriveCollectionName } from "../utils/embeddingCollectionName.js";
+import {
+  EmbeddingModelNotAllowedError,
+  resolveEmbeddingTarget,
+} from "../services/llmConnectionService.js";
 
 /** python-service のベクトル検索レスポンス型 */
 interface SearchResult {
@@ -36,10 +35,18 @@ interface ClusterResult {
 
 /**
  * Generate embeddings for problems or solutions linked to a theme
+ *
+ * 本文の expectedModel（省略できる）は、画面に出ていたモデル。画面を開いた後に設定が変わり、
+ * 別のモデルになるときは、埋め込みを作らずに 409 で断る（Issue #568）
  */
 const generateThemeEmbeddings = async (req: Request, res: Response) => {
   const { themeId } = req.params;
-  const { itemType } = req.body || {};
+  const { itemType, expectedModel } = req.body || {};
+  if (expectedModel !== undefined && typeof expectedModel !== "string") {
+    return res
+      .status(400)
+      .json({ message: "expectedModel は文字列で指定してください。" });
+  }
 
   try {
     const query = { themeId };
@@ -92,8 +99,13 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
     }
 
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel = theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
-    const collectionName = deriveCollectionName(themeId, embeddingModel);
+    const { model: embeddingModel, collectionName } =
+      await resolveEmbeddingTarget(themeId, theme?.embeddingModel);
+    if (expectedModel !== undefined && expectedModel !== embeddingModel) {
+      return res.status(409).json({
+        message: `画面を開いた後に設定が変わり、使われるモデルが ${embeddingModel} になりました。モデルを確かめてから、もう一度生成してください。`,
+      });
+    }
 
     const generationResult = await generateEmbeddings(
       items,
@@ -131,38 +143,45 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
     }
 
     // availableEmbeddingCollections を upsert（同一モデルのエントリを更新または追加）
-    await Theme.findByIdAndUpdate(themeId, [
-      {
-        $set: {
-          availableEmbeddingCollections: {
-            $let: {
-              vars: {
-                existing: {
-                  $filter: {
-                    input: { $ifNull: ["$availableEmbeddingCollections", []] },
-                    as: "col",
-                    cond: { $ne: ["$$col.model", embeddingModel] },
+    // 注意: mongoose 9 は、更新パイプライン（配列）を updatePipeline の指定なしでは拒否する（Issue #556）
+    await Theme.findByIdAndUpdate(
+      themeId,
+      [
+        {
+          $set: {
+            availableEmbeddingCollections: {
+              $let: {
+                vars: {
+                  existing: {
+                    $filter: {
+                      input: {
+                        $ifNull: ["$availableEmbeddingCollections", []],
+                      },
+                      as: "col",
+                      cond: { $ne: ["$$col.model", embeddingModel] },
+                    },
                   },
                 },
-              },
-              in: {
-                $concatArrays: [
-                  "$$existing",
-                  [
-                    {
-                      model: embeddingModel,
-                      collectionName: collectionName,
-                      generatedAt: new Date(),
-                      itemCount: generationResult.collectionCount,
-                    },
+                in: {
+                  $concatArrays: [
+                    "$$existing",
+                    [
+                      {
+                        model: embeddingModel,
+                        collectionName: collectionName,
+                        generatedAt: new Date(),
+                        itemCount: generationResult.collectionCount,
+                      },
+                    ],
                   ],
-                ],
+                },
               },
             },
           },
         },
-      },
-    ]);
+      ],
+      { updatePipeline: true }
+    );
 
     return res.status(200).json({
       status: "success",
@@ -201,11 +220,8 @@ const generateQuestionEmbeddings = async (req: Request, res: Response) => {
     const themeId = question.themeId;
 
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel = theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
-    const collectionName = deriveCollectionName(
-      themeId.toString(),
-      embeddingModel
-    );
+    const { model: embeddingModel, collectionName } =
+      await resolveEmbeddingTarget(themeId.toString(), theme?.embeddingModel);
     // theme-levelとquestion-levelの生成を区別するために、スコープ付きマーカーを使用する。
     // theme生成が collectionName をマークしても question生成がスキップされないようにする。
     const questionScopeMarker = `${collectionName}:question:${questionId}`;
@@ -341,21 +357,13 @@ const searchTheme = async (req: Request, res: Response) => {
     });
   }
 
+  // 指定したモデルが今の接続先で使えるかは、resolveEmbeddingTarget が確かめる（使えなければ 400）
   const modelParam = typeof model === "string" ? model : undefined;
-  if (
-    modelParam !== undefined &&
-    !(ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(modelParam)
-  ) {
-    return res.status(400).json({
-      message: `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`,
-    });
-  }
 
   try {
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel =
-      modelParam ?? theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
-    const collectionName = deriveCollectionName(themeId, embeddingModel);
+    const { model: embeddingModel, collectionName } =
+      await resolveEmbeddingTarget(themeId, theme?.embeddingModel, modelParam);
 
     const queryEmbedding = await generateTransientEmbedding(
       queryText as string,
@@ -404,6 +412,9 @@ const searchTheme = async (req: Request, res: Response) => {
 
     return res.status(200).json(resultsWithDetails);
   } catch (error) {
+    if (error instanceof EmbeddingModelNotAllowedError) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("Error searching theme %s:", themeId, error);
     return res.status(500).json({
       message: "Error searching",
@@ -431,15 +442,8 @@ const searchQuestion = async (req: Request, res: Response) => {
     });
   }
 
+  // 指定したモデルが今の接続先で使えるかは、resolveEmbeddingTarget が確かめる（使えなければ 400）
   const modelParam = typeof model === "string" ? model : undefined;
-  if (
-    modelParam !== undefined &&
-    !(ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(modelParam)
-  ) {
-    return res.status(400).json({
-      message: `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`,
-    });
-  }
 
   try {
     const question = await SharpQuestion.findById(questionId);
@@ -452,12 +456,12 @@ const searchQuestion = async (req: Request, res: Response) => {
     const themeId = question.themeId;
 
     const theme = await Theme.findById(themeId).lean();
-    const embeddingModel =
-      modelParam ?? theme?.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
-    const collectionName = deriveCollectionName(
-      themeId.toString(),
-      embeddingModel
-    );
+    const { model: embeddingModel, collectionName } =
+      await resolveEmbeddingTarget(
+        themeId.toString(),
+        theme?.embeddingModel,
+        modelParam
+      );
 
     const queryEmbedding = await generateTransientEmbedding(
       queryText as string,
@@ -506,6 +510,9 @@ const searchQuestion = async (req: Request, res: Response) => {
 
     return res.status(200).json(resultsWithDetails);
   } catch (error) {
+    if (error instanceof EmbeddingModelNotAllowedError) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("Error searching question %s:", questionId, error);
     return res.status(500).json({
       message: "Error searching",
@@ -574,14 +581,7 @@ const clusterTheme = async (req: Request, res: Response) => {
     });
   }
 
-  if (
-    model !== undefined &&
-    !(ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(model as string)
-  ) {
-    return res.status(400).json({
-      message: `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`,
-    });
-  }
+  // 指定したモデルが今の接続先で使えるかは、resolveEmbeddingTarget が確かめる（使えなければ 400）
 
   // Modify params based on method BEFORE calling the service
   if (method === "hierarchical") {
@@ -601,14 +601,12 @@ const clusterTheme = async (req: Request, res: Response) => {
 
   try {
     const clusterThemeDoc = await Theme.findById(themeId).lean();
-    const clusterEmbeddingModel =
-      (model as string | undefined) ??
-      clusterThemeDoc?.embeddingModel ??
-      DEFAULT_EMBEDDING_MODEL;
-    const clusterCollectionName = deriveCollectionName(
-      themeId,
-      clusterEmbeddingModel
-    );
+    const { collectionName: clusterCollectionName } =
+      await resolveEmbeddingTarget(
+        themeId,
+        clusterThemeDoc?.embeddingModel,
+        typeof model === "string" ? model : undefined
+      );
 
     console.log(
       "Calling clusterVectors with method: %s, params:",
@@ -763,6 +761,9 @@ const clusterTheme = async (req: Request, res: Response) => {
     );
     return res.status(200).json({ clusters: responsePayload });
   } catch (error) {
+    if (error instanceof EmbeddingModelNotAllowedError) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("Error clustering theme %s:", themeId, error);
     return res.status(500).json({
       message: "Error during clustering process",
@@ -800,14 +801,12 @@ const clusterQuestion = async (req: Request, res: Response) => {
     const themeId = question.themeId;
 
     const clusterQuestionTheme = await Theme.findById(themeId).lean();
-    const clusterQuestionEmbeddingModel =
-      (model as string | undefined) ??
-      clusterQuestionTheme?.embeddingModel ??
-      DEFAULT_EMBEDDING_MODEL;
-    const clusterQuestionCollectionName = deriveCollectionName(
-      themeId.toString(),
-      clusterQuestionEmbeddingModel
-    );
+    const { collectionName: clusterQuestionCollectionName } =
+      await resolveEmbeddingTarget(
+        themeId.toString(),
+        clusterQuestionTheme?.embeddingModel,
+        typeof model === "string" ? model : undefined
+      );
 
     const clusterResult = (await clusterVectors(
       {
@@ -845,6 +844,9 @@ const clusterQuestion = async (req: Request, res: Response) => {
 
     return res.status(200).json(clusterResult);
   } catch (error) {
+    if (error instanceof EmbeddingModelNotAllowedError) {
+      return res.status(400).json({ message: error.message });
+    }
     console.error("Error clustering question %s:", questionId, error);
     return res.status(500).json({
       message: "Error clustering",

@@ -1,6 +1,13 @@
 import { Socket, io } from "socket.io-client";
 import type { Problem, Solution } from "../../types";
 import { userIdManager } from "../../utils/userIdManager";
+import { siteTokenStore } from "../auth/siteTokenStore";
+
+/**
+ * サーバーがログイン必須のために接続を拒否したときのエラーメッセージ
+ * （バックエンドの middleware/siteLoginGuard.ts の SOCKET_UNAUTHORIZED_MESSAGE と一致させる）
+ */
+const SOCKET_UNAUTHORIZED_MESSAGE = "unauthorized";
 
 /**
  * 抽出イベントを送ったルームの種類
@@ -55,9 +62,20 @@ class SocketClient {
   private isConnected = false;
   private currentThemeId: string | null = null;
   private currentThreadId: string | null = null;
+  /** 直近の接続で渡したトークン（ログインせずに接続した場合は null） */
+  private handshakeToken: string | null = null;
 
   constructor() {
     this.setupSocket();
+    // ログアウトしたら（別のタブでのログアウトや、API の 401 も含む）、リアルタイム通信も終える
+    let previousToken = siteTokenStore.getSnapshot().token;
+    siteTokenStore.subscribe(() => {
+      const { token } = siteTokenStore.getSnapshot();
+      if (previousToken !== null && token === null) {
+        this.endSession();
+      }
+      previousToken = token;
+    });
   }
 
   private setupSocket(): void {
@@ -77,6 +95,19 @@ class SocketClient {
       // WebSocket のみに限定（サーバー側設定と一致させること）
       // polling フォールバックを無効化し、接続安定性を高める
       transports: ["websocket"],
+      // 利用者画面にログインしていればトークンを渡す。ソケットはログイン前に作られるため、
+      // 値ではなく関数を渡し、接続（再接続）のたびにその時点のトークンを読む
+      auth: (callback) => {
+        const { token } = siteTokenStore.getSnapshot();
+        this.handshakeToken = token;
+        callback(token ? { token } : {});
+      },
+    });
+
+    this.socket.on("connect_error", (error: Error) => {
+      if (error.message === SOCKET_UNAUTHORIZED_MESSAGE) {
+        this.handleRejectedConnection();
+      }
     });
 
     this.socket.on("connect", () => {
@@ -144,6 +175,33 @@ class SocketClient {
     return { threadId, userId: userIdManager.getUserId() };
   }
 
+  /**
+   * ログイン必須のサーバーに接続を拒否されたときの処理
+   *
+   * 注意: サーバーに拒否された接続は、Socket.IO が自動では再接続しない。
+   *       接続時に渡したトークンが古く、すでにログインし直していれば、今のトークンで接続し直す。
+   *       そうでなければ購読の記録を消し、ログイン画面に切り替える。
+   */
+  private handleRejectedConnection(): void {
+    if (siteTokenStore.getSnapshot().token !== this.handshakeToken) {
+      this.socket?.connect();
+      return;
+    }
+    this.forgetSubscriptions();
+    siteTokenStore.handleUnauthorized(this.handshakeToken);
+  }
+
+  /**
+   * 購読中のテーマ・スレッドの記録を消す
+   *
+   * 目的: 記録が残っていると、ログインし直して同じテーマを開いたときに「購読済み」とみなし、
+   *       接続も購読もしないため。
+   */
+  private forgetSubscriptions(): void {
+    this.currentThemeId = null;
+    this.currentThreadId = null;
+  }
+
   connect(): void {
     if (this.socket && !this.isConnected) {
       this.socket.connect();
@@ -154,6 +212,12 @@ class SocketClient {
     if (this.socket && this.isConnected) {
       this.socket.disconnect();
     }
+  }
+
+  /** ログアウトしたときに、接続を切り、購読の記録を消す */
+  private endSession(): void {
+    this.disconnect();
+    this.forgetSubscriptions();
   }
 
   subscribeToTheme(themeId: string): void {

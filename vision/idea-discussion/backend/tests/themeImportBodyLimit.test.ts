@@ -31,6 +31,7 @@ vi.mock("../controllers/themeController.js", () => ({
   createTheme: respondAccepted(),
   deleteTheme: respondAccepted(),
   emergencyUpdatePipelineConfig: respondAccepted(),
+  getThemeModelSettings: respondAccepted(),
   getAllThemes: respondAccepted(),
   getDefaultPrompt: respondAccepted(),
   getPipelineDefaults: respondAccepted(),
