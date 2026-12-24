@@ -65,6 +65,22 @@ describe("ThemePromptSection", () => {
     expect(likeButton?.textContent).toContain("2");
   });
 
+  it("likeDisabled を渡すと、「気になる」ボタンを押せなくすること", async () => {
+    // 前提: 意見の募集を終えたテーマの論点
+    await act(async () => {
+      root.render(
+        <ThemePromptSection
+          themeTitle="会議の時間"
+          themeDescription="定例会議の時間をどう短くするか"
+          questionId="650000000000000000000011"
+          likeDisabled
+        />
+      );
+    });
+
+    expect(findLikeButton()?.disabled).toBe(true);
+  });
+
   it("重要論点の ID を渡さないときは、「気になる」ボタンを表示しないこと", async () => {
     await act(async () => {
       root.render(

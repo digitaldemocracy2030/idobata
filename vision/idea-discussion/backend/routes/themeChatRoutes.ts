@@ -1,5 +1,6 @@
 import express from "express";
 import {
+  getAdminThreadMessagesByTheme,
   getAdminThreadsByTheme,
   getThreadByUserAndQuestion,
   getThreadByUserAndTheme,
@@ -29,7 +30,7 @@ router.get(
   "/admin/threads/:threadId/messages",
   protect,
   admin,
-  getThreadMessagesByTheme
+  getAdminThreadMessagesByTheme
 );
 
 router.post(

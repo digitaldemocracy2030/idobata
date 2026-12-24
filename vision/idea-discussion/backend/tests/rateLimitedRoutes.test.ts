@@ -69,6 +69,7 @@ vi.mock("../controllers/chatController.js", () => ({
   getThreadByUserAndQuestion: respondOk(),
   getThreadByUserAndTheme: respondOk(),
   getThreadExtractionsByTheme: respondOk(),
+  getAdminThreadMessagesByTheme: respondOk(),
   getThreadMessagesByTheme: respondOk(),
   handleNewMessageByTheme: respondOk(),
 }));

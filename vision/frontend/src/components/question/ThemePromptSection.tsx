@@ -24,6 +24,8 @@ interface ThemePromptSectionProps {
   onReact?: (reaction: OpinionReaction) => void;
   /** 反応ボタンを押せなくする（コメントを受け付けないテーマなど） */
   reactionDisabled?: boolean;
+  /** 「気になる」を押せなくする（意見の募集を終えたテーマなど） */
+  likeDisabled?: boolean;
 }
 
 const ThemePromptSection = ({
@@ -35,6 +37,7 @@ const ThemePromptSection = ({
   questionId,
   onReact,
   reactionDisabled = false,
+  likeDisabled = false,
 }: ThemePromptSectionProps) => {
   return (
     <div className="space-y-6">
@@ -78,7 +81,12 @@ const ThemePromptSection = ({
               {dialogueCount}
             </span>
           </div>
-          {questionId && <QuestionLikeButton questionId={questionId} />}
+          {questionId && (
+            <QuestionLikeButton
+              questionId={questionId}
+              disabled={likeDisabled}
+            />
+          )}
         </div>
         <Tooltip
           content="「対話参加人数」は、対話をしたアカウントの数です。アカウントはお使いの端末ごとに自動生成されます。"
