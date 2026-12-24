@@ -35,6 +35,12 @@ export const pickSearchModel = (
   );
 };
 
+/** 埋め込みを作ってあるのに、今の設定で使えるものが無いか（実行しても結果が出ない） */
+export const hasNoUsableEmbedding = (
+  embedding: EmbeddingSettings | undefined
+): boolean =>
+  Boolean(embedding?.needsRebuild) && embedding?.searchableModels.length === 0;
+
 interface SearchableEmbeddingFieldProps {
   themeId: string | undefined;
   embedding: EmbeddingSettings | undefined;
@@ -64,7 +70,7 @@ const SearchableEmbeddingField: FC<SearchableEmbeddingFieldProps> = ({
     <>
       {embedding.needsRebuild && (
         <p className="mb-4 bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
-          埋め込みの作り直しが必要です。作成済みの埋め込みは、今使われるモデルや接続先のものではありません。
+          埋め込みの作り直しが必要です。今使われるモデルと接続先で作った埋め込みが、そろっていません。
           <Link to={`/themes/${themeId}/embeddings`} className="underline">
             埋め込み生成
           </Link>

@@ -118,5 +118,20 @@ describe("ThemeClustering", () => {
     expect(
       screen.queryByLabelText("使用するEmbeddingモデル")
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "クラスタリング実行" })
+    ).toBeDisabled();
+  });
+
+  test("今のモデルでまだ作っていなければ、使える前の埋め込みを選び、実行できる", async () => {
+    mockEmbedding({ searchableModels: [OLD_MODEL], needsRebuild: true });
+    renderPage();
+
+    expect(await screen.findByLabelText("使用するEmbeddingモデル")).toHaveValue(
+      OLD_MODEL
+    );
+    expect(
+      screen.getByRole("button", { name: "クラスタリング実行" })
+    ).toBeEnabled();
   });
 });

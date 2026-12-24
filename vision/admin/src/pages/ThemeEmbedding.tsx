@@ -176,7 +176,7 @@ const ThemeEmbedding: FC = () => {
           )}
           {embedding?.needsRebuild && (
             <p className="mb-2 bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
-              埋め込みの作り直しが必要です。作成済みの埋め込みは、今使われるモデルや接続先のものではありません。「アイテムタイプ」を「すべて」にして生成してください。
+              埋め込みの作り直しが必要です。今使われるモデルと接続先で作った埋め込みが、そろっていません。「アイテムタイプ」を「すべて」にして生成してください。
             </p>
           )}
           {embedding && !embedding.selectableInTheme && (

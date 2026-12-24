@@ -34,7 +34,7 @@ export interface ThemeModelSettings {
     selectableInTheme: boolean;
     /** 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデル */
     searchableModels: string[];
-    /** 作成済みの埋め込みが、今使うモデルと接続先のものではないか */
+    /** 前に埋め込みを作った意見に、今使うモデルと接続先のものが無いか */
     needsRebuild: boolean;
   };
 }

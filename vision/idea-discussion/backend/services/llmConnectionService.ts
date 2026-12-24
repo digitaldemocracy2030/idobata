@@ -475,19 +475,25 @@ export interface EmbeddingThemeFields {
   collections: { model: string; collectionName: string }[];
 }
 
-/**
- * 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデルと、作り直しが必要かを返す
- * 作り直しが必要なのは、埋め込みを作ってあるのに、今使うモデルと接続先のものが無いテーマ
- */
-export const describeEmbeddingState = (
+/** 今使うモデルと接続先の埋め込みを保存するコレクション名。モデルが未登録なら null */
+export const currentEmbeddingCollection = (
   registration: ModelRegistration,
   theme: EmbeddingThemeFields
-): { searchableModels: string[]; needsRebuild: boolean } => {
+): string | null => {
+  const { model } = pickEmbeddingModel(registration, theme.embeddingModel);
+  return model && embeddingCollectionName(registration, theme.id, model);
+};
+
+/** 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデル */
+export const listSearchableEmbeddingModels = (
+  registration: ModelRegistration,
+  theme: EmbeddingThemeFields
+): string[] => {
   const { model: currentModel } = pickEmbeddingModel(
     registration,
     theme.embeddingModel
   );
-  const searchableModels = theme.collections
+  return theme.collections
     .filter(({ model, collectionName }) => {
       const isUsable = isEmbeddingModelSelectableInTheme(registration)
         ? isAllowedEmbeddingModel(model)
@@ -499,12 +505,6 @@ export const describeEmbeddingState = (
       );
     })
     .map(({ model }) => model);
-  return {
-    searchableModels,
-    needsRebuild:
-      theme.collections.length > 0 &&
-      (currentModel === null || !searchableModels.includes(currentModel)),
-  };
 };
 
 /**

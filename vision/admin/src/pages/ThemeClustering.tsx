@@ -3,6 +3,7 @@ import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import HierarchicalClusterView from "../components/clustering/HierarchicalClusterView"; // Import the new component
 import SearchableEmbeddingField, {
+  hasNoUsableEmbedding,
   pickSearchModel,
 } from "../components/theme/SearchableEmbeddingField";
 import { useThemeModelSettings } from "../components/theme/useThemeModelSettings";
@@ -290,7 +291,10 @@ const ThemeClustering: FC = () => {
           </div>
         )}
 
-        <Button type="submit" disabled={loading}>
+        <Button
+          type="submit"
+          disabled={loading || hasNoUsableEmbedding(embedding)}
+        >
           {loading ? "処理中..." : "クラスタリング実行"}
         </Button>
       </form>

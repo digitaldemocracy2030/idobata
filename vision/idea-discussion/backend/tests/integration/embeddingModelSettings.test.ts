@@ -34,6 +34,7 @@ vi.mock(
 
 import AdminUser from "../../models/AdminUser.js";
 import Problem from "../../models/Problem.js";
+import Solution from "../../models/Solution.js";
 import SystemConfig from "../../models/SystemConfig.js";
 import Theme from "../../models/Theme.js";
 import { generateEmbeddings } from "../../services/embedding/embeddingService.js";
@@ -98,10 +99,23 @@ const useGateway = (
     embedding: { useLlmConnection: true, model: embeddingModel },
   });
 
+/** テーマに課題と解決策を 1 件ずつ足す */
+const addOpinions = async (themeId: string) => {
+  const source = { themeId, sourceOriginId: themeId, sourceType: "manual" };
+  await Problem.create({ ...source, statement: "公園に日陰が無い" });
+  await Solution.create({ ...source, statement: "公園に木を植える" });
+};
+
 /** 今の設定で埋め込みを作ってある状態にする */
-const markGenerated = async (themeId: string, itemCount = 3) => {
+const markGenerated = async (themeId: string, itemCount = 2) => {
+  if (!(await Problem.exists({ themeId }))) await addOpinions(themeId);
   const theme = await Theme.findById(themeId).lean();
   const target = await resolveEmbeddingTarget(themeId, theme?.embeddingModel);
+  const generated = {
+    $addToSet: { embeddingGeneratedCollections: target.collectionName },
+  };
+  await Problem.updateMany({ themeId }, generated);
+  await Solution.updateMany({ themeId }, generated);
   await Theme.updateOne(
     { _id: themeId },
     {
@@ -270,6 +284,43 @@ describe("GET /api/system-config/theme-models", () => {
       needsRebuild: false,
       searchableModels: [DEFAULT_MODEL, QWEN_MODEL],
     });
+  });
+
+  it("課題だけを作り直しても、解決策が残っている間は、作り直しが必要なままにする", async () => {
+    await useOpenRouter(null);
+    const themeId = await createTheme(app, auth);
+    await markGenerated(themeId);
+    await useOpenRouter(QWEN_MODEL);
+    vi.mocked(generateEmbeddings).mockResolvedValue({
+      status: "success",
+      generatedCount: 1,
+      collectionCount: 1,
+      errors: [],
+    });
+    const generate = async (itemType: string) =>
+      (await api(app))
+        .post(`/api/themes/${themeId}/embeddings/generate`)
+        .set("Authorization", auth)
+        .send({ itemType })
+        .expect(200);
+
+    await generate("problem");
+    expect((await readThemeModels()).rebuildThemes).toHaveLength(1);
+    expect((await readEmbedding(themeId)).needsRebuild).toBe(true);
+
+    await generate("solution");
+    expect((await readThemeModels()).rebuildThemes).toEqual([]);
+    expect((await readEmbedding(themeId)).needsRebuild).toBe(false);
+  });
+
+  it("対照: まだ一度も埋め込みを作っていない新しい意見は、作り直しの対象にしない", async () => {
+    await useOpenRouter(null);
+    const themeId = await createTheme(app, auth);
+    await markGenerated(themeId);
+
+    await addOpinions(themeId);
+
+    expect((await readThemeModels()).rebuildThemes).toEqual([]);
   });
 
   it("モデル名が同じでも、接続先の URL が変われば作り直しが必要とする", async () => {

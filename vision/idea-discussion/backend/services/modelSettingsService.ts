@@ -10,13 +10,17 @@ import {
   type IPipelineStage,
   PIPELINE_STAGES,
 } from "../constants/pipelineStages.js";
+import Problem from "../models/Problem.js";
+import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import type { ITheme } from "../types/index.js";
 import {
+  type EmbeddingThemeFields,
   type ModelRegistration,
   type ResolvedModel,
-  describeEmbeddingState,
+  currentEmbeddingCollection,
   isEmbeddingModelSelectableInTheme,
+  listSearchableEmbeddingModels,
   pickEmbeddingModel,
   pickTierModel,
   readModelRegistration,
@@ -33,7 +37,7 @@ export interface ThemeModelSettings {
     selectableInTheme: boolean;
     /** 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデル */
     searchableModels: string[];
-    /** 作成済みの埋め込みが、今使うモデルと接続先のものではないか */
+    /** 前に埋め込みを作った意見に、今使うモデルと接続先のものが無いか */
     needsRebuild: boolean;
   };
 }
@@ -55,6 +59,28 @@ export const describeStageModel = (
     : { ...inherited, inherited };
 };
 
+/**
+ * 埋め込みの作り直しが必要か（前に埋め込みを作った意見のうち、今使うモデルと接続先のものが無いものがあるか）
+ * 注意: テーマの記録（availableEmbeddingCollections）だけでは判定しない。課題か解決策の一方だけを作っても、
+ *       記録が付くため。論点ごとの生成の印（コレクション名:question:論点の ID）は、テーマの埋め込みではないので除く。
+ */
+const needsEmbeddingRebuild = async (
+  registration: ModelRegistration,
+  theme: EmbeddingThemeFields
+): Promise<boolean> => {
+  if (theme.collections.length === 0) return false;
+  const outdated = {
+    themeId: theme.id,
+    embeddingGeneratedCollections: {
+      $elemMatch: { $not: /:question:/ },
+      $ne: currentEmbeddingCollection(registration, theme),
+    },
+  };
+  return Boolean(
+    (await Problem.exists(outdated)) ?? (await Solution.exists(outdated))
+  );
+};
+
 /** テーマで使われるモデルの一覧を作る */
 export async function describeThemeModels(
   theme: Pick<
@@ -66,6 +92,11 @@ export async function describeThemeModels(
   >
 ): Promise<ThemeModelSettings> {
   const registration = await readModelRegistration();
+  const embeddingFields: EmbeddingThemeFields = {
+    id: String(theme._id),
+    embeddingModel: theme.embeddingModel,
+    collections: theme.availableEmbeddingCollections ?? [],
+  };
   return {
     stages: PIPELINE_STAGES.map((stage) => ({
       id: stage.id,
@@ -79,11 +110,11 @@ export async function describeThemeModels(
       ...pickEmbeddingModel(registration, theme.embeddingModel),
       inherited: pickEmbeddingModel(registration, null),
       selectableInTheme: isEmbeddingModelSelectableInTheme(registration),
-      ...describeEmbeddingState(registration, {
-        id: String(theme._id),
-        embeddingModel: theme.embeddingModel,
-        collections: theme.availableEmbeddingCollections ?? [],
-      }),
+      searchableModels: listSearchableEmbeddingModels(
+        registration,
+        embeddingFields
+      ),
+      needsRebuild: await needsEmbeddingRebuild(registration, embeddingFields),
     },
   };
 }
@@ -130,12 +161,13 @@ export async function describeThemeModelsOverview(): Promise<ThemeModelsOverview
     const collections = theme.availableEmbeddingCollections ?? [];
     if (collections.length === 0) continue;
     overview.embeddedThemeCount += 1;
-    const { needsRebuild } = describeEmbeddingState(registration, {
-      id,
-      embeddingModel,
-      collections,
-    });
-    if (needsRebuild) {
+    if (
+      await needsEmbeddingRebuild(registration, {
+        id,
+        embeddingModel,
+        collections,
+      })
+    ) {
       const { model } = pickEmbeddingModel(registration, embeddingModel);
       overview.rebuildThemes.push({ id, title, model });
     }
