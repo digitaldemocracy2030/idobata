@@ -146,7 +146,7 @@ export class ThemeDetailChatManager {
     if (this.isDisposed) return;
     if (!result.isOk()) {
       const errorMessage = new SystemMessage(
-        "メッセージの送信中にエラーが発生しました。"
+        getChatSendErrorMessage(result.error)
       );
       this.messages.push(errorMessage);
       this.onNewMessage?.(errorMessage);

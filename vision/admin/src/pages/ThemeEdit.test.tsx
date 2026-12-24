@@ -28,6 +28,9 @@ vi.mock("../services/api/apiClient", () => ({
     getPipelineDefaults: vi.fn(),
   },
 }));
+vi.mock("../components/model/useProviderModels", () => ({
+  useProviderModels: () => ({ providerKind: null, list: { kind: "idle" } }),
+}));
 vi.mock("../components/theme/ThemePipelinePanel", () => ({
   default: () => <p>AIパイプラインパネルの内容</p>,
 }));

@@ -25,8 +25,6 @@
  *       戻り値は保存した論点（同じ文ですでにあった論点を含む）の ID の一覧で、作り直しで残す論点を決めるのに使う。
  */
 
-import axios from "axios";
-import { DEFAULT_EMBEDDING_MODEL } from "../constants/pipelineStages.js";
 import { DEFAULT_QUESTION_GENERATION_METHOD } from "../constants/questionGenerationMethods.js";
 import Problem from "../models/Problem.js";
 import QuestionClusterMap from "../models/QuestionClusterMap.js";
@@ -42,7 +40,11 @@ import {
   decideQuestionForm,
   parseStanceClassification,
 } from "../services/clusterStance.js";
-import { clusterProblems } from "../services/embedding/embeddingService.js";
+import {
+  PythonServiceError,
+  clusterProblems,
+} from "../services/embedding/embeddingService.js";
+import { resolveEmbeddingModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 import { resolveAuthorIds } from "../services/opinionAuthors.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
@@ -115,17 +117,17 @@ const HTTP_STATUS_BAD_REQUEST = 400;
 /**
  * python-service でクラスタに分けられなかった理由を、管理者に伝える文にする
  *
- * @param error - clusterProblems が投げたエラー
+ * @param error - clusterProblems が投げたエラー（PythonServiceError。鍵を含まない）
  * @returns python-service が理由（detail）を添えて 400 で断った場合はその理由。
  *          それ以外（接続できない、処理中のエラー）は、やり直すか LLM 方式に切り替えるよう促す文
  * 注意: 接続先やスタックなどの内部の情報は、管理者に見せる文に含めない（元のエラーは cause でログに残る）。
  */
 const describeClusteringFailure = (error: unknown): string => {
   if (
-    axios.isAxiosError(error) &&
-    error.response?.status === HTTP_STATUS_BAD_REQUEST
+    error instanceof PythonServiceError &&
+    error.status === HTTP_STATUS_BAD_REQUEST
   ) {
-    const data: unknown = error.response.data;
+    const data: unknown = error.data;
     if (
       typeof data === "object" &&
       data !== null &&
@@ -302,7 +304,8 @@ async function generateQuestionsFromClusters(
 
   // 1. 課題の最初の1文をクラスタに分け、解決策の最初の1文を最も近いクラスタに割り当てる
   //    （埋め込みモデルはテーマの設定、無ければ既定）
-  const embeddingModel = theme.embeddingModel ?? DEFAULT_EMBEDDING_MODEL;
+  // 埋め込みのモデル（OpenRouter 以外の接続先では、登録したモデル。Issue #552）
+  const embeddingModel = await resolveEmbeddingModel(theme.embeddingModel);
   const clustering = await clusterProblems(
     problems.map((problem) => ({
       id: String(problem._id),

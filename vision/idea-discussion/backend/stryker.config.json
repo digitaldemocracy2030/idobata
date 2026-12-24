@@ -1,0 +1,21 @@
+{
+  "$schema": "../../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.config.ts" },
+  "coverageAnalysis": "perTest",
+  "mutate": [
+    "controllers/chatController.ts",
+    "controllers/authController.ts",
+    "controllers/themeController.ts",
+    "middleware/authMiddleware.ts",
+    "middleware/siteLoginGuard.ts",
+    "middleware/themeParticipationGuard.ts",
+    "middleware/themeVisibilityGuard.ts",
+    "routes/*.ts",
+    "workers/extractionWorker.ts"
+  ],
+  "reporters": ["clear-text", "progress", "json", "html"],
+  "concurrency": 4,
+  "timeoutMS": 60000,
+  "tempDirName": ".stryker-tmp"
+}

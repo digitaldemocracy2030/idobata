@@ -14,6 +14,7 @@ import QuestionLink from "../models/QuestionLink.js";
 import QuestionVisualReport from "../models/QuestionVisualReport.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
+import { resolveTierModel } from "./llmConnectionService.js";
 import { callLLM } from "./llmService.js";
 import { resolveStageConfig } from "./pipelineConfigService.js";
 
@@ -171,14 +172,14 @@ ${markdownContent}
 レスポンスは完全なHTML+CSSコードのみを返してください。`;
 
     // パイプライン設定からビジュアルレポートステージのモデルを解決
-    // themeId が存在しない場合は pipelineStages.ts の defaultModel にフォールバックする
+    // themeId が存在しない場合は図表の段のモデル（OpenRouter で未登録なら pipelineStages.ts の defaultModel）を使う
     const themeId = question.themeId?.toString();
     const visualReportDefault =
       getPipelineStageById("visual_report")?.defaultModel ??
       "google/gemini-3.8-flash";
-    const { model: visualModel = visualReportDefault } = themeId
+    const { model: visualModel } = themeId
       ? await resolveStageConfig(themeId, "visual_report")
-      : {};
+      : { model: await resolveTierModel("visual", visualReportDefault) };
 
     console.log(
       "[VisualReportGenerator] Calling LLM to generate visual report..."

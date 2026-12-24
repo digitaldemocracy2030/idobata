@@ -11,11 +11,19 @@ export enum ApiErrorType {
 export class ApiError extends Error {
   type: ApiErrorType;
   status?: number;
+  /** バックエンドが返したエラーの種類（例: LLM_PROVIDER_NOT_OPENROUTER）。画面の分岐に使う */
+  code?: string;
 
-  constructor(type: ApiErrorType, message: string, status?: number) {
+  constructor(
+    type: ApiErrorType,
+    message: string,
+    status?: number,
+    code?: string
+  ) {
     super(message);
     this.type = type;
     this.status = status;
+    this.code = code;
     this.name = "ApiError";
   }
 }

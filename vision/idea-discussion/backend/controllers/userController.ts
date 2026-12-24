@@ -13,6 +13,7 @@ import { createStorageService } from "../services/storage/storageServiceFactory.
 import type { MulterFile } from "../services/storage/storageServiceInterface.js";
 import { generateRandomDisplayName } from "../utils/displayNameGenerator.js";
 import { detectImageFileType } from "../utils/imageFileType.js";
+import { getUploadsDir } from "../utils/uploadsDir.js";
 
 /** JPEG・PNG・GIF 以外のファイルが上げられたときに返す文言 */
 const INVALID_IMAGE_TYPE_MESSAGE =
@@ -174,7 +175,7 @@ export const uploadProfileImage = async (req: Request, res: Response) => {
       await storageService.deleteFile(user.profileImagePath);
     }
 
-    const uploadDir = path.join(process.cwd(), "uploads/profile-images");
+    const uploadDir = path.join(getUploadsDir(), "profile-images");
     const filePath = await storageService.saveFile(
       file,
       uploadDir,

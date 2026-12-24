@@ -40,13 +40,20 @@ vi.mock("../models/AdminUser.js", () => ({
     }),
   },
 }));
-vi.mock("../services/openRouterKeyStatusService.js", () => ({
-  getOpenRouterCreditStatus: vi.fn(),
-  getOpenRouterUsage: vi.fn(),
-}));
+// エラーの型（NotOpenRouterConnectionError）は本物を使う
+vi.mock(
+  "../services/openRouterKeyStatusService.js",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../services/openRouterKeyStatusService.js")
+    >()),
+    getOpenRouterCreditStatus: vi.fn(),
+    getOpenRouterUsage: vi.fn(),
+  })
+);
 
 import systemConfigRoutes from "../routes/systemConfigRoutes.js";
-import { OpenRouterApiKeyNotConfiguredError } from "../services/apiKeyService.js";
+import { LlmApiKeyNotConfiguredError } from "../services/llmConnectionService.js";
 import {
   getOpenRouterCreditStatus,
   getOpenRouterUsage,
@@ -130,13 +137,17 @@ describe("GET /api/system-config/usage", () => {
   test("OpenRouter の APIキーが未設定なら、障害ではないため 404 と OPENROUTER_API_KEY_NOT_CONFIGURED を返す", async () => {
     // 前提: 導入直後で、システム設定に APIキーをまだ登録していない
     vi.mocked(getOpenRouterUsage).mockRejectedValue(
-      new OpenRouterApiKeyNotConfiguredError()
+      new LlmApiKeyNotConfiguredError("LLM")
     );
 
     const res = await getUsage(`Bearer ${fixtures.adminToken}`);
 
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("OPENROUTER_API_KEY_NOT_CONFIGURED");
+    // 検証: 画面にそのまま出す案内（「API キー」の表記はほかの画面とそろえる）
+    expect(res.body.message).toBe(
+      "LLM の API キーが設定されていません。システム設定で登録してください。"
+    );
   });
 
   test("OpenRouter から取得できない場合は 502 を返す", async () => {

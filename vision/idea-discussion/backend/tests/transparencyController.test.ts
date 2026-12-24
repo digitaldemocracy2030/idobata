@@ -20,6 +20,10 @@ vi.mock("../models/SiteConfig.js", () => ({
     findOne: vi.fn(),
   },
 }));
+// システム設定は未登録（OpenRouter で、処理ごとの既定のモデルを使う状態）
+vi.mock("../models/SystemConfig.js", () => ({
+  default: { findOne: () => ({ lean: async () => null }) },
+}));
 vi.mock("../models/PipelineConfigChangeLog.js", () => ({
   default: {
     find: vi.fn(),

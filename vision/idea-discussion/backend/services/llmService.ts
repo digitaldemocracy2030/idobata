@@ -1,11 +1,12 @@
 /**
  * LLM サービス
  *
- * 目的: OpenRouter API 経由で LLM を呼び出す共通関数を提供する。
+ * 目的: 管理画面で選んだ接続先（OpenRouter・OpenAI 互換・Azure OpenAI。Issue #552）の LLM を呼び出す共通関数を提供する。
  *       JSON 出力モードをサポートし、コードブロック内の JSON も自動パースする。
  * 注意: dotenv は server.ts で読み込まれるため、ここでの再読み込みは上書き用。
- *       APIキーはDB（SystemConfig）優先・環境変数フォールバックで動的取得する。
+ *       接続先（URL・API キー）は呼び出しのたびに llmConnectionService から取る（設定の変更をすぐ反映するため）。
  *       モジュールレベルでの固定クライアントは使用しない。
+ *       OpenRouter 独自の provider の指定は、OpenRouter のときだけ送る（OpenAI の API などは知らない引数を断るため）。
  */
 
 import dotenv from "dotenv";
@@ -16,7 +17,10 @@ import type {
   ChatCompletionMessageToolCall,
   ChatCompletionTool,
 } from "openai/resources/chat/completions.js";
-import { getOpenRouterApiKey } from "./apiKeyService.js";
+import {
+  type LlmConnection,
+  getLlmConnection,
+} from "./llmConnectionService.js";
 import {
   LlmCreditLimitExceededError,
   isCreditLimitError,
@@ -56,6 +60,21 @@ type OpenRouterChatCompletionParams = ChatCompletionCreateParamsNonStreaming & {
 };
 
 /**
+ * 指定した引数（スキーマ・ツール）に対応するプロバイダーだけに送る指定
+ * OpenRouter 独自のフィールドなので、OpenRouter のときだけ付ける。
+ */
+const requireParametersParam = (
+  connection: LlmConnection
+): Pick<OpenRouterChatCompletionParams, "provider"> =>
+  connection.kind === "openrouter"
+    ? { provider: { require_parameters: true } }
+    : {};
+
+/** 接続先の OpenAI SDK のクライアントを作る */
+const createClient = (connection: LlmConnection): OpenAI =>
+  new OpenAI({ baseURL: connection.baseURL, apiKey: connection.apiKey });
+
+/**
  * 出力形式に関するリクエストのフィールドを組み立てる
  *
  * - jsonSchema あり: スキーマに厳密に従う出力を要求し、スキーマ指定に対応するプロバイダーだけに送る
@@ -64,7 +83,8 @@ type OpenRouterChatCompletionParams = ChatCompletionCreateParamsNonStreaming & {
  */
 const outputFormatParams = (
   useJsonOutput: boolean,
-  jsonSchema: LLMJsonSchema | undefined
+  jsonSchema: LLMJsonSchema | undefined,
+  connection: LlmConnection
 ): Partial<OpenRouterChatCompletionParams> => {
   if (jsonSchema) {
     return {
@@ -76,25 +96,48 @@ const outputFormatParams = (
           schema: jsonSchema.schema,
         },
       },
-      provider: { require_parameters: true },
+      ...requireParametersParam(connection),
     };
   }
   return useJsonOutput ? { response_format: { type: "json_object" } } : {};
 };
 
 /**
- * OpenRouter API 経由で LLM を呼び出す
+ * システム設定の接続先（OpenRouter・OpenAI 互換・Azure OpenAI）で LLM を呼び出す
  * @param messages - メッセージオブジェクトの配列（role と content を持つ）
  * @param jsonOutput - JSON 出力を要求するかどうか
  * @param model - 使用するモデル ID（デフォルト: google/gemini-3.1-flash-lite）
  * @param options - jsonSchema を渡すと、そのスキーマに従う出力（structured output）を要求する
  * @returns jsonOutput=true の場合はパース済みオブジェクト、それ以外は文字列
  * @throws jsonSchema を渡したのに jsonOutput が false の場合（LLM は呼ばない）
- * 注意: jsonSchema を渡すと、スキーマ指定に対応するプロバイダーだけに送る（require_parameters）。
- *       対応しないプロバイダーに回ると、スキーマが黙って無視されるため。
+ * 注意: 接続先が OpenRouter のとき、jsonSchema を渡すと、スキーマ指定に対応するプロバイダーだけに送る
+ *       （require_parameters）。対応しないプロバイダーに回ると、スキーマが黙って無視されるため。
  *       対応するプロバイダーがないモデルでは、OpenRouter がエラーを返す。
+ *       ほかの接続先には require_parameters を送らない（OpenRouter だけの指定で、知らない引数として断られるため）。
  *       スキーマの守られ方はプロバイダーによって異なるため、呼び出し元は応答を検証すること。
  */
+/**
+ * LLM の返した JSON を読む（本家 PR #541 の積み直し）。
+ * 長い出力で、末尾に余分な "}" が 1 つ付くことがあるので、そのまま読めないときだけ、
+ * それを外して読み直す。
+ * @param jsonString - LLM が返した JSON の文字列
+ * @returns 読んだ値
+ * @throws 余分な "}" を外しても読めないとき（元の JSON.parse のエラーを投げる。原因が分かるため）
+ */
+function parseLLMJson(jsonString: string): string | object {
+  try {
+    return JSON.parse(jsonString);
+  } catch (error) {
+    const trimmed = jsonString.replace(/\}\s*$/, "");
+    if (trimmed === jsonString) throw error;
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      throw error;
+    }
+  }
+}
+
 async function callLLM(
   messages: LLMMessage[],
   jsonOutput = false,
@@ -116,22 +159,19 @@ async function callLLM(
     }
   }
 
+  // 接続先（URL・API キー）は呼び出しのたびに取る（管理画面での変更をすぐ反映するため）
+  const connection = await getLlmConnection();
   const requestParams: OpenRouterChatCompletionParams = {
     model,
     messages: messages as ChatCompletionMessageParam[],
-    ...outputFormatParams(useJsonOutput, jsonSchema),
+    ...outputFormatParams(useJsonOutput, jsonSchema, connection),
   };
   console.log(
     "Calling LLM with options:",
     JSON.stringify(requestParams, null, 2)
   ); // Log request details
 
-  // APIキーをDB優先・環境変数フォールバックで動的取得する
-  const apiKey = await getOpenRouterApiKey();
-  const openai = new OpenAI({
-    baseURL: "https://openrouter.ai/api/v1",
-    apiKey,
-  });
+  const openai = createClient(connection);
 
   try {
     const completion = await openai.chat.completions.create(requestParams);
@@ -162,7 +202,7 @@ async function callLLM(
         }
 
         // Try to parse the extracted or raw content
-        return JSON.parse(jsonString);
+        return parseLLMJson(jsonString);
       } catch (e) {
         console.error("Failed to parse LLM JSON response:", content, e);
         // Return the raw content if JSON parsing fails, maybe it's just text
@@ -174,7 +214,7 @@ async function callLLM(
     }
     return content;
   } catch (error) {
-    console.error("Error calling OpenRouter:", error);
+    console.error("Error calling LLM:", error);
     // 利用上限への到達は、呼び出し元が利用者向けの案内に切り替えられるよう専用のエラーにする
     if (isCreditLimitError(error)) {
       throw new LlmCreditLimitExceededError({ cause: error });
@@ -239,7 +279,7 @@ const runToolCall = async (
  *
  * 仕様: - AI がツールを呼んだら実行し、AI の発言とツールの結果を会話に足して呼び直す
  *       - ツールを使う往復が maxToolRounds に達したら、最後はツールを使わせずに（tool_choice: none）応答させる
- *       - ツールに対応するプロバイダーだけに送る（require_parameters）。対応しないプロバイダーに回ると、
+ *       - OpenRouter のときは、ツールに対応するプロバイダーだけに送る（require_parameters）。対応しないプロバイダーに回ると、
  *         ツールが黙って無視されるため
  * 注意: AI の発言は、受け取った形のまま会話に足す。Gemini は推論情報（reasoning_details）が
  *       欠けた会話ではツールの続きを受け付けないため。
@@ -257,11 +297,8 @@ async function callLLMWithTools(
   model: string,
   { tools, executeTool, maxToolRounds }: LLMToolCallOptions
 ): Promise<string> {
-  const apiKey = await getOpenRouterApiKey();
-  const openai = new OpenAI({
-    baseURL: "https://openrouter.ai/api/v1",
-    apiKey,
-  });
+  const connection = await getLlmConnection();
+  const openai = createClient(connection);
   const toolDefinitions: ChatCompletionTool[] = tools.map((tool) => ({
     type: "function",
     function: {
@@ -279,7 +316,7 @@ async function callLLMWithTools(
         messages: conversation,
         tools: toolDefinitions,
         ...(round >= maxToolRounds ? { tool_choice: "none" as const } : {}),
-        provider: { require_parameters: true },
+        ...requireParametersParam(connection),
       };
       const completion = await openai.chat.completions.create(requestParams);
       console.log(

@@ -17,6 +17,7 @@ import {
   type ThemeDraft,
   parseThemeDraft,
 } from "../constants/themeDraft.js";
+import { resolveTierModel } from "./llmConnectionService.js";
 import { callLLM } from "./llmService.js";
 
 /** 下書きの材料にする参考資料 */
@@ -79,7 +80,8 @@ export const generateThemeDraft = async ({
       },
     ],
     true,
-    THEME_DRAFT_MODEL
+    // 標準の段のモデル（OpenRouter で未登録なら THEME_DRAFT_MODEL。Issue #552）
+    await resolveTierModel("standard", THEME_DRAFT_MODEL)
   );
   return parseThemeDraft(output);
 };

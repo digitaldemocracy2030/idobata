@@ -8,7 +8,10 @@
 import axios from "axios";
 import dotenv from "dotenv";
 import { DEFAULT_EMBEDDING_MODEL } from "../../constants/pipelineStages.js";
-import { getOpenRouterApiKey } from "../apiKeyService.js";
+import {
+  LlmApiKeyNotConfiguredError,
+  getEmbeddingConnection,
+} from "../llmConnectionService.js";
 import type {
   ProblemCluster,
   ProblemCoordinate,
@@ -25,27 +28,95 @@ const pythonServiceClient = axios.create({
   timeout: 30000,
 });
 
-// リクエストごとにOpenRouter APIキーをX-OpenRouter-API-Keyヘッダーで付与する
-// python-serviceはこのヘッダーを使用する。ヘッダーなしの場合はpython-service側でエラーになる
+/** python-service が /api/* に求める、共有の鍵のヘッダー（本家 PR #532） */
+const SERVICE_KEY_HEADER = "x-service-key";
+
+/** 埋め込みの接続先の URL と API キーを python-service に渡すヘッダー（Issue #552） */
+const EMBEDDING_BASE_URL_HEADER = "X-Embedding-Base-URL";
+const EMBEDDING_API_KEY_HEADER = "X-Embedding-API-Key";
+
+// リクエストごとに、共有の鍵（x-service-key）と、埋め込みの接続先（URL と API キー）を付与する。
+// python-service は送り先を環境変数で決めず、このヘッダーで受け取る（管理画面の設定をすぐ反映するため）
 pythonServiceClient.interceptors.request.use(async (config) => {
+  // 共有の鍵がないと python-service は必ず断るので、送る前に原因の分かるエラーで止める
+  const serviceKey = process.env.PYTHON_SERVICE_API_KEY;
+  if (!serviceKey) {
+    throw new Error(
+      "PYTHON_SERVICE_API_KEY が設定されていません。idea-backend と python-service に同じ値を設定してください"
+    );
+  }
+  // config.headers が未定義の場合は初期化する（axios の型要件を満たすため）
+  config.headers ??= {} as typeof config.headers;
+  config.headers[SERVICE_KEY_HEADER] = serviceKey;
   try {
-    const apiKey = await getOpenRouterApiKey();
-    if (apiKey) {
-      // config.headers が未定義の場合は初期化する（axios の型要件を満たすため）
-      config.headers ??= {} as typeof config.headers;
-      config.headers["X-OpenRouter-API-Key"] = apiKey;
-    }
+    const connection = await getEmbeddingConnection();
+    config.headers[EMBEDDING_BASE_URL_HEADER] = connection.baseURL;
+    config.headers[EMBEDDING_API_KEY_HEADER] = connection.apiKey;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message === "OpenRouter APIキーが設定されていません") {
-      // DBにAPIキー未設定 → ヘッダーなしでリクエストを継続（python-service側でエラーになる）
-    } else {
+    // API キーが未登録なら、ヘッダーなしで送る。ベクトルの検索・クラスタリングはキーが要らず、
+    // 埋め込みを作る API は python-service がキーの無いことを理由に断る
+    if (!(error instanceof LlmApiKeyNotConfiguredError)) {
       // DB障害・復号失敗・SYSTEM_CONFIG_ENCRYPTION_KEY誤設定等の予期しないエラーは伝播させる
       throw error;
     }
   }
   return config;
 });
+
+/**
+ * python-service の呼び出しが失敗したことを表すエラー（本家 PR #532 の積み直し）
+ *
+ * axios のエラーは、送ったヘッダー（x-service-key・X-Embedding-API-Key）を config と request に持つ。
+ * 呼び出し元がエラーをそのままログに出すと鍵がログに残るので、状態コードと応答の本文だけを持つこのエラーにして投げ直す。
+ * 注意: 元のエラーは cause にも付けない（Node はログに cause も出すため）。
+ */
+export class PythonServiceError extends Error {
+  /** python-service が返した HTTP の状態コード。接続できなかったときは undefined */
+  readonly status: number | undefined;
+  /** python-service が返した応答の本文（400 のときは理由の detail を持つ） */
+  readonly data: unknown;
+
+  constructor(message: string, status: number | undefined, data: unknown) {
+    super(message);
+    this.name = "PythonServiceError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+/** axios のエラーの応答から、状態コードと本文だけを取り出す */
+const readResponse = (
+  error: unknown
+): { status: number | undefined; data: unknown } => {
+  if (typeof error !== "object" || error === null || !("response" in error)) {
+    return { status: undefined, data: undefined };
+  }
+  const { response } = error;
+  if (typeof response !== "object" || response === null) {
+    return { status: undefined, data: undefined };
+  }
+  const status =
+    "status" in response && typeof response.status === "number"
+      ? response.status
+      : undefined;
+  const data = "data" in response ? response.data : undefined;
+  return { status, data };
+};
+
+/**
+ * python-service の呼び出しのエラーを、鍵を含まない PythonServiceError にし、メッセージだけをログに出す
+ * @param context - どの呼び出しで失敗したか（ログに出す）
+ * @param error - axios が投げたエラー
+ */
+const toPythonServiceError = (
+  context: string,
+  error: unknown
+): PythonServiceError => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error("%s:", context, message);
+  const { status, data } = readResponse(error);
+  return new PythonServiceError(`${context}: ${message}`, status, data);
+};
 
 /** 埋め込み生成リクエストのアイテム型 */
 interface EmbeddingItem {
@@ -119,9 +190,7 @@ async function generateEmbeddings(
       );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error calling Python embedding service:", message);
-    throw error;
+    throw toPythonServiceError("Error calling Python embedding service", error);
   }
 }
 
@@ -142,9 +211,7 @@ async function generateTransientEmbedding(
     );
     return response.data.embedding;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error generating transient embedding:", message);
-    throw error;
+    throw toPythonServiceError("Error generating transient embedding", error);
   }
 }
 
@@ -169,9 +236,7 @@ async function searchVectors(
     );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error searching vectors:", message);
-    throw error;
+    throw toPythonServiceError("Error searching vectors", error);
   }
 }
 
@@ -196,9 +261,7 @@ async function clusterVectors(
     );
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error clustering vectors:", message);
-    throw error;
+    throw toPythonServiceError("Error clustering vectors", error);
   }
 }
 
@@ -268,9 +331,10 @@ async function clusterProblems(
     }
     return response.data;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("Error clustering problems for questions:", message);
-    throw error;
+    throw toPythonServiceError(
+      "Error clustering problems for questions",
+      error
+    );
   }
 }
 

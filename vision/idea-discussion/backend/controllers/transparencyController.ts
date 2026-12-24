@@ -13,6 +13,8 @@ import PipelineConfigChangeLog from "../models/PipelineConfigChangeLog.js";
 import SiteConfig from "../models/SiteConfig.js";
 import Theme from "../models/Theme.js";
 import ThemeDocumentChangeLog from "../models/ThemeDocumentChangeLog.js";
+import { readModelRegistration } from "../services/llmConnectionService.js";
+import { describeStageModel } from "../services/modelSettingsService.js";
 import {
   applyTemplateVariables,
   buildTemplateVariables,
@@ -56,10 +58,12 @@ export async function getThemeTransparency(req: Request, res: Response) {
       showTransparency = siteConfig?.showTransparency ?? true;
     }
 
-    // テーマのカスタム設定をステージ情報に反映する
+    // テーマのカスタム設定をステージ情報に反映する。
+    // モデルは、コードの既定ではなく、システム設定も含めて実際に使うものを出す（Issue #568）
+    const registration = await readModelRegistration();
     const resolvedStages = PIPELINE_STAGES.map((stage) => {
       const custom = theme.pipelineConfig?.get(stage.id);
-      const hasCustomModel = custom?.model !== undefined;
+      const hasCustomModel = !!custom?.model;
       // resolvedPromptはpipelineConfigService.resolveStageConfigと同じ優先度で解決する:
       // pipelineConfig[stageId].prompt（truthy）> customPrompt（chatのみ、truthy）> defaultPrompt
       const rawPrompt =
@@ -74,10 +78,10 @@ export async function getThemeTransparency(req: Request, res: Response) {
       );
       const hasCustomPrompt =
         !!custom?.prompt || (stage.id === "chat" && !!theme.customPrompt);
-      const resolvedModel = hasCustomModel ? custom.model : stage.defaultModel;
       return {
         ...stage,
-        model: resolvedModel,
+        // OpenRouter 以外で未登録なら null（呼び出しはエラーになる）
+        model: describeStageModel(registration, stage, custom?.model).model,
         prompt: resolvedPrompt,
         isCustomized: !!(hasCustomModel || hasCustomPrompt),
       };

@@ -114,8 +114,23 @@ vi.mock("../models/SharpQuestion.js", () => ({
 vi.mock("../models/QuestionClusterMap.js", () => ({
   default: { create: vi.fn().mockResolvedValue({}) },
 }));
-vi.mock("../services/embedding/embeddingService.js", () => ({
-  clusterProblems: vi.fn(),
+vi.mock("../services/embedding/embeddingService.js", async (importOriginal) => {
+  // python-service のエラーの型（PythonServiceError）は本物を使う
+  const original =
+    await importOriginal<
+      typeof import("../services/embedding/embeddingService.js")
+    >();
+  return {
+    PythonServiceError: original.PythonServiceError,
+    clusterProblems: vi.fn(),
+  };
+});
+// 埋め込みモデルの解決（OpenRouter: テーマの選択か既定のモデル。Issue #552）
+vi.mock("../services/llmConnectionService.js", () => ({
+  resolveEmbeddingModel: vi.fn(
+    async (themeModel: string | null | undefined) =>
+      themeModel ?? "openai/text-embedding-3-small"
+  ),
 }));
 vi.mock("../services/opinionAuthors.js", () => ({
   resolveAuthorIds: vi.fn(),
@@ -152,10 +167,12 @@ vi.mock("../workers/linkingWorker.js", () => ({
   linkQuestionToAllItems: vi.fn(),
 }));
 
-import { AxiosError, type AxiosResponse } from "axios";
 import QuestionClusterMap from "../models/QuestionClusterMap.js";
 import SharpQuestion from "../models/SharpQuestion.js";
-import { clusterProblems } from "../services/embedding/embeddingService.js";
+import {
+  PythonServiceError,
+  clusterProblems,
+} from "../services/embedding/embeddingService.js";
 import { callLLM } from "../services/llmService.js";
 import { resolveAuthorIds } from "../services/opinionAuthors.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
@@ -591,17 +608,10 @@ describe("generateSharpQuestions（クラスタリングの方式）", () => {
   test("python-service が課題の少なさなどで断ったとき（400）は、python-service が返した理由を管理者に伝える", async () => {
     // 前提: python-service は、課題が4件未満なら理由（detail）を添えて 400 を返す
     vi.mocked(clusterProblems).mockRejectedValue(
-      new AxiosError(
-        "Request failed with status code 400",
-        "ERR_BAD_REQUEST",
-        undefined,
-        undefined,
-        {
-          status: 400,
-          data: {
-            detail: "課題が4件未満のため、クラスタに分けられません（3件）",
-          },
-        } as AxiosResponse
+      new PythonServiceError(
+        "Error clustering problems for questions: Request failed with status code 400",
+        400,
+        { detail: "課題が4件未満のため、クラスタに分けられません（3件）" }
       )
     );
 
@@ -618,7 +628,11 @@ describe("generateSharpQuestions（クラスタリングの方式）", () => {
   test("python-service に接続できないときは、LLM 方式に切り替える手があることを管理者に伝える", async () => {
     // 前提: python-service のコンテナが起動していない
     vi.mocked(clusterProblems).mockRejectedValue(
-      new AxiosError("getaddrinfo ENOTFOUND python-service", "ENOTFOUND")
+      new PythonServiceError(
+        "Error clustering problems for questions: getaddrinfo ENOTFOUND python-service",
+        undefined,
+        undefined
+      )
     );
 
     const generation = generateSharpQuestions(THEME_ID);

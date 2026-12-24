@@ -19,6 +19,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { useProviderModels } from "../components/model/useProviderModels";
 import OtherOpinionsPanel from "../components/theme/OtherOpinionsPanel";
 import SharpQuestionsPanel from "../components/theme/SharpQuestionsPanel";
 import ThemeDocumentsPanel from "../components/theme/ThemeDocumentsPanel";
@@ -58,6 +59,10 @@ const ThemeEdit: FC = () => {
   const [theme, setTheme] = useState<Theme | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // モデルの選択欄と費用の目安に使う、接続先のモデルの一覧。両方のタブで使うので、ここで1回だけ取る
+  const providerModels = useProviderModels();
+  // AIパイプラインを保存した回数。重要論点と参考資料の、使われるモデルを読み直す合図にする（Issue #568）
+  const [pipelineSaveCount, setPipelineSaveCount] = useState(0);
 
   const requestedTab = searchParams.get("tab");
   const activeTab = isThemeEditTab(requestedTab) ? requestedTab : DEFAULT_TAB;
@@ -163,6 +168,8 @@ const ThemeEdit: FC = () => {
               <ThemeDocumentsPanel
                 themeId={theme._id}
                 themeStatus={theme.status}
+                modelList={providerModels.list}
+                modelSettingsVersion={pipelineSaveCount}
               />
             }
           />
@@ -174,7 +181,11 @@ const ThemeEdit: FC = () => {
           hidden={activeTab !== "pipeline"}
           className="mt-6"
         >
-          <ThemePipelinePanel theme={theme} />
+          <ThemePipelinePanel
+            theme={theme}
+            providerModels={providerModels}
+            onSaved={() => setPipelineSaveCount((count) => count + 1)}
+          />
         </TabsContent>
 
         <TabsContent
@@ -186,6 +197,7 @@ const ThemeEdit: FC = () => {
           <SharpQuestionsPanel
             themeId={theme._id}
             questionGenerationMethod={theme.questionGenerationMethod}
+            modelSettingsVersion={pipelineSaveCount}
           />
         </TabsContent>
 
