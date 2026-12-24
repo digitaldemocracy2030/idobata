@@ -22,7 +22,7 @@ import { resolveTierModel } from "../services/llmConnectionService.js";
 import { type LLMMessage, callLLM } from "../services/llmService.js";
 import type { IOtherOpinions } from "../types/index.js";
 
-/** 「その他の意見」の生成に使う、OpenRouter のときの既定モデル（政策ドラフト・レポート例と同じ）。標準の段のモデルを登録していればそちらを使う */
+/** 「その他の意見」の生成に使う、OpenRouter のときの既定モデル（レポート例と同じ）。標準の段のモデルを登録していればそちらを使う */
 const OTHER_OPINIONS_MODEL = "google/gemini-3.8-flash";
 
 /** LLM に渡す1件の意見 */

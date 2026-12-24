@@ -5,10 +5,6 @@
  *       透明性表示APIおよびadmin画面からのプロンプト/モデル変更の基盤として使用する。
  * 注意: defaultPrompt はテンプレートの固定部分のみを定義する。
  *       動的なデータ注入部分（会話履歴、問題一覧等）は実行時に結合される。
- *       政策ドラフト（policy）・ダイジェスト（digest）はバックエンド実装済みだが
- *       admin UIが未実装のため、透明性表示からは省略している。
- *       参照: https://github.com/kasseika/idobata/issues/18
- *            https://github.com/kasseika/idobata/issues/19
  *
  * order フィールドは配列のインデックスから自動計算されるため、
  * 個別のステージ定義には記載しない。

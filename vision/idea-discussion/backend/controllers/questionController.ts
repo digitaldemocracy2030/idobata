@@ -31,8 +31,6 @@ import {
 } from "../services/questionSetService.js";
 import { getVisualReport as getQuestionVisualReport } from "../services/questionVisualReportGenerator.js";
 import { generateDebateAnalysisTask } from "../workers/debateAnalysisGenerator.js";
-import { generateDigestDraft } from "../workers/digestGenerator.js";
-import { generatePolicyDraft } from "../workers/policyGenerator.js";
 import { generateReportExample } from "../workers/reportGenerator.js";
 import { generateVisualReport } from "../workers/visualReportGenerator.js";
 
@@ -202,49 +200,6 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
   }
 };
 
-// POST /api/themes/:themeId/questions/:questionId/generate-policy - ポリシードラフト生成
-export const triggerPolicyGeneration = async (req: Request, res: Response) => {
-  const { questionId } = req.params;
-
-  if (!mongoose.Types.ObjectId.isValid(questionId)) {
-    return res.status(400).json({ message: "Invalid question ID format" });
-  }
-
-  try {
-    const question = await SharpQuestion.findById(questionId);
-    if (!question) {
-      return res.status(404).json({ message: "Question not found" });
-    }
-
-    setTimeout(() => {
-      generatePolicyDraft(questionId).catch((err) => {
-        console.error(
-          "[API Trigger] Error during background policy generation for %s:",
-          questionId,
-          err
-        );
-      });
-    }, 0);
-
-    console.log(
-      `[API Trigger] Policy generation triggered for questionId: ${questionId}`
-    );
-    res.status(202).json({
-      message: `Policy draft generation started for question ${questionId}`,
-    });
-  } catch (error) {
-    console.error(
-      "Error triggering policy generation for question %s:",
-      questionId,
-      error
-    );
-    res.status(500).json({
-      message: "Error triggering policy generation",
-      error: (error as Error).message,
-    });
-  }
-};
-
 // POST /api/themes/:themeId/questions/:questionId/generate-debate-analysis - 論点まとめ生成
 export const triggerDebateAnalysisGeneration = async (
   req: Request,
@@ -286,49 +241,6 @@ export const triggerDebateAnalysisGeneration = async (
     );
     res.status(500).json({
       message: "Error triggering debate analysis generation",
-      error: (error as Error).message,
-    });
-  }
-};
-
-// POST /api/themes/:themeId/questions/:questionId/generate-digest - ダイジェストドラフト生成
-export const triggerDigestGeneration = async (req: Request, res: Response) => {
-  const { questionId } = req.params;
-
-  if (!mongoose.Types.ObjectId.isValid(questionId)) {
-    return res.status(400).json({ message: "Invalid question ID format" });
-  }
-
-  try {
-    const question = await SharpQuestion.findById(questionId);
-    if (!question) {
-      return res.status(404).json({ message: "Question not found" });
-    }
-
-    setTimeout(() => {
-      generateDigestDraft(questionId).catch((err) => {
-        console.error(
-          "[API Trigger] Error during background digest generation for %s:",
-          questionId,
-          err
-        );
-      });
-    }, 0);
-
-    console.log(
-      `[API Trigger] Digest generation triggered for questionId: ${questionId}`
-    );
-    res.status(202).json({
-      message: `Digest draft generation started for question ${questionId}`,
-    });
-  } catch (error) {
-    console.error(
-      "Error triggering digest generation for question %s:",
-      questionId,
-      error
-    );
-    res.status(500).json({
-      message: "Error triggering digest generation",
       error: (error as Error).message,
     });
   }

@@ -3,7 +3,7 @@
  *
  * 目的: issue #263 の受け入れ条件のうち、次の仕様を検証する。
  *       - 関連度（relevanceScore）が閾値 0.8 未満の紐付けの課題・解決策は、
- *         レポート例・論点分析（討論分析）・ビジュアルレポート・ダイジェスト・政策ドラフトの
+ *         レポート例・論点分析（討論分析）・ビジュアルレポートの
  *         生成で LLM に渡さない
  *       - 関連度 0.8 以上の紐付けの課題・解決策は、従来どおり LLM に渡す
  *       - 関連度が記録されていない紐付けも、関連が確かめられないため渡さない
@@ -95,15 +95,6 @@ const createOutputModelMock = vi.hoisted(() => (latest: unknown) => {
   };
 });
 
-vi.mock("../models/PolicyDraft.js", () =>
-  // ダイジェストの生成は、最新の政策ドラフトを入力に使う
-  createOutputModelMock({
-    _id: "政策ドラフトID",
-    title: "在宅勤務の通信費の扱い",
-    content: "通信費の負担について意見が寄せられました。",
-  })
-);
-vi.mock("../models/DigestDraft.js", () => createOutputModelMock(null));
 vi.mock("../models/ReportExample.js", () => createOutputModelMock(null));
 vi.mock("../models/QuestionVisualReport.js", () => createOutputModelMock(null));
 vi.mock("../models/DebateAnalysis.js", () => createOutputModelMock(null));
@@ -167,11 +158,8 @@ vi.mock("../services/pipelineConfigService.js", () => ({
 }));
 
 import { generateDebateAnalysis } from "../services/debateAnalysisGenerator.js";
-import { resolveTierModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
 import { generateQuestionVisualReport } from "../services/questionVisualReportGenerator.js";
-import { generateDigestDraft } from "../workers/digestGenerator.js";
-import { generatePolicyDraft } from "../workers/policyGenerator.js";
 import { generateReportExample } from "../workers/reportGenerator.js";
 
 /** 生成物の本文（原文を含まない要約） */
@@ -205,16 +193,6 @@ const generators = [
     name: "ビジュアルレポート",
     run: () => generateQuestionVisualReport(ids.questionId),
     llmOutput: `<section><p>${SUMMARY}</p></section>`,
-  },
-  {
-    name: "ダイジェスト",
-    run: () => generateDigestDraft(ids.questionId),
-    llmOutput: { title: "通信費の負担", content: SUMMARY },
-  },
-  {
-    name: "政策ドラフト",
-    run: () => generatePolicyDraft(ids.questionId),
-    llmOutput: { title: "通信費の負担", content: SUMMARY },
   },
 ];
 
@@ -252,33 +230,5 @@ describe.each(generators)("$name の生成", (generator) => {
     expect(input).not.toContain(statements.weakProblem);
     expect(input).not.toContain(statements.unscoredProblem);
     expect(input).not.toContain(statements.weakSolution);
-  });
-});
-
-describe.each([
-  {
-    name: "ダイジェスト",
-    run: () => generateDigestDraft(ids.questionId),
-    llmOutput: { title: "通信費の負担", content: SUMMARY },
-  },
-  {
-    name: "政策ドラフト",
-    run: () => generatePolicyDraft(ids.questionId),
-    llmOutput: { title: "通信費の負担", content: SUMMARY },
-  },
-])("$name のモデル（Issue #552）", (generator) => {
-  test("標準の段にモデルを登録していれば、そのモデルで LLM を呼ぶこと", async () => {
-    // 前提: OpenRouter 以外の接続先で、標準の段にモデルを登録している
-    vi.mocked(resolveTierModel).mockImplementationOnce(
-      async (tier) => `${tier} の段のモデル`
-    );
-    (callLLM as ReturnType<typeof vi.fn>).mockResolvedValue(
-      generator.llmOutput
-    );
-
-    await generator.run();
-
-    const [, , model] = (callLLM as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(model).toBe("standard の段のモデル");
   });
 });

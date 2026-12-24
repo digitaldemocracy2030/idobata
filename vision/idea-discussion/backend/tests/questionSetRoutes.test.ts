@@ -227,8 +227,6 @@ vi.mock("../controllers/questionController.js", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("../controllers/questionController.js")
   >()),
-  triggerPolicyGeneration: respondAccepted(),
-  triggerDigestGeneration: respondAccepted(),
   triggerVisualReportGeneration: respondAccepted(),
   triggerReportGeneration: respondAccepted(),
   triggerDebateAnalysisGeneration: respondAccepted(),
@@ -607,8 +605,6 @@ describe("下書き・取り下げた論点でのレポート類の生成", () =
     ["取り下げた論点", fixtures.withdrawnQuestionId],
   ])("%sでは、レポート類の生成を 409 で断る", async (_label, questionId) => {
     for (const suffix of [
-      "/generate-policy",
-      "/generate-digest",
       "/generate-visual-report",
       "/generate-report",
       "/generate-debate-analysis",

@@ -167,22 +167,6 @@ export interface WithdrawnQuestion {
   withdrawal: QuestionWithdrawal;
 }
 
-export interface PolicyDraft {
-  _id: string;
-  title: string;
-  content: string;
-  version?: number;
-  createdAt: string;
-}
-
-export interface DigestDraft {
-  _id: string;
-  title: string;
-  content: string;
-  version?: number;
-  createdAt: string;
-}
-
 export interface RelatedProblem extends Problem {
   relevanceScore: number;
 }
