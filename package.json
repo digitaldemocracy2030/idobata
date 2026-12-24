@@ -28,6 +28,12 @@
     },
     "nodemon": {
       "minimatch": "^11.0.8"
+    },
+    "@stryker-mutator/core": {
+      "minimatch": "^11.0.8"
+    },
+    "typed-rest-client": {
+      "qs": "^6.16.1"
     }
   }
 }
