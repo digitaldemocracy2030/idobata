@@ -16,6 +16,7 @@ import {
   optionalProtect,
   protect,
 } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import {
   hideOutputsOfQuestionNotShownToParticipants,
   rejectGenerationForInactiveQuestion,
@@ -44,7 +45,7 @@ router.post(
   "/drafts/publish",
   protect,
   admin,
-  express.json(),
+  createJsonParser(),
   publishDraftQuestions
 );
 router.delete("/drafts", protect, admin, discardDraftQuestions);
@@ -67,7 +68,7 @@ router.post(
   admin,
   rejectGenerationForInactiveQuestion,
   rateLimiters.generation,
-  express.json(),
+  createJsonParser(),
   triggerVisualReportGeneration
 );
 router.post(
@@ -76,7 +77,7 @@ router.post(
   admin,
   rejectGenerationForInactiveQuestion,
   rateLimiters.generation,
-  express.json(),
+  createJsonParser(),
   triggerReportGeneration
 );
 router.post(
@@ -85,7 +86,7 @@ router.post(
   admin,
   rejectGenerationForInactiveQuestion,
   rateLimiters.generation,
-  express.json(),
+  createJsonParser(),
   triggerDebateAnalysisGeneration
 );
 

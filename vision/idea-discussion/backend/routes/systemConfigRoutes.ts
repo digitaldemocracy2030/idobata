@@ -17,6 +17,7 @@ import {
   updateSystemConfig,
 } from "../controllers/systemConfigController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 
 const router = express.Router();
 
@@ -33,11 +34,11 @@ router.get("/credit-status", protect, getCreditStatus);
 // OpenRouter の APIキーの当月の利用額・上限・次のリセット日時（ダッシュボード表示用、admin のみ）
 router.get("/usage", protect, admin, getUsage);
 
-router.put("/", protect, admin, express.json(), updateSystemConfig);
+router.put("/", protect, admin, createJsonParser(), updateSystemConfig);
 
 router.delete("/", protect, admin, deleteOpenrouterApiKey);
 
 // 接続先のモデルの一覧（入力した URL・キーで問い合わせる。接続の確認も兼ねる）
-router.post("/models", protect, admin, express.json(), listProviderModels);
+router.post("/models", protect, admin, createJsonParser(), listProviderModels);
 
 export default router;

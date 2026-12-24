@@ -5,6 +5,7 @@ import {
   searchTheme,
 } from "../controllers/embeddingController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 const router = express.Router({ mergeParams: true });
@@ -19,7 +20,7 @@ router.post(
   protect,
   admin,
   rateLimiters.generation,
-  express.json(),
+  createJsonParser(),
   generateThemeEmbeddings
 );
 
@@ -30,7 +31,7 @@ router.post(
   protect,
   admin,
   rateLimiters.generation,
-  express.json(),
+  createJsonParser(),
   clusterTheme
 );
 

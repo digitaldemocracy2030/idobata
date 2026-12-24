@@ -1,6 +1,7 @@
 import express from "express";
 import { triggerQuestionGenerationByTheme } from "../controllers/adminController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 const router = express.Router({ mergeParams: true });
@@ -9,7 +10,7 @@ const router = express.Router({ mergeParams: true });
 // 未認証のリクエストでボディを読まないよう、パーサーより先に認可する
 router.use(protect, admin, rateLimiters.generation);
 
-router.use(express.json());
+router.use(createJsonParser());
 
 router.post("/", triggerQuestionGenerationByTheme);
 

@@ -12,13 +12,14 @@ import {
   optionalProtect,
   protect,
 } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { requireThemeAcceptingParticipation } from "../middleware/themeParticipationGuard.js";
 import { hideUnpublishedTheme } from "../middleware/themeVisibilityGuard.js";
 
 const router = express.Router({ mergeParams: true });
 
-router.use(express.json());
+router.use(createJsonParser());
 
 // 管理者用: テーマのスレッド一覧取得（protect + admin 必須）
 router.get("/admin/threads", protect, admin, getAdminThreadsByTheme);

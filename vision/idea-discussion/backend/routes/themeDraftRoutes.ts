@@ -8,10 +8,11 @@
 import express from "express";
 import { createThemeDraft } from "../controllers/themeDraftController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 
 const router = express.Router();
 
-const jsonParser = express.json();
+const jsonParser = createJsonParser();
 
 router.post("/:themeId/draft", protect, admin, jsonParser, createThemeDraft);
 

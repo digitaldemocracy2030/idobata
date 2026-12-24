@@ -4,12 +4,13 @@ import {
   updateUserDisplayName,
   uploadProfileImage,
 } from "../controllers/userController.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { uploadSingle } from "../middleware/uploadMiddleware.js";
 
 const router = express.Router();
 
-router.use(express.json());
+router.use(createJsonParser());
 
 router.get("/:userId", getUserInfo);
 

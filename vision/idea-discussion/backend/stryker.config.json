@@ -8,6 +8,7 @@
     "controllers/authController.ts",
     "controllers/themeController.ts",
     "middleware/authMiddleware.ts",
+    "middleware/jsonParser.ts",
     "middleware/siteLoginGuard.ts",
     "middleware/themeParticipationGuard.ts",
     "middleware/themeVisibilityGuard.ts",
