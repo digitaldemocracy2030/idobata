@@ -163,12 +163,6 @@ vi.mock("../services/questionVisualReportGenerator.js", () => ({
 vi.mock("../workers/debateAnalysisGenerator.js", () => ({
   generateDebateAnalysisTask: vi.fn(),
 }));
-vi.mock("../workers/digestGenerator.js", () => ({
-  generateDigestDraft: vi.fn(),
-}));
-vi.mock("../workers/policyGenerator.js", () => ({
-  generatePolicyDraft: vi.fn(),
-}));
 vi.mock("../workers/reportGenerator.js", () => ({
   generateReportExample: vi.fn(),
 }));

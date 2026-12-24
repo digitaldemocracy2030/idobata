@@ -2,10 +2,8 @@ import { err } from "neverthrow";
 import type { QuestionDetailResponse } from "../../hooks/useQuestionDetail";
 import type { OpinionOrigin } from "../../lib/opinionReaction";
 import type {
-  DigestDraft,
   Opinion,
   OtherOpinions,
-  PolicyDraft,
   Problem,
   Question,
   ReferenceCitation,
@@ -261,38 +259,6 @@ export class ApiClient {
     );
   }
 
-  async getAllPolicyDrafts(
-    themeId: string
-  ): Promise<HttpResult<PolicyDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<PolicyDraft[]>(`/themes/${themeId}/policy-drafts`)
-    );
-  }
-
-  async getPolicyDraftsByTheme(
-    themeId: string
-  ): Promise<HttpResult<PolicyDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<PolicyDraft[]>(`/themes/${themeId}/policy-drafts`)
-    );
-  }
-
-  async getAllDigestDrafts(
-    themeId: string
-  ): Promise<HttpResult<DigestDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<DigestDraft[]>(`/themes/${themeId}/digest-drafts`)
-    );
-  }
-
-  async getDigestDraftsByTheme(
-    themeId: string
-  ): Promise<HttpResult<DigestDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<DigestDraft[]>(`/themes/${themeId}/digest-drafts`)
-    );
-  }
-
   async sendMessage(
     userId: string,
     message: string,
@@ -380,28 +346,6 @@ export class ApiClient {
           context: "question",
           origin,
         }
-      )
-    );
-  }
-
-  async getPolicyDraftsByQuestion(
-    themeId: string,
-    questionId: string
-  ): Promise<HttpResult<PolicyDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<PolicyDraft[]>(
-        `/themes/${themeId}/policy-drafts?questionId=${questionId}`
-      )
-    );
-  }
-
-  async getDigestDraftsByQuestion(
-    themeId: string,
-    questionId: string
-  ): Promise<HttpResult<DigestDraft[]>> {
-    return this.withRetry(() =>
-      this.httpClient.get<DigestDraft[]>(
-        `/themes/${themeId}/digest-drafts?questionId=${questionId}`
       )
     );
   }
