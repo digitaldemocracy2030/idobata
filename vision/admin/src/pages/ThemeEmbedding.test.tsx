@@ -5,6 +5,8 @@
  *       - OpenRouter では、モデルだけを保存でき、選択を消して既定に戻せる
  *       - OpenRouter 以外では、効かない選択欄を出さず、使われるモデルと変える場所を示す
  *       - 埋め込みを作っても、モデルの選択をテーマに保存しない
+ *       - 画面に出ているモデルを送り、別のモデルで作られないようにする
+ *       - 作り直しが必要なら知らせる
  *       - 選んだモデルを保存するまでは、前のモデルで作らないよう、生成ボタンを押せない
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
@@ -48,6 +50,8 @@ const openRouterDefault: ThemeModelSettings["embedding"] = {
   source: "default",
   inherited: { model: DEFAULT_MODEL, source: "default" },
   selectableInTheme: true,
+  searchableModels: [],
+  needsRebuild: false,
 };
 
 const renderPage = () =>
@@ -139,6 +143,57 @@ describe("ThemeEmbedding", () => {
       await screen.findByText("処理済みアイテム数: 2")
     ).toBeInTheDocument();
     expect(apiClient.updateTheme).not.toHaveBeenCalled();
+    // 検証: 画面に出ているモデルを送る（別のモデルになるときは、サーバーが断る）
+    expect(apiClient.generateThemeEmbeddings).toHaveBeenCalledWith(theme._id, {
+      itemType: undefined,
+      expectedModel: DEFAULT_MODEL,
+    });
+  });
+
+  test("画面を開いた後にモデルが変わっていて断られたら、理由と新しいモデルを出す", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText(`使われるモデル: ${DEFAULT_MODEL}（既定）`);
+    vi.mocked(apiClient.generateThemeEmbeddings).mockResolvedValue(
+      err(
+        new ApiError(
+          ApiErrorType.UNKNOWN_ERROR,
+          "使われるモデルが変わりました",
+          409
+        )
+      )
+    );
+    mockEmbedding({
+      ...openRouterDefault,
+      model: LARGE_MODEL,
+      source: "system",
+    });
+
+    await user.click(generateButton());
+
+    expect(
+      await screen.findByText(/使われるモデルが変わりました/)
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(`使われるモデル: ${LARGE_MODEL}（システム設定）`)
+    ).toBeInTheDocument();
+  });
+
+  test("作り直しが必要なら知らせ、作り直したら消す", async () => {
+    const user = userEvent.setup();
+    mockEmbedding({ ...openRouterDefault, needsRebuild: true });
+    renderPage();
+    expect(
+      await screen.findByText(/埋め込みの作り直しが必要です/)
+    ).toBeInTheDocument();
+
+    mockEmbedding(openRouterDefault);
+    await user.click(generateButton());
+
+    await screen.findByText("処理済みアイテム数: 2");
+    expect(
+      screen.queryByText(/埋め込みの作り直しが必要です/)
+    ).not.toBeInTheDocument();
   });
 
   test("OpenRouter 以外では、選択欄を出さず、使われるモデルと変える場所を示す", async () => {
@@ -147,6 +202,8 @@ describe("ThemeEmbedding", () => {
       source: "system",
       inherited: { model: "社内-埋め込みモデル", source: "system" },
       selectableInTheme: false,
+      searchableModels: [],
+      needsRebuild: false,
     });
     renderPage();
 
@@ -168,6 +225,8 @@ describe("ThemeEmbedding", () => {
       source: "unset",
       inherited: { model: null, source: "unset" },
       selectableInTheme: false,
+      searchableModels: [],
+      needsRebuild: false,
     });
     renderPage();
 

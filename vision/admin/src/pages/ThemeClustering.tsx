@@ -2,6 +2,10 @@ import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import HierarchicalClusterView from "../components/clustering/HierarchicalClusterView"; // Import the new component
+import SearchableEmbeddingField, {
+  pickSearchModel,
+} from "../components/theme/SearchableEmbeddingField";
+import { useThemeModelSettings } from "../components/theme/useThemeModelSettings";
 import { Button } from "../components/ui/button";
 import { apiClient } from "../services/api/apiClient";
 import type {
@@ -22,6 +26,9 @@ const ThemeClustering: FC = () => {
       distance_threshold: undefined, // Add distance_threshold
     },
   });
+  const { settings, hasError } = useThemeModelSettings(themeId);
+  const embedding = settings?.embedding;
+  const searchModel = pickSearchModel(embedding, clusteringParams.model);
   const [availableCollections, setAvailableCollections] = useState<
     EmbeddingCollectionInfo[]
   >([]);
@@ -36,16 +43,9 @@ const ThemeClustering: FC = () => {
     if (!themeId) return;
     apiClient.getThemeById(themeId).then((themeResult) => {
       if (themeResult.isOk()) {
-        const collections =
-          themeResult.value.availableEmbeddingCollections ?? [];
-        setAvailableCollections(collections);
-        // 未選択の場合のみデフォルトで最初のコレクションのモデルを選択
-        if (collections.length > 0) {
-          setClusteringParams((prev) => ({
-            ...prev,
-            model: prev.model ?? collections[0].model,
-          }));
-        }
+        setAvailableCollections(
+          themeResult.value.availableEmbeddingCollections ?? []
+        );
       }
     });
   }, [themeId]);
@@ -151,7 +151,7 @@ const ThemeClustering: FC = () => {
     setError(null);
 
     // Clean up params before sending: send only relevant param for hierarchical
-    const paramsToSend = { ...clusteringParams };
+    const paramsToSend = { ...clusteringParams, model: searchModel };
 
     // Ensure params object exists before modifying it
     if (!paramsToSend.params) {
@@ -213,29 +213,14 @@ const ThemeClustering: FC = () => {
       <h1 className="text-2xl font-bold mb-6">クラスタリング</h1>
 
       <form onSubmit={handleSubmit} className="max-w-2xl mb-8">
-        {availableCollections.length > 0 && (
-          <div className="mb-4">
-            <label
-              htmlFor="model"
-              className="block text-gray-700 font-medium mb-2"
-            >
-              使用するEmbeddingモデル
-            </label>
-            <select
-              id="model"
-              name="model"
-              value={clusteringParams.model ?? ""}
-              onChange={handleChange}
-              className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {availableCollections.map((col) => (
-                <option key={col.model} value={col.model}>
-                  {col.model}（{col.itemCount}件）
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <SearchableEmbeddingField
+          themeId={themeId}
+          embedding={embedding}
+          hasError={hasError}
+          collections={availableCollections}
+          value={searchModel}
+          onChange={handleChange}
+        />
 
         <div className="mb-4">
           <label

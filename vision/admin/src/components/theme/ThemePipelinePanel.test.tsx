@@ -84,6 +84,8 @@ const mockInheritedModel = (inherited: ResolvedModel) => {
         source: "system",
         inherited: { model: "社内-埋め込みモデル", source: "system" },
         selectableInTheme: false,
+        searchableModels: [],
+        needsRebuild: false,
       },
     })
   );

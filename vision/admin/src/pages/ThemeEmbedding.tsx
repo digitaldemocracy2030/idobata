@@ -6,11 +6,13 @@
  *       OpenRouter では、モデルをここで選んで保存できる。それ以外の接続先ではテーマの選択が効かないため、
  *       選択欄を出さず、システム設定で変えるよう案内する。
  * 注意: モデルを変更すると既存ベクトルとの互換性がなくなるため、再生成が必要になる。
+ *       生成では、画面に出ているモデルを送る。画面を開いた後に設定が変わっていれば、サーバーが断るので読み直す。
  *       選んだモデルは「モデルを保存」で保存する。保存していない選択があるときは、前のモデルで作らないよう生成させない。
  */
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
+import EmbeddingModelOptions from "../components/model/EmbeddingModelOptions";
 import ResolvedModelText, {
   RESOLVED_MODEL_LOAD_ERROR,
 } from "../components/theme/ResolvedModelText";
@@ -18,44 +20,6 @@ import { useThemeModelSettings } from "../components/theme/useThemeModelSettings
 import { Button } from "../components/ui/button";
 import { apiClient } from "../services/api/apiClient";
 import type { EmbeddingCollectionInfo } from "../services/api/types";
-
-/** OpenRouter 経由で利用可能な Embedding モデル一覧 */
-const AVAILABLE_EMBEDDING_MODELS: {
-  group: string;
-  models: { value: string; label: string }[];
-}[] = [
-  {
-    group: "OpenAI",
-    models: [
-      {
-        value: "openai/text-embedding-3-small",
-        label: "Text Embedding 3 Small ($0.02/M)",
-      },
-      {
-        value: "openai/text-embedding-3-large",
-        label: "Text Embedding 3 Large ($0.13/M)",
-      },
-    ],
-  },
-  {
-    group: "Google",
-    models: [
-      {
-        value: "google/gemini-embedding-001",
-        label: "Gemini Embedding 001 ($0.15/M)",
-      },
-    ],
-  },
-  {
-    group: "Qwen",
-    models: [
-      {
-        value: "qwen/qwen3-embedding-8b",
-        label: "Qwen3 Embedding 8B ($0.01/M)",
-      },
-    ],
-  },
-];
 
 /** テーマで選ばず、既定の決め方に従うことを表す選択肢の値 */
 const NO_THEME_MODEL = "";
@@ -163,10 +127,10 @@ const ThemeEmbedding: FC = () => {
     setError(null);
     setResult(null);
 
-    const generateResult = await apiClient.generateThemeEmbeddings(
-      themeId,
-      itemType || undefined
-    );
+    const generateResult = await apiClient.generateThemeEmbeddings(themeId, {
+      itemType: itemType || undefined,
+      expectedModel: embedding?.model ?? undefined,
+    });
 
     generateResult.match(
       (data) => {
@@ -179,6 +143,8 @@ const ThemeEmbedding: FC = () => {
         setError(`埋め込み生成中にエラーが発生しました: ${error.message}`);
       }
     );
+    // 作り直しの案内を消す。モデルが変わっていて断られたときは、新しいモデルを出す
+    await reloadModelSettings();
 
     setLoading(false);
   };
@@ -207,6 +173,11 @@ const ThemeEmbedding: FC = () => {
           )}
           {hasModelSettingsError && (
             <p className="mb-2 text-destructive">{RESOLVED_MODEL_LOAD_ERROR}</p>
+          )}
+          {embedding?.needsRebuild && (
+            <p className="mb-2 bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
+              埋め込みの作り直しが必要です。作成済みの埋め込みは、今使われるモデルや接続先のものではありません。「アイテムタイプ」を「すべて」にして生成してください。
+            </p>
           )}
           {embedding && !embedding.selectableInTheme && (
             <p className="text-sm text-muted-foreground">
@@ -245,15 +216,7 @@ const ThemeEmbedding: FC = () => {
                   <option value={NO_THEME_MODEL}>
                     テーマでは選ばない（{embedding.inherited.model}）
                   </option>
-                  {AVAILABLE_EMBEDDING_MODELS.map((group) => (
-                    <optgroup key={group.group} label={group.group}>
-                      {group.models.map((model) => (
-                        <option key={model.value} value={model.value}>
-                          {model.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
+                  <EmbeddingModelOptions />
                 </select>
                 <Button
                   type="button"

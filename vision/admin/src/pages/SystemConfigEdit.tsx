@@ -10,13 +10,24 @@
  *       キーを入れ直さないとサーバーが保存を断る（登録済みのキーを別の送り先へ送らないため）。
  *       モデルの一覧は、画面を開いたときと保存した後に、保存済みの接続先から自動で取り、モデルの欄の候補にする。
  *       「モデルの一覧を取得」は、入力中の接続先に問い合わせる（保存する前の接続の確認も兼ねる）。
+ *       プロバイダーの種類を替えたら、前のプロバイダーのモデル名を欄に残さない（Issue #568）。
+ *       個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマも示す。
  *       admin には、接続先が OpenRouter のとき OpenRouter API の利用状況も表示する（issue #256）。
  */
 
 import { useEffect, useRef, useState } from "react";
 import type { FC, ReactNode } from "react";
 import OpenRouterUsageCard from "../components/dashboard/OpenRouterUsageCard";
+import EmbeddingModelOptions from "../components/model/EmbeddingModelOptions";
 import ModelPicker from "../components/model/ModelPicker";
+import {
+  CustomizedThemesNotice,
+  EmbeddingRebuildNotice,
+} from "../components/model/ThemeModelNotices";
+import {
+  DEFAULT_EMBEDDING_MODEL,
+  isAvailableEmbeddingModel,
+} from "../constants/embeddingModels";
 import { useAuth } from "../contexts/AuthContext";
 import { apiClient } from "../services/api/apiClient";
 import type {
@@ -24,6 +35,7 @@ import type {
   LlmModelTier,
   LlmProviderKind,
   SystemConfig,
+  ThemeModelsOverview,
   UpdateSystemConfigPayload,
 } from "../services/api/types";
 import type { ModelListResult } from "../utils/modelList";
@@ -134,20 +146,55 @@ const isSameConnection = (form: ConnectionForm, saved: ConnectionForm) =>
   form.kind === saved.kind &&
   (form.kind === "openrouter" || form.baseUrl.trim() === saved.baseUrl);
 
-/**
- * 埋め込みに実際に使う接続先とモデル（変わったかどうかの比較に使う）
- * LLM と同じ接続先を使うときは、LLM の接続先を見る。
- */
-const embeddingTarget = (config: SystemConfig): string =>
-  JSON.stringify(
-    config.embedding.useLlmConnection
-      ? [config.llm.kind, config.llm.baseUrl, config.embedding.model]
-      : [
-          config.embedding.kind,
-          config.embedding.baseUrl,
-          config.embedding.model,
-        ]
+/** 埋め込みに使う接続先。LLM と同じ接続先を使うときは、LLM の接続先 */
+const embeddingConnection = (forms: SettingsForms): ConnectionForm =>
+  forms.embeddingUsesLlm ? forms.llm : forms.embedding;
+
+/** 埋め込みのモデルの欄の値のうち、接続先で使えるもの。OpenRouter で使えない名前なら空 */
+const usableEmbeddingModel = (forms: SettingsForms): string => {
+  const model = forms.embeddingModel.trim();
+  return embeddingConnection(forms).kind !== "openrouter" ||
+    isAvailableEmbeddingModel(model)
+    ? model
+    : "";
+};
+
+/** 埋め込みに実際に使う接続先とモデル（変わったかどうかの比較に使う） */
+const embeddingTarget = (forms: SettingsForms): string => {
+  const { kind, baseUrl } = embeddingConnection(forms);
+  const model = usableEmbeddingModel(forms);
+  return JSON.stringify(
+    kind === "openrouter"
+      ? [kind, model || DEFAULT_EMBEDDING_MODEL]
+      : [kind, baseUrl.trim(), model]
   );
+};
+
+/**
+ * プロバイダーの種類が変わったら、前のプロバイダーのモデル名を欄に残さない
+ * 保存済みの種類に戻したときは、保存済みのモデル名に戻す
+ */
+const resetModelsForProvider = (
+  previous: SettingsForms,
+  next: SettingsForms,
+  saved: SettingsForms
+): SettingsForms => {
+  const result = { ...next };
+  if (previous.llm.kind !== next.llm.kind) {
+    result.models =
+      next.llm.kind === saved.llm.kind
+        ? saved.models
+        : { standard: "", pro: "", visual: "" };
+  }
+  const nextEmbeddingKind = embeddingConnection(next).kind;
+  if (embeddingConnection(previous).kind !== nextEmbeddingKind) {
+    result.embeddingModel =
+      nextEmbeddingKind === embeddingConnection(saved).kind
+        ? saved.embeddingModel
+        : "";
+  }
+  return result;
+};
 
 /** 空の欄は null（登録しない）にする */
 const toModelValue = (value: string): string | null => value.trim() || null;
@@ -453,7 +500,11 @@ const SystemConfigEdit: FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [keyNotice, setKeyNotice] = useState<KeyNotice | null>(null);
-  const [needsEmbeddingRebuild, setNeedsEmbeddingRebuild] = useState(false);
+  // テーマごとのモデルの状況。読み込み中は null
+  const [overview, setOverview] = useState<ThemeModelsOverview | null>(null);
+  const [hasOverviewError, setHasOverviewError] = useState(false);
+  // 最後に始めた読み込みの番号。保存する前の応答で、保存した後の状況を上書きしないために使う
+  const latestOverviewRequest = useRef(0);
   /**
    * 接続先の入力を変えた回数（LLM・埋め込みごと）。
    * 一覧の応答が届いたとき、問い合わせた後で接続先が変わっていれば、その結果を出さないために使う
@@ -472,6 +523,15 @@ const SystemConfigEdit: FC = () => {
     if (target === "embedding" && saved.embedding.useLlmConnection) return;
     if (!saved[target].hasApiKey || saved[target].apiKeyUnreadable) return;
     void listModels(target, toForms(saved)[target], setResult);
+  };
+
+  /** 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマを読み直す */
+  const reloadOverview = async () => {
+    const requestId = ++latestOverviewRequest.current;
+    const result = await apiClient.getThemeModelsOverview();
+    if (requestId !== latestOverviewRequest.current) return;
+    setOverview(result.isOk() ? result.value : null);
+    setHasOverviewError(result.isErr());
   };
 
   /** サーバーが返した設定で、表示と入力欄を作り直す */
@@ -497,6 +557,7 @@ const SystemConfigEdit: FC = () => {
     };
 
     fetchConfig();
+    void reloadOverview();
   }, []);
 
   /**
@@ -511,7 +572,13 @@ const SystemConfigEdit: FC = () => {
     connectionEdits.current[target] += 1;
     setResult({ kind: "idle" });
     setKeyNotice(null);
-    setForms(nextForms);
+    changeForms(nextForms);
+  };
+
+  /** 入力欄を変える。プロバイダーの種類が変わったら、モデルの欄も作り直す */
+  const changeForms = (nextForms: SettingsForms) => {
+    if (!config || !forms) return;
+    setForms(resetModelsForProvider(forms, nextForms, toForms(config)));
   };
 
   /** 入力した接続先のモデルの一覧を取る */
@@ -534,16 +601,6 @@ const SystemConfigEdit: FC = () => {
     );
   };
 
-  /** 埋め込みの接続先かモデルが変わると、以前の埋め込みは検索に使えないので作り直しを案内する */
-  const noticeEmbeddingChange = (
-    previous: SystemConfig | null,
-    next: SystemConfig
-  ) => {
-    if (previous && embeddingTarget(previous) !== embeddingTarget(next)) {
-      setNeedsEmbeddingRebuild(true);
-    }
-  };
-
   /** 接続先と API キーだけを保存する（ほかの欄の未保存の入力は残す） */
   const handleSaveKey = async (target: ConnectionTarget) => {
     if (!forms) return;
@@ -559,8 +616,8 @@ const SystemConfigEdit: FC = () => {
     );
     result.match(
       (data) => {
-        noticeEmbeddingChange(config, data);
         setConfig(data);
+        void reloadOverview();
         setForms({ ...forms, [target]: toForms(data)[target] });
         reloadModelList(target, data);
         setKeyNotice({
@@ -597,19 +654,19 @@ const SystemConfigEdit: FC = () => {
       embedding: forms.embeddingUsesLlm
         ? {
             useLlmConnection: true,
-            model: toModelValue(forms.embeddingModel),
+            model: toModelValue(usableEmbeddingModel(forms)),
           }
         : {
             useLlmConnection: false,
             ...toConnectionPayload(forms.embedding),
-            model: toModelValue(forms.embeddingModel),
+            model: toModelValue(usableEmbeddingModel(forms)),
           },
     };
     const result = await apiClient.updateSystemConfig(payload);
     result.match(
       (data) => {
-        noticeEmbeddingChange(config, data);
         applyConfig(data);
+        void reloadOverview();
         setSavedMessage("保存しました。");
       },
       (error) => {
@@ -660,9 +717,12 @@ const SystemConfigEdit: FC = () => {
 
   const savedForms = toForms(config);
   const isOpenRouter = forms.llm.kind === "openrouter";
-  const embeddingIsOpenRouter = forms.embeddingUsesLlm
-    ? isOpenRouter
-    : forms.embedding.kind === "openrouter";
+  const embeddingKind = embeddingConnection(forms).kind;
+  const embeddingIsOpenRouter = embeddingKind === "openrouter";
+  const embeddingModel = usableEmbeddingModel(forms);
+  const embeddedThemeCount = overview?.embeddedThemeCount ?? 0;
+  const willChangeEmbedding =
+    embeddingTarget(forms) !== embeddingTarget(savedForms);
 
   return (
     <div>
@@ -715,9 +775,12 @@ const SystemConfigEdit: FC = () => {
               {isOpenRouter
                 ? "空欄の用途は、処理ごとの既定のモデルを使います。"
                 : "OpenRouter 以外のプロバイダーでは、3 つとも登録してください。登録していない用途の処理は、エラーで止まります。"}
-              テーマの AI
-              パイプラインでモデルを選んでいる処理は、プロバイダーに関わらず、そのモデルの名前をそのまま送ります。プロバイダーで使えるモデルか確かめてください。
             </p>
+            {forms.llm.kind !== savedForms.llm.kind && (
+              <p className="text-sm bg-yellow-50 text-yellow-900 rounded px-3 py-2 mb-3">
+                プロバイダーを替えたので、前のプロバイダーのモデル名は消しました。新しいプロバイダーで使うモデルを選んでください。
+              </p>
+            )}
             <div className="space-y-3">
               {TIER_FIELDS.map(({ tier, label, usage }) => (
                 <div key={tier}>
@@ -746,6 +809,15 @@ const SystemConfigEdit: FC = () => {
                 </div>
               ))}
             </div>
+            <CustomizedThemesNotice
+              themes={overview?.customizedThemes ?? []}
+              usesThemeEmbeddingModel={embeddingIsOpenRouter}
+            />
+            {hasOverviewError && (
+              <p className="mt-4 text-sm text-red-700" role="alert">
+                テーマごとのモデルの状況を取得できませんでした。個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマは、ページを再読み込みして確かめてください。
+              </p>
+            )}
           </section>
 
           <section>
@@ -756,7 +828,7 @@ const SystemConfigEdit: FC = () => {
                 type="checkbox"
                 checked={forms.embeddingUsesLlm}
                 onChange={(e) =>
-                  setForms({ ...forms, embeddingUsesLlm: e.target.checked })
+                  changeForms({ ...forms, embeddingUsesLlm: e.target.checked })
                 }
               />
               <label htmlFor="embedding-uses-llm" className="text-sm">
@@ -797,39 +869,54 @@ const SystemConfigEdit: FC = () => {
                 />
               </div>
             )}
+            <label
+              htmlFor="embedding-model"
+              className="block text-sm font-medium text-gray-700 mb-1"
+            >
+              埋め込みのモデル
+            </label>
             {embeddingIsOpenRouter ? (
-              <p className="text-sm text-gray-600">
-                OpenRouter
-                では、埋め込みのモデルは、テーマごとに「埋め込み生成」の画面で選びます。
-              </p>
+              <select
+                id="embedding-model"
+                value={embeddingModel}
+                onChange={(e) =>
+                  setForms({ ...forms, embeddingModel: e.target.value })
+                }
+                className="w-full border border-gray-300 rounded px-3 py-2 text-sm"
+              >
+                <option value="">
+                  {`既定のモデルを使う（${DEFAULT_EMBEDDING_MODEL}）`}
+                </option>
+                <EmbeddingModelOptions />
+              </select>
             ) : (
-              <>
-                <label
-                  htmlFor="embedding-model"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  埋め込みのモデル
-                </label>
-                <ModelPicker
-                  id="embedding-model"
-                  target="embedding"
-                  value={forms.embeddingModel}
-                  onChange={(embeddingModel) =>
-                    setForms({ ...forms, embeddingModel })
-                  }
-                  providerKind={
-                    forms.embeddingUsesLlm
-                      ? forms.llm.kind
-                      : forms.embedding.kind
-                  }
-                  list={forms.embeddingUsesLlm ? llmList : embeddingList}
-                />
-                <p className="text-xs text-gray-500 mt-1">
-                  OpenRouter
-                  以外の接続先では、この欄のモデルを使い、テーマごとの選択は使いません。埋め込みのモデルを変えると、作り直すまで以前の埋め込みは検索に使われません。
-                </p>
-              </>
+              <ModelPicker
+                id="embedding-model"
+                target="embedding"
+                value={forms.embeddingModel}
+                onChange={(model) =>
+                  setForms({ ...forms, embeddingModel: model })
+                }
+                providerKind={embeddingKind}
+                list={forms.embeddingUsesLlm ? llmList : embeddingList}
+              />
             )}
+            {forms.embeddingModel.trim() !== embeddingModel && (
+              <p className="text-sm bg-yellow-50 text-yellow-900 rounded px-3 py-2 mt-1">
+                {`保存されている「${forms.embeddingModel.trim()}」は、OpenRouter では使えない名前なので、使われていません（既定のモデルを使います）。「設定を保存」を押すと消えます。`}
+              </p>
+            )}
+            <p className="text-xs text-gray-500 mt-1">
+              {embeddingIsOpenRouter
+                ? "テーマの「埋め込み生成」の画面でモデルを選んでいるテーマは、そのモデルを使います。"
+                : "OpenRouter 以外のプロバイダーでは、すべてのテーマでこの欄のモデルを使います。"}
+            </p>
+            {willChangeEmbedding && embeddedThemeCount > 0 && (
+              <p className="text-sm bg-yellow-50 border border-yellow-300 text-yellow-900 rounded p-3 mt-3">
+                {`保存すると、埋め込みの作り直しが必要になることがあります（埋め込みを作ってあるテーマは ${embeddedThemeCount} 件）。作り直すまで、前の埋め込みはベクトル検索・クラスタリングに使えないことがあります。作り直しは自動では行いません。費用がかかり、意見を接続先へ送り直すためです。`}
+              </p>
+            )}
+            <EmbeddingRebuildNotice themes={overview?.rebuildThemes ?? []} />
           </section>
         </fieldset>
 
@@ -848,12 +935,6 @@ const SystemConfigEdit: FC = () => {
             </p>
           )}
         </div>
-
-        {needsEmbeddingRebuild && (
-          <p className="bg-yellow-50 border border-yellow-300 text-yellow-900 p-3 rounded text-sm">
-            埋め込みのプロバイダーかモデルが変わりました。埋め込みを使っているテーマは、テーマの「埋め込み生成」で作り直してください。作り直すまで、以前の埋め込みは検索・クラスタリングに使われません。
-          </p>
-        )}
 
         <p className="text-xs text-gray-500">
           API キーは AES-256-GCM で暗号化してデータベースに保存されます。

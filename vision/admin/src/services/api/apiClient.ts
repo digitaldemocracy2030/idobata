@@ -32,6 +32,7 @@ import type {
   ThemeDraft,
   ThemeImportStats,
   ThemeModelSettings,
+  ThemeModelsOverview,
   UpdateSiteConfigPayload,
   UpdateSystemConfigPayload,
   UpdateThemeDocumentPayload,
@@ -266,6 +267,11 @@ export class ApiClient {
     return this.request<SystemConfig>("/system-config");
   }
 
+  /** 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマを取得する */
+  async getThemeModelsOverview(): Promise<ApiResult<ThemeModelsOverview>> {
+    return this.request<ThemeModelsOverview>("/system-config/theme-models");
+  }
+
   /** OpenRouter の APIキーが利用上限に達しているかを取得する */
   async getCreditStatus(): Promise<ApiResult<CreditStatus>> {
     return this.request<CreditStatus>("/system-config/credit-status");
@@ -303,13 +309,17 @@ export class ApiClient {
 
   async generateThemeEmbeddings(
     themeId: string,
-    itemType?: "problem" | "solution"
+    options: {
+      itemType?: "problem" | "solution";
+      /** 画面に出ているモデル。サーバーで決まるモデルと違えば、作らずに 409 が返る */
+      expectedModel?: string;
+    }
   ): Promise<ApiResult<{ status: string; processedCount: number }>> {
     return this.request<{ status: string; processedCount: number }>(
       `/themes/${themeId}/embeddings/generate`,
       {
         method: "POST",
-        body: JSON.stringify({ itemType }),
+        body: JSON.stringify(options),
       }
     );
   }

@@ -17,7 +17,13 @@ vi.mock("../../services/api/apiClient", () => ({
 const inherited = { model: "社内-標準モデル", source: "system" } as const;
 const settings: ThemeModelSettings = {
   stages: [],
-  embedding: { ...inherited, inherited, selectableInTheme: false },
+  embedding: {
+    ...inherited,
+    inherited,
+    selectableInTheme: false,
+    searchableModels: [],
+    needsRebuild: false,
+  },
 };
 
 test("テーマを切り替えたら、読み込みが終わるまで前のテーマの結果を返さない", async () => {

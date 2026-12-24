@@ -32,7 +32,26 @@ export interface ThemeModelSettings {
     inherited: ResolvedModel;
     /** テーマで選んだモデルが効く接続先か（OpenRouter だけ） */
     selectableInTheme: boolean;
+    /** 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデル */
+    searchableModels: string[];
+    /** 作成済みの埋め込みが、今使うモデルと接続先のものではないか */
+    needsRebuild: boolean;
   };
+}
+
+/** テーマごとのモデルの状況（GET /api/system-config/theme-models） */
+export interface ThemeModelsOverview {
+  /** 個別にモデルを選んでいるテーマ */
+  customizedThemes: {
+    id: string;
+    title: string;
+    stages: { id: string; name: string; model: string }[];
+    embeddingModel: string | null;
+  }[];
+  /** 埋め込みを作ってあるテーマの数 */
+  embeddedThemeCount: number;
+  /** 埋め込みの作り直しが必要なテーマと、作り直しに使うモデル（未登録なら null） */
+  rebuildThemes: { id: string; title: string; model: string | null }[];
 }
 
 /**
@@ -273,7 +292,7 @@ export interface SystemConfig {
     /** キーを保存しているが復号できない */
     apiKeyUnreadable: boolean;
     apiKeyMasked: string | null;
-    /** OpenRouter 以外の接続先で使う埋め込みのモデル。未登録なら null */
+    /** 埋め込みのモデル（OpenRouter では、テーマで選んでいないときに使う）。未登録なら null */
     model: string | null;
   };
   /** 起動時に .env の設定を取り込んだ日時（ISO 8601）。取り込んでいなければ null */
