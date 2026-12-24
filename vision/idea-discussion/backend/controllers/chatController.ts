@@ -801,6 +801,47 @@ const getThreadExtractionsByTheme = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * 管理者がスレッドのメッセージを読む（GET /api/themes/:themeId/chat/admin/threads/:threadId/messages）
+ *
+ * 注意: 参加者用の getThreadMessagesByTheme と違い、スレッドの持ち主（userId）を確かめない。
+ *       必ず protect・admin を通した route だけで使う。
+ */
+const getAdminThreadMessagesByTheme = async (req: Request, res: Response) => {
+  const { themeId, threadId } = req.params;
+
+  if (
+    !mongoose.Types.ObjectId.isValid(themeId) ||
+    !mongoose.Types.ObjectId.isValid(threadId)
+  ) {
+    return res.status(400).json({ error: "Invalid theme or thread ID format" });
+  }
+
+  try {
+    // 別のテーマのスレッドは、存在しないスレッドと同じく扱う
+    const chatThread = await ChatThread.findOne({ _id: threadId, themeId });
+    if (!chatThread) {
+      return res.status(404).json({ error: "Chat thread not found." });
+    }
+
+    return res.status(200).json({
+      threadId: chatThread._id,
+      userId: chatThread.userId,
+      themeId: chatThread.themeId,
+      messages: chatThread.messages,
+    });
+  } catch (error) {
+    console.error(
+      "Error getting thread messages for admin (theme %s):",
+      themeId,
+      error
+    );
+    return res
+      .status(500)
+      .json({ error: "Internal server error while getting thread messages." });
+  }
+};
+
 // Controller function for getting a thread's messages by theme
 const getThreadMessagesByTheme = async (req: Request, res: Response) => {
   const { themeId, threadId } = req.params;
@@ -1072,6 +1113,7 @@ const getAdminThreadsByTheme = async (req: Request, res: Response) => {
 export {
   getAdminThreadsByTheme,
   getThreadExtractionsByTheme,
+  getAdminThreadMessagesByTheme,
   getThreadMessagesByTheme,
   handleNewMessageByTheme,
   getThreadByUserAndTheme,

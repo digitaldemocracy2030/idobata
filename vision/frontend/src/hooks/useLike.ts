@@ -7,6 +7,8 @@ export function useLike(targetType: string, targetId: string) {
   const [likeCount, setLikeCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** 直前の付け外しが失敗したか（参加者に知らせるため、読み込みの失敗と分ける） */
+  const [hasToggleFailed, setHasToggleFailed] = useState(false);
   const { user } = useAuth();
 
   useEffect(() => {
@@ -38,11 +40,13 @@ export function useLike(targetType: string, targetId: string) {
 
   const toggleLike = async () => {
     setIsLoading(true);
+    setHasToggleFailed(false);
     const result = await apiClient.toggleLike(targetType, targetId, user.id);
 
     if (result.isErr()) {
       console.error("Failed to toggle like:", result.error);
       setError("Failed to toggle like");
+      setHasToggleFailed(true);
       setIsLoading(false);
       return;
     }
@@ -53,5 +57,5 @@ export function useLike(targetType: string, targetId: string) {
     setError(null);
   };
 
-  return { isLiked, likeCount, isLoading, error, toggleLike };
+  return { isLiked, likeCount, isLoading, error, hasToggleFailed, toggleLike };
 }

@@ -6,7 +6,7 @@
  *       - 押すと、その重要論点への「気になる」を切り替え、件数と押した状態を更新すること
  * 前提: apiClient と認証（useAuth）はモックする。結果は neverthrow の Result で返す。
  */
-import { ok } from "neverthrow";
+import { err, ok } from "neverthrow";
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,9 +50,11 @@ describe("QuestionLikeButton", () => {
   });
 
   /** ボタンを描画し、件数の読み込みが終わるまで待つ */
-  const renderButton = async () => {
+  const renderButton = async (disabled = false) => {
     await act(async () => {
-      root.render(<QuestionLikeButton questionId={QUESTION_ID} />);
+      root.render(
+        <QuestionLikeButton questionId={QUESTION_ID} disabled={disabled} />
+      );
     });
     const button = container.querySelector("button");
     if (!button) throw new Error("ボタンが描画されていません");
@@ -105,5 +107,39 @@ describe("QuestionLikeButton", () => {
     );
     expect(button.textContent).toContain("5");
     expect(button.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("付け外しに失敗したら、件数を変えずに、失敗したことを画面で知らせること", async () => {
+    // 前提: 開いている間に募集が終わり、サーバーが断る
+    mocks.getLikeStatus.mockResolvedValue(ok({ liked: false, count: 4 }));
+    mocks.toggleLike.mockResolvedValue(
+      err(new Error("This theme is not accepting participation"))
+    );
+
+    const button = await renderButton();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "変更できませんでした"
+    );
+    expect(button.textContent).toContain("4");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("disabled を渡すと、件数は表示したまま押せなくすること", async () => {
+    // 前提: 意見の募集を終えたテーマの論点
+    mocks.getLikeStatus.mockResolvedValue(ok({ liked: false, count: 4 }));
+
+    const button = await renderButton(true);
+    await act(async () => {
+      button.click();
+    });
+
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain("4");
+    expect(mocks.toggleLike).not.toHaveBeenCalled();
   });
 });

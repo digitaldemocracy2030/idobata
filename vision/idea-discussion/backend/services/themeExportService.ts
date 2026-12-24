@@ -321,7 +321,8 @@ export async function buildExportData(
           extractedProblemIds: toExportIdArray(ii.extractedProblemIds),
           extractedSolutionIds: toExportIdArray(ii.extractedSolutionIds),
           createdAt: ii.createdAt.toISOString(),
-          updatedAt: ii.updatedAt.toISOString(),
+          // 取り込みデータは更新日時を保存していないため、処理した日時（無ければ作成日時）を書き出す
+          updatedAt: (ii.processedAt ?? ii.createdAt).toISOString(),
           processedAt: ii.processedAt ? ii.processedAt.toISOString() : null,
           errorMessage: ii.errorMessage ?? null,
         };

@@ -253,6 +253,7 @@ const QuestionDetail = () => {
                       )
               }
               reactionDisabled={isCommentDisabled || !chatManager}
+              likeDisabled={isCommentDisabled}
             />
           </div>
 

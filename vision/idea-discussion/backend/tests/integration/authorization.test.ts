@@ -104,6 +104,35 @@ describe("参加者のチャットは本人しか読み書きできない", () =
     expect(JSON.stringify(res.body)).not.toContain("評価の基準");
   });
 
+  it("管理者は、管理者用の API で参加者のメッセージを読める", async () => {
+    const auth = await login(app, FIRST_ADMIN.email, FIRST_ADMIN.password);
+    const path = `/api/themes/${themeId}/chat/admin/threads/${threadId}/messages`;
+
+    // 管理画面は userId を付けずに呼ぶ
+    const res = await (await api(app)).get(path).set("Authorization", auth);
+    expect(res.status).toBe(200);
+    expect(res.body.userId).toBe(PARTICIPANT_A);
+    expect(JSON.stringify(res.body.messages)).toContain("評価の基準");
+
+    // 参加者は、自分の userId を付けても管理者用の API では読めない
+    const asParticipant = await (await api(app))
+      .get(path)
+      .query({ userId: PARTICIPANT_A });
+    expect(asParticipant.status).toBe(401);
+  });
+
+  it("管理者用の API でも、別のテーマのパスからはスレッドを読めない", async () => {
+    const auth = await login(app, FIRST_ADMIN.email, FIRST_ADMIN.password);
+    const otherThemeId = await createTheme(app, auth);
+
+    const res = await (await api(app))
+      .get(
+        `/api/themes/${otherThemeId}/chat/admin/threads/${threadId}/messages`
+      )
+      .set("Authorization", auth);
+    expect(res.status).toBe(404);
+  });
+
   it("userId を付けずにメッセージを読めない", async () => {
     const res = await (await api(app)).get(
       `/api/themes/${themeId}/chat/threads/${threadId}/messages`

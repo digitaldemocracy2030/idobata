@@ -309,8 +309,9 @@ export interface ISystemConfig extends BaseDocument {
 // ImportedItem
 // =====================
 
-/** インポートアイテムモデル */
-export interface IImportedItem extends BaseDocument {
+/** インポートアイテムモデル（スキーマに timestamps が無く、updatedAt は保存されない） */
+export interface IImportedItem extends Document {
+  createdAt: Date;
   sourceType: string;
   content: string;
   metadata?: object;
