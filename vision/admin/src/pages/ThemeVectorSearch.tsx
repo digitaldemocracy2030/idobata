@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import SearchableEmbeddingField, {
-  hasNoUsableEmbedding,
   pickSearchModel,
 } from "../components/theme/SearchableEmbeddingField";
 import { useThemeModelSettings } from "../components/theme/useThemeModelSettings";
@@ -165,10 +164,7 @@ const ThemeVectorSearch: FC = () => {
           />
         </div>
 
-        <Button
-          type="submit"
-          disabled={loading || hasNoUsableEmbedding(embedding)}
-        >
+        <Button type="submit" disabled={loading || !searchModel}>
           {loading ? "検索中..." : "検索"}
         </Button>
       </form>

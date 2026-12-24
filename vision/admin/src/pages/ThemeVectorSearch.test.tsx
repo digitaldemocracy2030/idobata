@@ -8,11 +8,12 @@
  */
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ok } from "neverthrow";
+import { err, ok } from "neverthrow";
 import React from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { apiClient } from "../services/api/apiClient";
+import { ApiError, ApiErrorType } from "../services/api/apiError";
 import type { ThemeModelSettings } from "../services/api/types";
 import ThemeVectorSearch from "./ThemeVectorSearch";
 
@@ -128,5 +129,41 @@ describe("ThemeVectorSearch", () => {
       OLD_MODEL
     );
     expect(screen.getByRole("button", { name: "検索" })).toBeEnabled();
+  });
+
+  test("埋め込みをまだ作っていなければ、作る場所を知らせ、実行できない", async () => {
+    mockEmbedding({ searchableModels: [], needsRebuild: false });
+    renderPage();
+
+    expect(
+      await screen.findByText(/埋め込みがまだありません/)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "検索" })).toBeDisabled();
+  });
+
+  test("使われるモデルを取得できるまでと、取得できなかったときは、実行できない", async () => {
+    vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+    renderPage();
+    expect(screen.getByRole("button", { name: "検索" })).toBeDisabled();
+
+    expect(
+      await screen.findByText(/使われるモデルを取得できませんでした/)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "検索" })).toBeDisabled();
+  });
+
+  test("テーマの記録を取った後に作られた埋め込みも、選択肢に出す", async () => {
+    // 前提: テーマの記録は取れていないが、使えるモデルは分かっている
+    vi.mocked(apiClient.getThemeById).mockResolvedValue(
+      ok({ _id: THEME_ID, title: "公園の使い方", status: "active" })
+    );
+    mockEmbedding({});
+    renderPage();
+
+    expect(await screen.findByLabelText("使用するEmbeddingモデル")).toHaveValue(
+      CURRENT_MODEL
+    );
   });
 });
