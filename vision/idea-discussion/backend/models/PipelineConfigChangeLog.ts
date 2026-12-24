@@ -1,10 +1,10 @@
 /**
  * PipelineConfigChangeLog モデル
  *
- * 目的: 公開中テーマのパイプライン設定（プロンプト・モデル）を緊急修正した際の
- *       変更履歴を記録する。変更理由・変更前後の差分・変更者を保持し、
+ * 目的: 公開済みテーマのパイプライン設定（プロンプト・モデル）が、緊急修正かシステム設定の変更で
+ *       変わったときの変更履歴を記録する。変更理由・変更前後の差分・変更者を保持し、
  *       透明性APIで公開することで説明責任を担保する。
- * 注意: このログは緊急修正APIからのみ記録される。削除・更新は原則禁止。
+ * 注意: このログは緊急修正APIと、システム設定の保存（systemModelChangeLogService）から記録される。削除・更新は原則禁止。
  */
 
 import mongoose from "mongoose";
@@ -19,11 +19,13 @@ const pipelineConfigChangeLogSchema =
         required: true,
       },
       stageId: { type: String, required: true },
+      // システム設定からの変更だけ "system"。緊急修正では持たない
+      origin: { type: String, enum: ["system"] },
       previousModel: { type: String },
       previousPrompt: { type: String },
       newModel: { type: String },
       newPrompt: { type: String },
-      // 変更理由。緊急修正の場合に必須
+      // 変更理由。緊急修正では管理者が入力し、システム設定からの変更では決まった文を入れる
       reason: { type: String, required: true },
       changedBy: {
         type: mongoose.Schema.Types.ObjectId,

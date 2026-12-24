@@ -208,6 +208,8 @@ export interface ExportPipelineConfigChangeLog {
   _exportId: string;
   _originalId: string;
   stageId: string;
+  /** システム設定からの変更なら "system"。以前の版で書き出したファイルには無い */
+  origin?: "system" | null;
   previousModel?: string | null;
   previousPrompt?: string | null;
   newModel?: string | null;

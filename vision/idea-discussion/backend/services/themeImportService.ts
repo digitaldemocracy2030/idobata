@@ -444,6 +444,7 @@ export async function importThemeData(
           _id: resolveIdStrict(pcl._exportId, "pipelineConfigChangeLog._id"),
           themeId: newThemeId,
           stageId: pcl.stageId,
+          origin: pcl.origin ?? undefined,
           previousModel: pcl.previousModel ?? undefined,
           previousPrompt: pcl.previousPrompt ?? undefined,
           newModel: pcl.newModel ?? undefined,

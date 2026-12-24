@@ -426,6 +426,7 @@ export async function buildExportData(
           _exportId: objectIdToExportId.get(pclId) ?? pclId,
           _originalId: pclId,
           stageId: pcl.stageId,
+          origin: pcl.origin ?? null,
           previousModel: pcl.previousModel ?? null,
           previousPrompt: pcl.previousPrompt ?? null,
           newModel: pcl.newModel ?? null,

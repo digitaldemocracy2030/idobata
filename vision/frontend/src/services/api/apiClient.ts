@@ -52,6 +52,8 @@ export interface PipelineStage {
 export interface ChangeLog {
   _id?: string;
   stageId: string;
+  /** システム設定からの変更なら "system"。緊急修正では含まれない */
+  origin?: "system";
   reason: string;
   changedAt: string;
   previousModel?: string;

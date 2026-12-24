@@ -516,6 +516,11 @@ export interface IQuestionVisualReport extends BaseDocument {
 export interface IPipelineConfigChangeLog extends BaseDocument {
   themeId: Types.ObjectId;
   stageId: string;
+  /**
+   * システム設定からの変更なら "system"（モデルの欄は、実際に使うモデル。未登録なら持たない）。
+   * 緊急修正では持たない（モデルの欄は、テーマで選んだモデル。選んでいなければ持たない）
+   */
+  origin?: "system";
   previousModel?: string;
   previousPrompt?: string;
   newModel?: string;
