@@ -3,8 +3,10 @@
  *
  * 目的: OpenRouter の GET /api/v1/key の応答から、APIキーの利用上限に達しているかを判定できること（issue #255）と、
  *       管理画面のダッシュボードに出す利用額・上限・次のリセット日時を返せること（issue #256）を検証する。
+ *       問い合わせに失敗したときのエラーに、APIキーが含まれないことも確かめる。
  * 前提: axios と LLM の接続先（llmConnectionService）はモックし、OpenRouter には実際に通信しない。
  */
+import { inspect } from "node:util";
 import axios from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -300,4 +302,37 @@ describe("getOpenRouterUsage", () => {
 
     await expect(getOpenRouterUsage(now)).rejects.toThrow();
   });
+});
+
+/**
+ * 前提: axios のエラーは、送った Authorization ヘッダーを config と request に持つ。
+ *       呼び出し元がエラーをそのままログに出すと、APIキーがログに残る。
+ */
+describe("OpenRouter への問い合わせに失敗したとき", () => {
+  /** axios が投げるエラーの形（送ったヘッダーを config と request に持つ） */
+  const axiosLikeError = (message: string) =>
+    Object.assign(new Error(message), {
+      isAxiosError: true,
+      config: { headers: { Authorization: "Bearer sk-or-v1-いどばた本番用" } },
+      request: { _header: "Authorization: Bearer sk-or-v1-いどばた本番用" },
+    });
+
+  it.each([
+    ["キーが無効", "Request failed with status code 401"],
+    ["接続できない", "connect ECONNREFUSED 127.0.0.1:443"],
+  ])(
+    "%sなら、理由だけを持ち、APIキーを含まないエラーにする",
+    async (_label, reason) => {
+      vi.mocked(axios.get).mockRejectedValue(axiosLikeError(reason));
+
+      for (const request of [getOpenRouterCreditStatus, getOpenRouterUsage]) {
+        const error = await request().catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(Error);
+        const logged = inspect(error, { depth: 10, showHidden: true });
+        expect(logged).toContain(reason);
+        expect(logged).not.toContain("いどばた本番用");
+      }
+    }
+  );
 });
