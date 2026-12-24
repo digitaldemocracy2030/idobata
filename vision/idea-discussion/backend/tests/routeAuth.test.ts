@@ -32,14 +32,12 @@ import questionEmbeddingRoutes from "../routes/questionEmbeddingRoutes.js";
 import siteConfigRoutes from "../routes/siteConfigRoutes.js";
 import systemConfigRoutes from "../routes/systemConfigRoutes.js";
 import themeChatRoutes from "../routes/themeChatRoutes.js";
-import themeDigestRoutes from "../routes/themeDigestRoutes.js";
 import themeDocumentRoutes from "../routes/themeDocumentRoutes.js";
 import themeDraftRoutes from "../routes/themeDraftRoutes.js";
 import themeEmbeddingRoutes from "../routes/themeEmbeddingRoutes.js";
 import themeGenerateQuestionsRoutes from "../routes/themeGenerateQuestionsRoutes.js";
 import themeImportRoutes from "../routes/themeImportRoutes.js";
 import themeOtherOpinionsRoutes from "../routes/themeOtherOpinionsRoutes.js";
-import themePolicyRoutes from "../routes/themePolicyRoutes.js";
 import themeProblemRoutes from "../routes/themeProblemRoutes.js";
 import themeQuestionRoutes from "../routes/themeQuestionRoutes.js";
 import themeReferenceDocumentRoutes from "../routes/themeReferenceDocumentRoutes.js";
@@ -59,8 +57,6 @@ const MOUNTED_ROUTERS: ReadonlyArray<readonly [string, Router]> = [
   ["/api/themes/:themeId/solutions", themeSolutionRoutes],
   ["/api/themes/:themeId/generate-questions", themeGenerateQuestionsRoutes],
   ["/api/themes/:themeId/generate-other-opinions", themeOtherOpinionsRoutes],
-  ["/api/themes/:themeId/policy-drafts", themePolicyRoutes],
-  ["/api/themes/:themeId/digest-drafts", themeDigestRoutes],
   ["/api/themes/:themeId/import", themeImportRoutes],
   ["/api/themes/:themeId/chat", themeChatRoutes],
   ["/api/themes/:themeId/documents", themeDocumentRoutes],

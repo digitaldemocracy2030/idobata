@@ -8,8 +8,6 @@ import {
   getVisualReport,
   publishDraftQuestions,
   triggerDebateAnalysisGeneration,
-  triggerDigestGeneration,
-  triggerPolicyGeneration,
   triggerReportGeneration,
   triggerVisualReportGeneration,
 } from "../controllers/questionController.js";
@@ -64,26 +62,6 @@ router.get(
 // 生成系は LLM の費用がかかり、結果が公開されるため管理者だけに許可する。
 // 下書き・取り下げた論点では、生成させない（issue #272）。
 // 未認証のリクエストでボディを読まないよう、パーサーより先に認可する
-router.post(
-  "/:questionId/generate-policy",
-  protect,
-  admin,
-  rejectGenerationForInactiveQuestion,
-  rateLimiters.generation,
-  createJsonParser(),
-  triggerPolicyGeneration
-);
-
-router.post(
-  "/:questionId/generate-digest",
-  protect,
-  admin,
-  rejectGenerationForInactiveQuestion,
-  rateLimiters.generation,
-  createJsonParser(),
-  triggerDigestGeneration
-);
-
 router.post(
   "/:questionId/generate-visual-report",
   protect,

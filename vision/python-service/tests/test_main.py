@@ -198,3 +198,30 @@ class TestGenerateEmbeddingsModel:
 
             call_kwargs = mock_client.embeddings.create.call_args.kwargs
             assert call_kwargs["model"] == "openai/text-embedding-3-small"
+
+
+class TestSearchVectorsSimilarity:
+    """ベクトル検索が返す類似度のテスト（Issue #579）。"""
+
+    @pytest.mark.asyncio
+    async def test_近い意見ほど類似度が大きい(self, loaded_main):
+        """ChromaDB のコサイン距離を、コサイン類似度（1 - 距離）に直して、近い順のまま返すこと。"""
+        collection = MagicMock()
+        collection.query.return_value = {
+            "ids": [["近い意見", "関係のない意見", "逆向きの意見"]],
+            "distances": [[0.1, 1.0, 1.5]],
+            "metadatas": [[{}, {}, {}]],
+            "embeddings": None,
+        }
+        request = loaded_main.SearchRequest(
+            queryVector=[0.1, 0.2],
+            filter={"topicId": "テーマ1", "itemType": "problem"},
+            k=3,
+            collectionName="test_collection",
+        )
+
+        with patch.object(loaded_main, "get_existing_collection", return_value=collection):
+            response = await loaded_main.search_vectors(request)
+
+        assert [r.id for r in response.results] == ["近い意見", "関係のない意見", "逆向きの意見"]
+        assert [r.similarity for r in response.results] == pytest.approx([0.9, 0.0, -0.5])

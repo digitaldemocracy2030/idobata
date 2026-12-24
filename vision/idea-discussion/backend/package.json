@@ -49,7 +49,7 @@
     "@types/node": "^22.20.5",
     "@types/supertest": "^7.2.0",
     "mongodb-memory-server-core": "^12.1.0",
-    "nodemon": "^3.1.9",
+    "nodemon": "^3.1.14",
     "socket.io-client": "^4.8.1",
     "supertest": "^7.2.2",
     "ts-node": "^10.9.2",

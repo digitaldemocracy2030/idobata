@@ -84,8 +84,6 @@ vi.mock("../controllers/questionController.js", () => ({
   discardDraftQuestions: respondOk(),
   getVisualReport: respondOk(),
   triggerDebateAnalysisGeneration: respondOk(),
-  triggerDigestGeneration: respondOk(),
-  triggerPolicyGeneration: respondOk(),
   triggerReportGeneration: respondOk(),
   triggerVisualReportGeneration: respondOk(),
 }));
@@ -427,8 +425,6 @@ describe("管理者専用の生成系ルート", () => {
     { method: "post", path: `${themePath}/import/generic` },
     { method: "post", path: `${themePath}/generate-questions` },
     { method: "post", path: `${themePath}/generate-other-opinions` },
-    { method: "post", path: `${questionPath}/generate-policy` },
-    { method: "post", path: `${questionPath}/generate-digest` },
     { method: "post", path: `${questionPath}/generate-visual-report` },
     { method: "post", path: `${questionPath}/generate-report` },
     { method: "post", path: `${questionPath}/generate-debate-analysis` },

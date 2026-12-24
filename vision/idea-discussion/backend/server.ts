@@ -26,6 +26,7 @@ import {
   LEGACY_THEME_SLUG_INDEX_NAME,
   dropLegacyThemeSlugIndex,
 } from "./utils/dropLegacyThemeSlugIndex.js";
+import { migrateLegacyThemeStatus } from "./utils/migrateLegacyThemeStatus.js";
 
 // --- Database Connection ---
 const mongoUri = process.env.MONGODB_URI;
@@ -39,37 +40,12 @@ try {
   await mongoose.connect(mongoUri || "mongodb://localhost:27017/idobata");
   console.log("MongoDB connected successfully.");
 
-  // 既存テーマの status フィールドマイグレーション
-  // isActive/disableNewComment の組み合わせから status を決定する（1回限り）
-  // 注意: isActive/disableNewComment はスキーマから削除済みのため、
-  //       strictQuery を回避するために collection.updateMany を使用する
+  // v1.0 までのテーマに status を補う（status の無いテーマだけが対象なので、2 回目からは何も変わらない）
   const Theme = (await import("./models/Theme.js")).default;
-  const activeCount = await Theme.collection.updateMany(
-    { status: { $exists: false }, isActive: true, disableNewComment: false },
-    { $set: { status: "active" } }
-  );
-  const closedCount = await Theme.collection.updateMany(
-    { status: { $exists: false }, isActive: true, disableNewComment: true },
-    { $set: { status: "closed" } }
-  );
-  const draftCount = await Theme.collection.updateMany(
-    { status: { $exists: false }, isActive: { $ne: true } },
-    { $set: { status: "draft" } }
-  );
-  // フォールバック: isActive:true だが disableNewComment が存在しないなど
-  // 上記3条件でカバーされなかったドキュメントを draft に設定する
-  const fallbackCount = await Theme.collection.updateMany(
-    { status: { $exists: false } },
-    { $set: { status: "draft" } }
-  );
-  const totalMigrated =
-    activeCount.modifiedCount +
-    closedCount.modifiedCount +
-    draftCount.modifiedCount +
-    fallbackCount.modifiedCount;
-  if (totalMigrated > 0) {
+  const migrated = await migrateLegacyThemeStatus(Theme.collection);
+  if (migrated.active + migrated.closed + migrated.draft > 0) {
     console.log(
-      `[Migration] テーマ status マイグレーション完了: active=${activeCount.modifiedCount}, closed=${closedCount.modifiedCount}, draft=${draftCount.modifiedCount}, fallback(draft)=${fallbackCount.modifiedCount}`
+      `[Migration] テーマ status マイグレーション完了: active=${migrated.active}, closed=${migrated.closed}, draft=${migrated.draft}`
     );
   }
 

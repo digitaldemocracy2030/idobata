@@ -42,8 +42,6 @@ vi.mock("../controllers/questionController.js", () => ({
   discardDraftQuestions: respondAccepted(),
   getVisualReport: respondAccepted(),
   triggerDebateAnalysisGeneration: respondAccepted(),
-  triggerDigestGeneration: respondAccepted(),
-  triggerPolicyGeneration: respondAccepted(),
   triggerReportGeneration: respondAccepted(),
   triggerVisualReportGeneration: respondAccepted(),
 }));
@@ -153,8 +151,6 @@ const protectedEndpoints = [
   { method: "post", path: `${themePath}/import/generic` },
   { method: "post", path: `${themePath}/generate-questions` },
   { method: "post", path: `${themePath}/generate-other-opinions` },
-  { method: "post", path: `${questionPath}/generate-policy` },
-  { method: "post", path: `${questionPath}/generate-digest` },
   { method: "post", path: `${questionPath}/generate-visual-report` },
   { method: "post", path: `${questionPath}/generate-report` },
   { method: "post", path: `${questionPath}/generate-debate-analysis` },
