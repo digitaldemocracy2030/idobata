@@ -644,7 +644,6 @@ export async function buildExportData(
         embeddingModel: theme.embeddingModel ?? null,
         questionGenerationMethod: theme.questionGenerationMethod ?? null,
         showTransparency: theme.showTransparency,
-        showWithdrawnQuestions: theme.showWithdrawnQuestions,
         createdAt: theme.createdAt.toISOString(),
         updatedAt: theme.updatedAt.toISOString(),
         // clusteringResults, availableEmbeddingCollections は除外（再生成可能なため）

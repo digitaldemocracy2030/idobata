@@ -262,8 +262,6 @@ export async function importThemeData(
         questionGenerationMethod:
           exportData.theme.questionGenerationMethod ?? undefined,
         showTransparency: exportData.theme.showTransparency,
-        // 設定を持たない古いファイルは、既定値（取り下げた論点を見せる）にする
-        showWithdrawnQuestions: exportData.theme.showWithdrawnQuestions ?? true,
         createdAt: new Date(exportData.theme.createdAt),
         updatedAt: new Date(exportData.theme.updatedAt),
       },

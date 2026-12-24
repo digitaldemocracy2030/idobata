@@ -56,12 +56,6 @@ const themeSchema = new mongoose.Schema<ITheme>(
       type: Boolean,
       default: null,
     },
-    // 取り下げた重要論点を、参加者に読むだけの形で見せるか（issue #272）。
-    // 見せない設定でも、取り下げの記録は論点に残る
-    showWithdrawnQuestions: {
-      type: Boolean,
-      default: true,
-    },
     // 重要論点のセットの操作中の印（操作を始めた時刻、issue #293）。null は操作中でない。
     // 作り直し・まとめての公開・まとめての破棄を同時に走らせないために使う。期限を過ぎた印は無いものとして扱う
     // （services/questionSetService.ts）

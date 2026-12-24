@@ -58,11 +58,6 @@ export interface ExportTheme {
    */
   questionGenerationMethod?: QuestionGenerationMethod | null;
   showTransparency: boolean | null;
-  /**
-   * 取り下げた論点を参加者に見せるか（issue #272）。
-   * 注意: この項目より前に書き出したファイルには無い。無い場合は見せる（既定値）として扱う
-   */
-  showWithdrawnQuestions?: boolean;
   createdAt: string;
   updatedAt: string;
 }

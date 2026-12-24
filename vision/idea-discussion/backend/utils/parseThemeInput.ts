@@ -33,7 +33,6 @@ interface ThemeInput {
   customPrompt?: string;
   tags?: string[];
   pipelineConfig?: Record<string, IPipelineStageConfig>;
-  showWithdrawnQuestions?: boolean;
   /** null は、テーマの選択を消す（Issue #568） */
   embeddingModel?: EmbeddingModel | null;
   questionGenerationMethod?: QuestionGenerationMethod;
@@ -205,15 +204,6 @@ export const parseThemeInput = (body: unknown): Result<ThemeInput, string> => {
       return err(pipelineConfig.error);
     }
     input.pipelineConfig = pipelineConfig.value;
-  }
-
-  if (body.showWithdrawnQuestions !== undefined) {
-    if (typeof body.showWithdrawnQuestions !== "boolean") {
-      return err(
-        "showWithdrawnQuestions は true か false を指定してください。"
-      );
-    }
-    input.showWithdrawnQuestions = body.showWithdrawnQuestions;
   }
 
   if (body.embeddingModel !== undefined) {

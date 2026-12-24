@@ -508,49 +508,6 @@ describe("updateTheme コントローラー - 重要論点の生成方法（issu
   });
 });
 
-describe("updateTheme コントローラー - 取り下げた論点の表示（issue #272）", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  test.each(["draft", "active", "closed"] as const)(
-    "status=%s のテーマでも、取り下げた論点を表示するかを変えられること",
-    async (status) => {
-      // 前提: 意見募集中・終了後にも、取り下げた論点の見せ方を変えたい場合がある
-      const mockTheme = createMockThemeDoc({ status });
-      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(mockTheme);
-      (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>).mockResolvedValue(
-        mockTheme
-      );
-
-      const { req, res } = createUpdateMockReqRes({
-        showWithdrawnQuestions: false,
-      });
-      await updateTheme(req as unknown as Request, res as unknown as Response);
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      const updateObject = (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>)
-        .mock.calls[0][1];
-      expect(updateObject).toMatchObject({ showWithdrawnQuestions: false });
-    }
-  );
-
-  test("送られていなければ、取り下げた論点の表示の設定を変えないこと", async () => {
-    const mockTheme = createMockThemeDoc({ status: "active" });
-    (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(mockTheme);
-    (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>).mockResolvedValue(
-      mockTheme
-    );
-
-    const { req, res } = createUpdateMockReqRes({ title: "タイトル更新" });
-    await updateTheme(req as unknown as Request, res as unknown as Response);
-
-    const updateObject = (Theme.findByIdAndUpdate as ReturnType<typeof vi.fn>)
-      .mock.calls[0][1];
-    expect(updateObject).not.toHaveProperty("showWithdrawnQuestions");
-  });
-});
-
 describe("updateTheme コントローラー - ステータスベースプロンプトロック制御", () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -8,6 +8,7 @@ import type {
   ClusteringResult,
   CreateUserPayload,
   CreditStatus,
+  DraftPublicationMode,
   DraftQuestionsDiscardResponse,
   DraftQuestionsPublicationResponse,
   EmergencyUpdatePipelineConfigPayload,
@@ -388,22 +389,62 @@ export class ApiClient {
   }
 
   /**
-   * 下書きのセットをまとめて公開する（issue #293）
+   * 下書きをまとめて公開する（issue #293, #593）
    *
-   * 公開中の論点のセットは、同じ理由でまとめて取り下げられる。論点を1件ずつ選んで公開・取り下げる API は無い。
-   * 注意: 公開中の論点があるときは理由が必須（無ければ 400）。下書きが無いとき・別の操作が進行中のときは 409。
-   *       元に戻せない。
-   * @param withdrawalReason 公開中の論点を取り下げる理由。公開中の論点が無いときは省略する
+   * 注意: 下書きが無いとき・別の操作が進行中のときは 409。元に戻せない。
+   * @param mode 公開中の論点を残して追加する（add）か、取り下げて入れ替える（replace）か
+   * @param withdrawalReason 公開中の論点を取り下げる理由。replace で公開中の論点があるときは必須（無ければ 400）
    */
   async publishDraftQuestions(
     themeId: string,
+    mode: DraftPublicationMode,
     withdrawalReason?: string
   ): Promise<ApiResult<DraftQuestionsPublicationResponse>> {
     return this.request<DraftQuestionsPublicationResponse>(
       `/themes/${themeId}/questions/drafts/publish`,
-      withdrawalReason === undefined
-        ? { method: "POST" }
-        : { method: "POST", body: JSON.stringify({ withdrawalReason }) }
+      { method: "POST", body: JSON.stringify({ mode, withdrawalReason }) }
+    );
+  }
+
+  /**
+   * 下書きの論点を1件だけ公開する（Issue #593）。下書きでないとき・別の操作が進行中のときは 409
+   */
+  async publishQuestion(
+    themeId: string,
+    questionId: string
+  ): Promise<ApiResult<{ message: string }>> {
+    return this.request<{ message: string }>(
+      `/themes/${themeId}/questions/${questionId}/publish`,
+      { method: "POST" }
+    );
+  }
+
+  /**
+   * 下書きの論点を1件だけ破棄する（Issue #593）。元に戻せない。下書きでないとき・別の操作が進行中のときは 409
+   */
+  async discardQuestion(
+    themeId: string,
+    questionId: string
+  ): Promise<ApiResult<{ message: string }>> {
+    return this.request<{ message: string }>(
+      `/themes/${themeId}/questions/${questionId}`,
+      { method: "DELETE" }
+    );
+  }
+
+  /**
+   * 公開中の論点を1件だけ取り下げる（Issue #593）。元に戻せない。公開中でないとき・別の操作が進行中のときは 409
+   *
+   * @param withdrawalReason 取り下げの理由（必須）。参加者にも表示する
+   */
+  async withdrawQuestion(
+    themeId: string,
+    questionId: string,
+    withdrawalReason: string
+  ): Promise<ApiResult<{ message: string }>> {
+    return this.request<{ message: string }>(
+      `/themes/${themeId}/questions/${questionId}/withdraw`,
+      { method: "POST", body: JSON.stringify({ withdrawalReason }) }
     );
   }
 

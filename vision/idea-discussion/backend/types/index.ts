@@ -56,8 +56,6 @@ export interface ITheme extends BaseDocument {
   customPrompt?: string;
   /** 透明性表示フラグ。null の場合は SiteConfig の設定に従う */
   showTransparency: boolean | null;
-  /** 取り下げた重要論点を、参加者に読むだけの形で見せるか（issue #272）。既定は true */
-  showWithdrawnQuestions: boolean;
   /** 重要論点のセットの操作中の印（操作を始めた時刻）。null は操作中でない（issue #293） */
   questionSetLockedAt?: Date | null;
   /** クラスタリング結果 Map<stageId, Object> */

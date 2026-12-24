@@ -439,10 +439,10 @@ describe("buildExportData", () => {
     }
   });
 
-  test("取り下げた論点の表示の設定と、論点の取り下げの記録（issue #272）をエクスポートし、取り下げた管理者は出さない", async () => {
-    // 準備: 取り下げた論点を参加者に見せない設定のテーマに、取り下げた論点が1件ある
+  test("論点の取り下げの記録（issue #272）をエクスポートし、取り下げた管理者は出さない", async () => {
+    // 準備: テーマに、取り下げた論点が1件ある
     (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
-      createMockTheme({ showWithdrawnQuestions: false })
+      createMockTheme()
     );
     mockAllEmpty();
     (SharpQuestion.find as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -469,7 +469,6 @@ describe("buildExportData", () => {
     // 検証: 管理者の ID はインポート先で意味を持たないため null にする
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
-      expect(result.value.theme.showWithdrawnQuestions).toBe(false);
       expect(result.value.sharpQuestions[0].withdrawal).toEqual({
         reason: "ほかの論点と内容が重なっているため",
         withdrawnAt: "2026-12-01T01:00:00.000Z",
