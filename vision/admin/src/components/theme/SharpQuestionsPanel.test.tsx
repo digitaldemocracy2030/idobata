@@ -152,6 +152,8 @@ const modelSettings: ThemeModelSettings = {
     source: "system",
     inherited: { model: "埋め込みのモデル", source: "system" },
     selectableInTheme: false,
+    searchableModels: [],
+    needsRebuild: false,
   },
 };
 

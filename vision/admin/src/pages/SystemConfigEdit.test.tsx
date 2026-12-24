@@ -7,17 +7,20 @@
  *       - 保存では、入力した接続先・モデル・埋め込みの設定を送る。キーを入れなければキーは送らない
  *       - 「モデルの一覧を取得」で、入力した接続先のモデルを取り、モデルの候補にする
  *       - .env に残った LLM の設定の名前を知らせる
+ *       - プロバイダーを切り替えたら、前のプロバイダーのモデル名を残さない（Issue #568）
+ *       - 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマを示す（Issue #568）
  *       - OpenRouter の利用状況は、admin で、接続先が OpenRouter のときだけ表示する（issue #256）
  * 前提: useAuth と apiClient はモックし、バックエンドには通信しない。
  */
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { err, ok } from "neverthrow";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { useAuth } from "../contexts/AuthContext";
 import { apiClient } from "../services/api/apiClient";
 import { ApiError, ApiErrorType } from "../services/api/apiError";
-import type { SystemConfig } from "../services/api/types";
+import type { SystemConfig, ThemeModelsOverview } from "../services/api/types";
 import SystemConfigEdit from "./SystemConfigEdit";
 
 vi.mock("../contexts/AuthContext", () => ({
@@ -30,6 +33,7 @@ vi.mock("../services/api/apiClient", () => ({
     deleteSystemConfig: vi.fn(),
     listProviderModels: vi.fn(),
     getUsage: vi.fn(),
+    getThemeModelsOverview: vi.fn(),
   },
 }));
 
@@ -91,6 +95,20 @@ const gatewayConfig: SystemConfig = {
   embedding: { ...openRouterConfig.embedding, model: "社内-埋め込みモデル" },
 };
 
+/** 個別にモデルを選んだテーマも、埋め込みを作ったテーマも無い状態 */
+const emptyOverview: ThemeModelsOverview = {
+  customizedThemes: [],
+  embeddedThemeCount: 0,
+  rebuildThemes: [],
+};
+
+const renderPage = () =>
+  render(
+    <MemoryRouter>
+      <SystemConfigEdit />
+    </MemoryRouter>
+  );
+
 /** カードの見出し（region の名前） */
 const usageRegion = { name: "OpenRouter API の利用状況" };
 
@@ -109,6 +127,9 @@ beforeEach(() => {
   vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(openRouterConfig));
   vi.mocked(apiClient.updateSystemConfig).mockImplementation(async () =>
     ok(gatewayConfig)
+  );
+  vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+    ok(emptyOverview)
   );
   // 画面を開くと自動で一覧を取るので、応答を用意しておく
   vi.mocked(apiClient.listProviderModels).mockResolvedValue(ok({ models: [] }));
@@ -132,20 +153,13 @@ describe("保存済みの設定の表示", () => {
       ok(openRouterConfig)
     );
 
-    const { unmount } = render(<SystemConfigEdit />);
+    const { unmount } = renderPage();
 
     expect(
       await screen.findByRole("heading", { name: "用途ごとのモデル" })
     ).toBeInTheDocument();
     expect(
-      // 説明は、テーマごとのモデルの注意と同じ段落にあるので、部分一致で探す
       screen.getByText(/空欄の用途は、処理ごとの既定のモデルを使います。/)
-    ).toBeInTheDocument();
-    // 検証: テーマで選んだモデルは、接続先に関わらず名前をそのまま送ること（接続先に無いと失敗すること）を伝える
-    expect(
-      screen.getByText(
-        /テーマの AI パイプラインでモデルを選んでいる処理は、プロバイダーに関わらず、そのモデルの名前をそのまま送ります。プロバイダーで使えるモデルか確かめてください。/
-      )
     ).toBeInTheDocument();
     // 検証: OpenAI 互換の例は、具体的な名前だけを挙げる
     expect(
@@ -158,7 +172,7 @@ describe("保存済みの設定の表示", () => {
 
     // 前提: OpenAI 互換の窓口（3 つとも登録が要る）
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(
       await screen.findByText(
@@ -177,7 +191,7 @@ describe("保存済みの設定の表示", () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(await screen.findByLabelText("LLM プロバイダー")).toHaveValue(
       "openai-compatible"
@@ -204,7 +218,7 @@ describe("保存済みの設定の表示", () => {
   test("見出しと欄の名前は「LLM プロバイダー」「API キー」のように短く出す", async () => {
     loginAs("admin");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(await screen.findByLabelText("LLM プロバイダー")).toBeVisible();
     expect(screen.getByRole("heading", { name: "LLM" })).toBeInTheDocument();
@@ -219,7 +233,7 @@ describe("保存済みの設定の表示", () => {
   test("OpenRouter の API キーの取得先を、新しいタブで開くリンクで案内する", async () => {
     loginAs("admin");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     const link = await screen.findByRole("link", { name: /^OpenRouter/ });
     expect(link).toHaveAttribute("href", "https://openrouter.ai/");
@@ -230,7 +244,7 @@ describe("保存済みの設定の表示", () => {
   test("OpenRouter なら URL の欄は出さない", async () => {
     loginAs("admin");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(await screen.findByLabelText("LLM プロバイダー")).toHaveValue(
       "openrouter"
@@ -249,7 +263,7 @@ describe("保存済みの設定の表示", () => {
       })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     const notice = await screen.findByRole("note", {
       name: "使われていない .env の設定",
@@ -264,7 +278,7 @@ describe("設定の保存", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     // 操作: 種類を OpenAI 互換にし、URL・キー・モデルを入れて保存する
     await user.selectOptions(
@@ -306,7 +320,7 @@ describe("設定の保存", () => {
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const standardModel = await screen.findByLabelText("標準のモデル");
     await user.clear(standardModel);
     await user.type(standardModel, "社内-新しい標準モデル");
@@ -324,7 +338,7 @@ describe("設定の保存", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByLabelText("埋め込みも LLM と同じプロバイダーを使う")
     );
@@ -367,7 +381,7 @@ describe("API キーの設定", () => {
   test("登録済みなら「設定済み」と末尾を出し、空の入力欄は出さない", async () => {
     loginAs("admin");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(await screen.findByText("設定済み")).toBeInTheDocument();
     expect(screen.getByText("...cdef")).toBeInTheDocument();
@@ -378,7 +392,7 @@ describe("API キーの設定", () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(noKeyConfig));
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(await screen.findByLabelText("LLM の API キー")).toHaveValue("");
     expect(screen.getByText("未設定")).toBeInTheDocument();
@@ -389,7 +403,7 @@ describe("API キーの設定", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByRole("button", { name: "LLM の API キーを再設定" })
     );
@@ -412,7 +426,7 @@ describe("API キーの設定", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.type(
       await screen.findByLabelText("標準のモデル"),
       "保存前の標準モデル"
@@ -441,7 +455,7 @@ describe("API キーの設定", () => {
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(noKeyConfig));
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const keyField = await screen.findByLabelText("LLM の API キー");
     await user.type(keyField, "{Enter}");
     expect(apiClient.updateSystemConfig).not.toHaveBeenCalled();
@@ -460,7 +474,7 @@ describe("API キーの設定", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.type(
       await screen.findByLabelText("LLM の API キー"),
       "sk-or-v1-abcdef{Enter}"
@@ -478,7 +492,7 @@ describe("API キーの設定", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const kind = await screen.findByLabelText("LLM プロバイダー");
     await user.selectOptions(kind, "openai-compatible");
     expect(screen.getByLabelText("LLM の API キー")).toBeInTheDocument();
@@ -492,7 +506,7 @@ describe("API キーの設定", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByLabelText("埋め込みも LLM と同じプロバイダーを使う")
     );
@@ -531,7 +545,7 @@ describe("保存中の入力", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(await screen.findByRole("button", { name: "設定を保存" }));
 
     // 検証: 保存中は変えられない
@@ -559,7 +573,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
       );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     expect(
       await screen.findByText("接続できました。モデルが 1 件あります。")
     ).toBeInTheDocument();
@@ -586,7 +600,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const standardModel = await screen.findByLabelText("標準のモデル");
     await user.clear(standardModel);
     await user.type(standardModel, "社内-新しい標準モデル");
@@ -631,7 +645,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
     );
@@ -663,7 +677,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const standardModel = await screen.findByLabelText("標準のモデル");
     await user.clear(standardModel);
     await user.type(standardModel, "社内-新しい標準モデル");
@@ -697,7 +711,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
       })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(
       await screen.findByText(
@@ -712,7 +726,7 @@ describe("http: の接続先の注意（Issue #552）", () => {
     loginAs("admin");
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.selectOptions(
       await screen.findByLabelText("LLM プロバイダー"),
       "openai-compatible"
@@ -742,57 +756,233 @@ describe("http: の接続先の注意（Issue #552）", () => {
   });
 });
 
-describe("埋め込みの作り直しの案内（Issue #552）", () => {
-  /** 埋め込みの作り直しの案内 */
-  const rebuildNotice = /埋め込みのプロバイダーかモデルが変わりました/;
-
-  test("保存して埋め込みの接続先かモデルが変わったら、作り直しを案内する", async () => {
+describe("プロバイダーの切り替え（Issue #568）", () => {
+  test("種類を替えたら、前のプロバイダーのモデル名を空にし、元に戻せば保存済みの値に戻す", async () => {
     loginAs("admin");
-    // 前提: 保存すると、埋め込みが OpenAI の API の別の接続先になる
-    vi.mocked(apiClient.updateSystemConfig).mockResolvedValue(
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
+    const user = userEvent.setup();
+    renderPage();
+    const provider = await screen.findByLabelText("LLM プロバイダー");
+
+    await user.selectOptions(provider, "azure-openai");
+    for (const label of [
+      "標準のモデル",
+      "上位のモデル",
+      "図表のモデル",
+      "埋め込みのモデル",
+    ]) {
+      expect(screen.getByLabelText(label)).toHaveValue("");
+    }
+    expect(
+      screen.getByText(/前のプロバイダーのモデル名は消しました/)
+    ).toBeInTheDocument();
+
+    await user.selectOptions(provider, "openai-compatible");
+    expect(screen.getByLabelText("標準のモデル")).toHaveValue(
+      "社内-標準モデル"
+    );
+    expect(screen.getByLabelText("埋め込みのモデル")).toHaveValue(
+      "社内-埋め込みモデル"
+    );
+    expect(
+      screen.queryByText(/前のプロバイダーのモデル名は消しました/)
+    ).not.toBeInTheDocument();
+  });
+
+  test("埋め込みが別の接続先なら、LLM の種類を替えても埋め込みのモデルは残す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(
+      ok({
+        ...gatewayConfig,
+        embedding: {
+          ...gatewayConfig.embedding,
+          useLlmConnection: false,
+          kind: "openai-compatible",
+          baseUrl: "https://embedding.example.com/v1",
+        },
+      })
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("LLM プロバイダー"),
+      "openrouter"
+    );
+
+    expect(screen.getByLabelText("標準のモデル")).toHaveValue("");
+    expect(screen.getByLabelText("埋め込みのモデル")).toHaveValue(
+      "社内-埋め込みモデル"
+    );
+  });
+
+  test("個別にモデルを選んでいるテーマを、処理とモデルの名前と一緒に示す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      ok({
+        ...emptyOverview,
+        customizedThemes: [
+          {
+            id: "theme-park",
+            title: "公園の使い方",
+            stages: [
+              { id: "chat", name: "チャット対話", model: "社内-標準モデル" },
+            ],
+            embeddingModel: null,
+          },
+        ],
+      })
+    );
+
+    renderPage();
+
+    const list = await screen.findByRole("list", {
+      name: "個別にモデルを選んでいるテーマ",
+    });
+    expect(list).toHaveTextContent("チャット対話: 社内-標準モデル");
+    expect(
+      within(list).getByRole("link", { name: "公園の使い方" })
+    ).toHaveAttribute("href", "/themes/theme-park");
+  });
+});
+
+describe("OpenRouter の埋め込みのモデル（Issue #568）", () => {
+  test("使えるモデルから選んで保存できる", async () => {
+    loginAs("admin");
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("埋め込みのモデル"),
+      "qwen/qwen3-embedding-8b"
+    );
+    await user.click(screen.getByRole("button", { name: "設定を保存" }));
+
+    const [payload] = vi.mocked(apiClient.updateSystemConfig).mock.calls[0];
+    expect(payload.embedding).toEqual({
+      useLlmConnection: true,
+      model: "qwen/qwen3-embedding-8b",
+    });
+  });
+
+  test("使えない名前が残っていれば、使われないことを知らせ、保存すると消す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getSystemConfig).mockResolvedValue(
       ok({
         ...openRouterConfig,
         embedding: {
-          useLlmConnection: false,
-          kind: "openai-compatible",
-          baseUrl: "https://api.openai.com/v1",
-          hasApiKey: true,
-          apiKeyUnreadable: false,
-          apiKeyMasked: "...9999",
+          ...openRouterConfig.embedding,
           model: "text-embedding-3-small",
         },
       })
     );
     const user = userEvent.setup();
+    renderPage();
 
-    render(<SystemConfigEdit />);
-    await user.click(await screen.findByRole("button", { name: "設定を保存" }));
+    expect(
+      await screen.findByText(
+        /「text-embedding-3-small」は、OpenRouter では使えない/
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("埋め込みのモデル")).toHaveValue("");
 
-    expect(await screen.findByText(rebuildNotice)).toBeInTheDocument();
-    // 検証: 作り直す場所を、テーマの画面の実際の名前（埋め込み生成）で案内する
-    expect(screen.getByText(rebuildNotice)).toHaveTextContent(
-      "テーマの「埋め込み生成」で作り直してください"
+    await user.click(screen.getByRole("button", { name: "設定を保存" }));
+    const [payload] = vi.mocked(apiClient.updateSystemConfig).mock.calls[0];
+    expect(payload.embedding?.model).toBeNull();
+  });
+});
+
+describe("埋め込みの作り直しの案内（Issue #552・#568）", () => {
+  const rebuildList = { name: "埋め込みの作り直しが必要なテーマ" };
+  const beforeSaveNotice =
+    /保存すると、埋め込みの作り直しが必要になることがあります/;
+  const overviewWithRebuild: ThemeModelsOverview = {
+    customizedThemes: [],
+    embeddedThemeCount: 2,
+    rebuildThemes: [
+      {
+        id: "theme-park",
+        title: "公園の使い方",
+        model: "qwen/qwen3-embedding-8b",
+      },
+    ],
+  };
+
+  test("作り直しが必要なテーマがある間は、画面を開き直しても一覧を出す", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      ok(overviewWithRebuild)
     );
+
+    renderPage();
+
+    const list = await screen.findByRole("list", rebuildList);
+    expect(
+      within(list).getByRole("link", { name: "公園の使い方" })
+    ).toHaveAttribute("href", "/themes/theme-park/embeddings");
   });
 
-  test("対照: 埋め込みの接続先もモデルも変わらなければ、案内しない", async () => {
+  test("モデルを変えたら保存する前に注意を出し、保存した後に一覧を取り直す", async () => {
     loginAs("admin");
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      ok({ ...overviewWithRebuild, rebuildThemes: [] })
+    );
     vi.mocked(apiClient.updateSystemConfig).mockResolvedValue(
       ok({
         ...openRouterConfig,
-        models: {
-          ...openRouterConfig.models,
-          standard: "google/gemini-3.8-flash",
+        embedding: {
+          ...openRouterConfig.embedding,
+          model: "qwen/qwen3-embedding-8b",
         },
       })
     );
     const user = userEvent.setup();
+    renderPage();
+    const field = await screen.findByLabelText("埋め込みのモデル");
+    expect(screen.queryByText(beforeSaveNotice)).not.toBeInTheDocument();
 
-    render(<SystemConfigEdit />);
-    await user.click(await screen.findByRole("button", { name: "設定を保存" }));
+    await user.selectOptions(field, "qwen/qwen3-embedding-8b");
+    // 検証: 費用と、意見を送り直すことを、保存する前に伝える
+    const notice = await screen.findByText(beforeSaveNotice);
+    expect(notice).toHaveTextContent("2 件");
+    expect(notice).toHaveTextContent("費用");
 
-    expect(await screen.findByText("保存しました。")).toBeInTheDocument();
-    expect(screen.queryByText(rebuildNotice)).not.toBeInTheDocument();
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      ok(overviewWithRebuild)
+    );
+    await user.click(screen.getByRole("button", { name: "設定を保存" }));
+
+    expect(await screen.findByRole("list", rebuildList)).toBeInTheDocument();
+    expect(screen.queryByText(beforeSaveNotice)).not.toBeInTheDocument();
+  });
+
+  test("対照: 既定と同じモデルを選んだだけなら、注意を出さない", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      ok({ ...overviewWithRebuild, rebuildThemes: [] })
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.selectOptions(
+      await screen.findByLabelText("埋め込みのモデル"),
+      "openai/text-embedding-3-small"
+    );
+
+    expect(screen.queryByText(beforeSaveNotice)).not.toBeInTheDocument();
+  });
+
+  test("テーマの状況を取得できなければ、そのことを知らせる（作り直しが要らないと誤解させない）", async () => {
+    loginAs("admin");
+    vi.mocked(apiClient.getThemeModelsOverview).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+
+    renderPage();
+
+    expect(
+      await screen.findByText(/テーマごとのモデルの状況を取得できませんでした/)
+    ).toBeInTheDocument();
   });
 });
 
@@ -804,7 +994,7 @@ describe("モデルの一覧の自動取得", () => {
       ok({ models: ["社内-標準モデル"] })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(
       await screen.findByText("接続できました。モデルが 1 件あります。")
@@ -834,7 +1024,7 @@ describe("モデルの一覧の自動取得", () => {
       })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     await vi.waitFor(() =>
       expect(apiClient.listProviderModels).toHaveBeenCalledWith({
@@ -858,7 +1048,7 @@ describe("モデルの一覧の自動取得", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     const keyField = await screen.findByLabelText("LLM の API キー");
     expect(apiClient.listProviderModels).not.toHaveBeenCalled();
 
@@ -881,7 +1071,7 @@ describe("モデルの候補", () => {
       ok({ models: ["bge-m3", "gpt-5", "text-embedding-3-small"] })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await screen.findByText("接続できました。モデルが 3 件あります。");
 
     expect(await candidatesOf("埋め込みのモデル")).toEqual([
@@ -898,26 +1088,13 @@ describe("モデルの候補", () => {
       ok({ models: ["社内-A", "社内-B"] })
     );
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await screen.findByText("接続できました。モデルが 2 件あります。");
 
     expect(await candidatesOf("埋め込みのモデル")).toEqual([
       "社内-A",
       "社内-B",
     ]);
-  });
-
-  test("OpenRouter では使わない埋め込みのモデルの欄を出さず、選ぶ場所を案内する", async () => {
-    loginAs("admin");
-
-    render(<SystemConfigEdit />);
-
-    expect(
-      await screen.findByText(
-        /埋め込みのモデルは、テーマごとに「埋め込み生成」の画面で選びます/
-      )
-    ).toBeInTheDocument();
-    expect(screen.queryByLabelText("埋め込みのモデル")).not.toBeInTheDocument();
   });
 });
 
@@ -934,7 +1111,7 @@ describe("モデルの一覧の取得", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
     );
@@ -958,7 +1135,7 @@ describe("モデルの一覧の取得", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.click(
       await screen.findByRole("button", { name: "LLM のモデルの一覧を取得" })
     );
@@ -983,7 +1160,7 @@ describe("モデルの一覧の取得", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await user.selectOptions(
       await screen.findByLabelText("LLM プロバイダー"),
       "openai-compatible"
@@ -1021,7 +1198,7 @@ describe("OpenRouter API の利用状況", () => {
   test("admin で接続先が OpenRouter なら、利用状況を表示する", async () => {
     loginAs("admin");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     // 検証: カードは読み込み中から表示されるため、利用額が表示されるまで待つ
     const card = await screen.findByRole("region", usageRegion);
@@ -1032,7 +1209,7 @@ describe("OpenRouter API の利用状況", () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(
       await screen.findByLabelText("LLM プロバイダー")
@@ -1044,7 +1221,7 @@ describe("OpenRouter API の利用状況", () => {
   test("editor には利用状況を表示せず、利用額の API も呼ばない", async () => {
     loginAs("editor");
 
-    render(<SystemConfigEdit />);
+    renderPage();
 
     expect(
       await screen.findByRole("heading", { name: "システム設定" })
@@ -1063,7 +1240,7 @@ describe("OpenRouter API の利用状況", () => {
     );
     const user = userEvent.setup();
 
-    render(<SystemConfigEdit />);
+    renderPage();
     await screen.findByRole("region", usageRegion);
     expect(apiClient.getUsage).toHaveBeenCalledTimes(1);
 

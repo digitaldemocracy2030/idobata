@@ -706,6 +706,11 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                       }
                     )}
                   </ul>
+                  {generationMethod === "clustering" && (
+                    <p className="mt-1">
+                      埋め込みは、論点を生成するたびに作ります。埋め込みのモデルを変えた後も、「埋め込み生成」の画面での作り直しは要りません。
+                    </p>
+                  )}
                 </div>
               )}
               {hasModelSettingsError && (

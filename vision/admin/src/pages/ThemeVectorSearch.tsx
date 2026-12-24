@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
+import SearchableEmbeddingField, {
+  pickSearchModel,
+} from "../components/theme/SearchableEmbeddingField";
+import { useThemeModelSettings } from "../components/theme/useThemeModelSettings";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
@@ -18,6 +22,9 @@ const ThemeVectorSearch: FC = () => {
     itemType: "problem",
     k: 10,
   });
+  const { settings, hasError } = useThemeModelSettings(themeId);
+  const embedding = settings?.embedding;
+  const searchModel = pickSearchModel(embedding, searchParams.model);
   const [availableCollections, setAvailableCollections] = useState<
     EmbeddingCollectionInfo[]
   >([]);
@@ -33,13 +40,9 @@ const ThemeVectorSearch: FC = () => {
     setSearchParams((prev) => ({ ...prev, model: undefined }));
     apiClient.getThemeById(themeId).then((themeResult) => {
       if (themeResult.isOk()) {
-        const collections =
-          themeResult.value.availableEmbeddingCollections ?? [];
-        setAvailableCollections(collections);
-        // デフォルトで最初のコレクションのモデルを選択
-        if (collections.length > 0) {
-          setSearchParams((prev) => ({ ...prev, model: collections[0].model }));
-        }
+        setAvailableCollections(
+          themeResult.value.availableEmbeddingCollections ?? []
+        );
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,7 +75,10 @@ const ThemeVectorSearch: FC = () => {
     setLoading(true);
     setError(null);
 
-    const result = await apiClient.searchTheme(themeId, searchParams);
+    const result = await apiClient.searchTheme(themeId, {
+      ...searchParams,
+      model: searchModel,
+    });
 
     result.match(
       (data) => {
@@ -114,29 +120,14 @@ const ThemeVectorSearch: FC = () => {
           />
         </div>
 
-        {availableCollections.length > 0 && (
-          <div className="mb-4">
-            <label
-              htmlFor="model"
-              className="block text-gray-700 font-medium mb-2"
-            >
-              使用するEmbeddingモデル
-            </label>
-            <select
-              id="model"
-              name="model"
-              value={searchParams.model ?? ""}
-              onChange={handleChange}
-              className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
-            >
-              {availableCollections.map((col) => (
-                <option key={col.model} value={col.model}>
-                  {col.model}（{col.itemCount}件）
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <SearchableEmbeddingField
+          themeId={themeId}
+          embedding={embedding}
+          hasError={hasError}
+          collections={availableCollections}
+          value={searchModel}
+          onChange={handleChange}
+        />
 
         <div className="mb-4">
           <label
@@ -173,7 +164,7 @@ const ThemeVectorSearch: FC = () => {
           />
         </div>
 
-        <Button type="submit" disabled={loading}>
+        <Button type="submit" disabled={loading || !searchModel}>
           {loading ? "検索中..." : "検索"}
         </Button>
       </form>

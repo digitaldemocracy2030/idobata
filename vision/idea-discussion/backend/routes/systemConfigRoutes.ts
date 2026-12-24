@@ -11,6 +11,7 @@ import {
   deleteOpenrouterApiKey,
   getCreditStatus,
   getSystemConfig,
+  getThemeModelsOverview,
   getUsage,
   listProviderModels,
   updateSystemConfig,
@@ -21,6 +22,9 @@ const router = express.Router();
 
 // 認証・認可後にボディパースを実行することで、未認証リクエストに対して不要な処理を行わない
 router.get("/", protect, admin, getSystemConfig);
+
+// 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマ（システム設定の画面用、admin のみ）
+router.get("/theme-models", protect, admin, getThemeModelsOverview);
 
 // OpenRouter の APIキーが利用上限に達しているか（管理画面のバナー表示用）
 // 返すのは上限に達しているかの真偽値だけのため、admin に限らずログイン中のユーザーに返す

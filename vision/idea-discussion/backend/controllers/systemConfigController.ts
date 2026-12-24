@@ -32,6 +32,7 @@ import {
   updateLlmSettings,
 } from "../services/llmConnectionService.js";
 import { listUnusedLlmEnvNames } from "../services/llmEnvImport.js";
+import { describeThemeModelsOverview } from "../services/modelSettingsService.js";
 import {
   NotOpenRouterConnectionError,
   getOpenRouterCreditStatus,
@@ -148,6 +149,19 @@ const respondInternalError = (res: Response, error: unknown) => {
 export const getSystemConfig = async (_req: Request, res: Response) => {
   try {
     res.status(200).json(await buildSettingsResponse());
+  } catch (error) {
+    respondInternalError(res, error);
+  }
+};
+
+/**
+ * 個別にモデルを選んでいるテーマと、埋め込みの作り直しが必要なテーマを返す（Issue #568）
+ *
+ * GET /api/system-config/theme-models
+ */
+export const getThemeModelsOverview = async (_req: Request, res: Response) => {
+  try {
+    res.status(200).json(await describeThemeModelsOverview());
   } catch (error) {
     respondInternalError(res, error);
   }
