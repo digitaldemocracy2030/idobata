@@ -36,12 +36,18 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import QuestionClusterMapSection from "./QuestionClusterMapSection";
+import ResolvedModelText, {
+  RESOLVED_MODEL_LOAD_ERROR,
+} from "./ResolvedModelText";
+import { useThemeModelSettings } from "./useThemeModelSettings";
 
 interface SharpQuestionsPanelProps {
   /** 重要論点を扱うテーマの ID */
   themeId: string;
   /** テーマに保存した重要論点の生成方法（issue #296）。未設定なら LLM 方式 */
   questionGenerationMethod?: QuestionGenerationMethod;
+  /** 変えると、使われるモデルを読み直す（AIパイプラインを保存したとき） */
+  modelSettingsVersion?: number;
 }
 
 /** 生成方法を選んでいないテーマで使う方法（バックエンドの既定と同じ） */
@@ -66,6 +72,24 @@ const QUESTION_GENERATION_METHOD_OPTIONS: readonly {
       "内容の近い課題をグループに分け、一定の規模以上のグループごとに論点を1つ作り、もとになった課題を記録します。規模は意見の件数（3件以上）で数えます。課題が4件未満のときや、規模を満たすグループが無いときは作れません。",
   },
 ];
+
+/**
+ * 生成方法ごとに使う処理（パイプラインのステージ）。並びは使う順（Issue #568）
+ * 注意: クラスタリング方式は、これらの前に埋め込みのモデルも使う
+ */
+const STAGES_BY_GENERATION_METHOD: Record<
+  QuestionGenerationMethod,
+  readonly { id: string; label: string }[]
+> = {
+  llm: [{ id: "question_generation", label: "重要論点生成" }],
+  clustering: [
+    { id: "cluster_stance", label: "立場の判定（クラスタごと）" },
+    {
+      id: "question_generation_cluster",
+      label: "重要論点生成（クラスタごと）",
+    },
+  ],
+};
 
 /**
  * 下書きの論点かを判定する
@@ -150,7 +174,10 @@ const formatWithdrawalDate = (withdrawnAt: string): string =>
 const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
   themeId,
   questionGenerationMethod,
+  modelSettingsVersion,
 }) => {
+  const { settings: modelSettings, hasError: hasModelSettingsError } =
+    useThemeModelSettings(themeId, modelSettingsVersion);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(
     null
@@ -635,6 +662,50 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
               >
                 {selectedGenerationMethodDescription}
               </p>
+              {modelSettings && (
+                <div className="mt-2 text-sm text-muted-foreground">
+                  <p id="questionGenerationModels">
+                    この生成方法で使われるモデル
+                  </p>
+                  <ul
+                    aria-labelledby="questionGenerationModels"
+                    className="list-disc pl-5"
+                  >
+                    {generationMethod === "clustering" && (
+                      <li>
+                        <ResolvedModelText
+                          label="埋め込み（意見をまとまりに分ける）"
+                          resolved={modelSettings.embedding}
+                          systemConfigField="埋め込みのモデル"
+                        />
+                      </li>
+                    )}
+                    {STAGES_BY_GENERATION_METHOD[generationMethod].map(
+                      ({ id, label }) => {
+                        const stage = modelSettings.stages.find(
+                          (s) => s.id === id
+                        );
+                        return (
+                          stage && (
+                            <li key={id}>
+                              <ResolvedModelText
+                                label={label}
+                                resolved={stage}
+                                systemConfigField="用途ごとのモデル"
+                              />
+                            </li>
+                          )
+                        );
+                      }
+                    )}
+                  </ul>
+                </div>
+              )}
+              {hasModelSettingsError && (
+                <p className="mt-2 text-sm text-destructive">
+                  {RESOLVED_MODEL_LOAD_ERROR}
+                </p>
+              )}
             </div>
           </div>
           <button

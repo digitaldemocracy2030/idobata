@@ -8,6 +8,7 @@ import {
   getPipelineDefaults,
   getThemeById,
   getThemeDetail,
+  getThemeModelSettings,
   updateTheme,
 } from "../controllers/themeController.js";
 import {
@@ -35,6 +36,9 @@ router.get("/pipeline-defaults", protect, admin, getPipelineDefaults);
 router.get("/", optionalProtect, getAllThemes);
 
 router.get("/:themeId", optionalProtect, getThemeById);
+
+// テーマで使われるモデルと、それがどこで決まったか（Issue #568）
+router.get("/:themeId/model-settings", protect, admin, getThemeModelSettings);
 
 router.get("/:themeId/detail", optionalProtect, getThemeDetail);
 

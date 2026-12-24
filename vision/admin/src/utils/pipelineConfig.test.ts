@@ -2,6 +2,7 @@
  * pipelineConfig ユーティリティのユニットテスト
  *
  * 目的: stripDefaultsFromPipelineConfig 関数が、デフォルト値と同一の設定を除外することを検証する。
+ *       モデルは、空（システム設定に従う）のときだけ除外する（Issue #568）。
  * 注意: デフォルト値と一致するエントリを保存しないことで、将来のデフォルト変更が既存テーマに追従できるようにする。
  */
 
@@ -33,11 +34,11 @@ describe("stripDefaultsFromPipelineConfig", () => {
   test("すべてデフォルトと同一の設定 → 空オブジェクトを返す", () => {
     const config = {
       chat: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "デフォルトのチャットプロンプト",
       },
       linking: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "デフォルトのリンキングプロンプト",
       },
     };
@@ -54,7 +55,7 @@ describe("stripDefaultsFromPipelineConfig", () => {
         prompt: "デフォルトのチャットプロンプト",
       },
       linking: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "デフォルトのリンキングプロンプト",
       },
     };
@@ -69,11 +70,11 @@ describe("stripDefaultsFromPipelineConfig", () => {
   test("プロンプトのみカスタム → そのステージのプロンプトのみ保持", () => {
     const config = {
       chat: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "カスタムチャットプロンプト",
       },
       linking: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "デフォルトのリンキングプロンプト",
       },
     };
@@ -92,7 +93,7 @@ describe("stripDefaultsFromPipelineConfig", () => {
         prompt: "カスタムチャットプロンプト",
       },
       linking: {
-        model: "google/gemini-flash",
+        model: "",
         prompt: "デフォルトのリンキングプロンプト",
       },
     };
@@ -105,6 +106,15 @@ describe("stripDefaultsFromPipelineConfig", () => {
         prompt: "カスタムチャットプロンプト",
       },
     });
+  });
+
+  test("コードの既定と同じモデルを選んだ → 選択を残す（システム設定のモデルに置き換わらないようにするため。Issue #568）", () => {
+    const result = stripDefaultsFromPipelineConfig(
+      { chat: { model: "google/gemini-flash" } },
+      テスト用デフォルト
+    );
+
+    expect(result).toEqual({ chat: { model: "google/gemini-flash" } });
   });
 
   test("設定が空オブジェクト → 空オブジェクトを返す", () => {

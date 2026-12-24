@@ -44,7 +44,9 @@ export function PipelineStageCard({ stage }: PipelineStageCardProps) {
                     : "bg-blue-50 text-blue-700 border border-blue-200"
                 }`}
               >
-                {stage.model ?? stage.defaultModel}
+                {stage.model === null
+                  ? "モデル未設定"
+                  : (stage.model ?? stage.defaultModel)}
               </span>
             </div>
           </CardHeader>

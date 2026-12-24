@@ -2,12 +2,19 @@
  * 埋め込みベクトル生成ページ
  *
  * 目的: テーマに紐づく課題・解決策の埋め込みベクトルを生成する操作UIを提供する。
- *       使用するEmbeddingモデルをここで選択・変更できる。
+ *       使われるEmbeddingモデルと、それがどこで決まったかを表示する（Issue #568）。
+ *       OpenRouter では、モデルをここで選んで保存できる。それ以外の接続先ではテーマの選択が効かないため、
+ *       選択欄を出さず、システム設定で変えるよう案内する。
  * 注意: モデルを変更すると既存ベクトルとの互換性がなくなるため、再生成が必要になる。
+ *       選んだモデルは「モデルを保存」で保存する。保存していない選択があるときは、前のモデルで作らないよう生成させない。
  */
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
+import ResolvedModelText, {
+  RESOLVED_MODEL_LOAD_ERROR,
+} from "../components/theme/ResolvedModelText";
+import { useThemeModelSettings } from "../components/theme/useThemeModelSettings";
 import { Button } from "../components/ui/button";
 import { apiClient } from "../services/api/apiClient";
 import type { EmbeddingCollectionInfo } from "../services/api/types";
@@ -22,7 +29,7 @@ const AVAILABLE_EMBEDDING_MODELS: {
     models: [
       {
         value: "openai/text-embedding-3-small",
-        label: "Text Embedding 3 Small ($0.02/M) ※デフォルト",
+        label: "Text Embedding 3 Small ($0.02/M)",
       },
       {
         value: "openai/text-embedding-3-large",
@@ -50,14 +57,20 @@ const AVAILABLE_EMBEDDING_MODELS: {
   },
 ];
 
-const DEFAULT_EMBEDDING_MODEL = "openai/text-embedding-3-small";
+/** テーマで選ばず、既定の決め方に従うことを表す選択肢の値 */
+const NO_THEME_MODEL = "";
 
 const ThemeEmbedding: FC = () => {
   const { themeId } = useParams<{ themeId: string }>();
   const [itemType, setItemType] = useState<"problem" | "solution" | "">("");
-  const [embeddingModel, setEmbeddingModel] = useState<string>(
-    DEFAULT_EMBEDDING_MODEL
-  );
+  const {
+    settings: modelSettings,
+    hasError: hasModelSettingsError,
+    reload: reloadModelSettings,
+  } = useThemeModelSettings(themeId);
+  // まだ保存していない選択。変えていなければ null
+  const [draftModel, setDraftModel] = useState<string | null>(null);
+  const [isSavingModel, setIsSavingModel] = useState(false);
   const [availableCollections, setAvailableCollections] = useState<
     EmbeddingCollectionInfo[]
   >([]);
@@ -74,9 +87,6 @@ const ThemeEmbedding: FC = () => {
       .getThemeById(themeId)
       .then((themeResult) => {
         if (themeResult.isOk()) {
-          if (themeResult.value.embeddingModel) {
-            setEmbeddingModel(themeResult.value.embeddingModel);
-          }
           setAvailableCollections(
             themeResult.value.availableEmbeddingCollections ?? []
           );
@@ -104,7 +114,7 @@ const ThemeEmbedding: FC = () => {
       });
   };
 
-  // テーマの現在のembeddingModelを読み込む
+  // 生成済みコレクションの一覧を読み込む
   useEffect(() => {
     fetchTheme();
     // fetchThemeはuseCallbackで包まずコンポーネント内関数として定義。themeId変更時のみ実行する。
@@ -118,6 +128,29 @@ const ThemeEmbedding: FC = () => {
     }
   };
 
+  const embedding = modelSettings?.embedding;
+  const savedModel =
+    embedding?.source === "theme" ? embedding.model : NO_THEME_MODEL;
+  const selectedModel = draftModel ?? savedModel ?? NO_THEME_MODEL;
+  const hasUnsavedModel = selectedModel !== (savedModel ?? NO_THEME_MODEL);
+
+  /** 選んだモデルだけをテーマに保存する（埋め込みは作らない） */
+  const handleSaveModel = async () => {
+    if (!themeId) return;
+    setIsSavingModel(true);
+    setError(null);
+    const saveResult = await apiClient.updateTheme(themeId, {
+      embeddingModel: selectedModel || null,
+    });
+    if (saveResult.isErr()) {
+      setError(`モデルの保存に失敗しました: ${saveResult.error.message}`);
+    } else {
+      await reloadModelSettings();
+      setDraftModel(null);
+    }
+    setIsSavingModel(false);
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
 
@@ -129,16 +162,6 @@ const ThemeEmbedding: FC = () => {
     setLoading(true);
     setError(null);
     setResult(null);
-
-    // モデルをテーマに保存してから生成する
-    const updateResult = await apiClient.updateTheme(themeId, {
-      embeddingModel,
-    });
-    if (updateResult.isErr()) {
-      setError(`モデル設定の保存に失敗しました: ${updateResult.error.message}`);
-      setLoading(false);
-      return;
-    }
 
     const generateResult = await apiClient.generateThemeEmbeddings(
       themeId,
@@ -172,33 +195,82 @@ const ThemeEmbedding: FC = () => {
       </div>
 
       <form onSubmit={handleSubmit} className="max-w-2xl mb-8">
-        <div className="mb-4">
-          <label
-            htmlFor="embeddingModel"
-            className="block text-gray-700 font-medium mb-2"
-          >
-            Embeddingモデル
-          </label>
-          <p className="text-sm text-muted-foreground mb-2">
-            埋め込みベクトル生成に使用するモデルを選択します。モデルを変更すると既存ベクトルとの互換性がなくなるため、再生成が必要です。
-          </p>
-          <select
-            id="embeddingModel"
-            name="embeddingModel"
-            value={embeddingModel}
-            onChange={(e) => setEmbeddingModel(e.target.value)}
-            className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
-          >
-            {AVAILABLE_EMBEDDING_MODELS.map((group) => (
-              <optgroup key={group.group} label={group.group}>
-                {group.models.map((model) => (
-                  <option key={model.value} value={model.value}>
-                    {model.label}
+        <div className="mb-6">
+          {embedding && (
+            <p className="mb-2">
+              <ResolvedModelText
+                label="使われるモデル"
+                resolved={embedding}
+                systemConfigField="埋め込みのモデル"
+              />
+            </p>
+          )}
+          {hasModelSettingsError && (
+            <p className="mb-2 text-destructive">{RESOLVED_MODEL_LOAD_ERROR}</p>
+          )}
+          {embedding && !embedding.selectableInTheme && (
+            <p className="text-sm text-muted-foreground">
+              埋め込みのプロバイダーが OpenRouter
+              以外のため、モデルはすべてのテーマで共通です。変えるときは、
+              <Link to="/systemConfig/edit" className="underline">
+                システム設定
+              </Link>
+              で変えてください。
+            </p>
+          )}
+          {embedding?.selectableInTheme && (
+            <>
+              <label
+                htmlFor="embeddingModel"
+                className="block text-gray-700 font-medium mb-2"
+              >
+                Embeddingモデル
+              </label>
+              <p
+                id="embeddingModelDescription"
+                className="text-sm text-muted-foreground mb-2"
+              >
+                このテーマで使うモデルを選びます。モデルを変えると、以前の埋め込みは検索・クラスタリングに使えないため、作り直しが必要です。
+              </p>
+              <div className="flex gap-2">
+                <select
+                  id="embeddingModel"
+                  name="embeddingModel"
+                  value={selectedModel}
+                  onChange={(e) => setDraftModel(e.target.value)}
+                  disabled={isSavingModel || loading}
+                  aria-describedby="embeddingModelDescription"
+                  className="flex-1 px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value={NO_THEME_MODEL}>
+                    テーマでは選ばない（{embedding.inherited.model}）
                   </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+                  {AVAILABLE_EMBEDDING_MODELS.map((group) => (
+                    <optgroup key={group.group} label={group.group}>
+                      {group.models.map((model) => (
+                        <option key={model.value} value={model.value}>
+                          {model.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleSaveModel}
+                  disabled={!hasUnsavedModel || isSavingModel || loading}
+                >
+                  {isSavingModel ? "保存中..." : "モデルを保存"}
+                </Button>
+              </div>
+              {hasUnsavedModel && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  選んだモデルはまだ保存していません。保存すると、埋め込みを生成できます。
+                </p>
+              )}
+            </>
+          )}
         </div>
 
         <div className="mb-4">
@@ -221,7 +293,16 @@ const ThemeEmbedding: FC = () => {
           </select>
         </div>
 
-        <Button type="submit" disabled={loading}>
+        <Button
+          type="submit"
+          disabled={
+            loading ||
+            isSavingModel ||
+            hasUnsavedModel ||
+            !embedding ||
+            embedding.source === "unset"
+          }
+        >
           {loading ? "処理中..." : "埋め込み生成"}
         </Button>
       </form>

@@ -31,6 +31,7 @@ import ModelOptions from "./ModelOptions";
 import PipelineConfigEditor from "./PipelineConfigEditor";
 import type { PipelineField } from "./PipelineConfigEditor";
 import { usePipelineConfig } from "./usePipelineConfig";
+import { useThemeModelSettings } from "./useThemeModelSettings";
 
 /** 保存・緊急修正の結果として、タブの上部に出すお知らせ */
 type Notice =
@@ -48,10 +49,16 @@ interface EmergencyDraft {
 interface ThemePipelinePanelProps {
   /** 編集するテーマ。status は保存済みのステータスとして扱う */
   theme: Theme;
+  /** 保存・緊急修正に成功したときに呼ぶ（ほかのタブの、使われるモデルの表示を更新するため） */
+  onSaved?: () => void;
 }
 
-const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
+const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({
+  theme,
+  onSaved,
+}) => {
   const pipeline = usePipelineConfig(theme.pipelineConfig);
+  const modelSettings = useThemeModelSettings(theme._id);
   // ステータスが未設定のテーマは下書きとして扱う（ThemeForm と同じ扱い）
   const savedStatus = theme.status ?? "draft";
   const isLocked = savedStatus !== "draft";
@@ -82,6 +89,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
         kind: "success",
         text: "AIパイプライン設定を保存しました。",
       });
+      onSaved?.();
     }
     setIsSaving(false);
   };
@@ -118,7 +126,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
       stageId: emergencyDraft.stageId,
       reason: emergencyDraft.reason,
       ...(emergencyDraft.field === "model"
-        ? { model: emergencyDraft.newValue }
+        ? { model: emergencyDraft.newValue || null }
         : { prompt: emergencyDraft.newValue }),
     };
 
@@ -140,6 +148,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
       text: "緊急修正が完了しました。変更はログに記録されました。",
     });
     setEmergencyDraft(null);
+    onSaved?.();
   };
 
   const fieldLabel =
@@ -150,7 +159,7 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
       <div>
         <h2 className="text-xl font-bold">AIパイプライン</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          各AIステージで使用するモデルとプロンプトをテーマ単位でカスタマイズできます。デフォルト値が入力済みなので、変えたい箇所だけ編集してください。
+          各AIステージで使用するモデルとプロンプトをテーマ単位でカスタマイズできます。モデルは、選ばなければシステム設定に従います。プロンプトはデフォルト値が入力済みなので、変えたい箇所だけ編集してください。
         </p>
       </div>
 
@@ -178,6 +187,8 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
 
       <PipelineConfigEditor
         pipeline={pipeline}
+        modelSettings={modelSettings.settings}
+        hasModelSettingsError={modelSettings.hasError}
         isLocked={isLocked || isSaving}
         onEmergencyEdit={
           savedStatus === "active" ? openEmergencyDialog : undefined
@@ -283,7 +294,9 @@ const ThemePipelinePanel: FC<ThemePipelinePanelProps> = ({ theme }) => {
                 disabled={
                   isApplyingEmergency ||
                   !emergencyDraft.reason.trim() ||
-                  !emergencyDraft.newValue.trim()
+                  // モデルは空（システム設定に従う）を選べる。プロンプトは空にできない
+                  (emergencyDraft.field === "prompt" &&
+                    !emergencyDraft.newValue.trim())
                 }
               >
                 {isApplyingEmergency ? "適用中..." : "修正を適用"}

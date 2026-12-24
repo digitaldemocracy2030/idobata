@@ -59,6 +59,12 @@ describe("parseThemeInput - 正常な入力", () => {
     });
   });
 
+  test("embeddingModel が null なら、テーマの選択を消す入力として受け付けること（Issue #568）", () => {
+    expect(parseThemeInput({ embeddingModel: null })._unsafeUnwrap()).toEqual({
+      embeddingModel: null,
+    });
+  });
+
   test.each(["llm", "clustering"])(
     "questionGenerationMethod（重要論点の生成方法、issue #296）が %s の場合は受け付けること",
     (questionGenerationMethod) => {
@@ -97,7 +103,6 @@ describe("parseThemeInput - 不正な入力", () => {
       { embeddingModel: "openai/unknown-embedding" },
     ],
     ["embeddingModel がオブジェクト", { embeddingModel: { $ne: "" } }],
-    ["embeddingModel が null", { embeddingModel: null }],
     [
       "questionGenerationMethod が定義にない方式",
       { questionGenerationMethod: "auto" },

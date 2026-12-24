@@ -31,6 +31,7 @@ import type {
   ThemeDocumentSourceGuideGeneration,
   ThemeDraft,
   ThemeImportStats,
+  ThemeModelSettings,
   UpdateSiteConfigPayload,
   UpdateSystemConfigPayload,
   UpdateThemeDocumentPayload,
@@ -457,6 +458,15 @@ export class ApiClient {
   > {
     return this.request<{ stages: PipelineStageDefault[] }>(
       "/themes/pipeline-defaults"
+    );
+  }
+
+  /** テーマで使われるモデルと、それがどこで決まったかを取得する（Issue #568。admin のみ） */
+  async getThemeModelSettings(
+    themeId: string
+  ): Promise<ApiResult<ThemeModelSettings>> {
+    return this.request<ThemeModelSettings>(
+      `/themes/${themeId}/model-settings`
     );
   }
 

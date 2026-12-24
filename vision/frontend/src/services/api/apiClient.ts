@@ -42,8 +42,8 @@ export interface PipelineStage {
   defaultPrompt: string;
   sourceFile: string;
   order: number;
-  /** カスタム設定を解決済みのモデル名（showTransparency=false の場合は含まれない） */
-  model?: string;
+  /** 実際に使われるモデル名。未登録なら null（showTransparency=false の場合は含まれない） */
+  model?: string | null;
   /** カスタム設定を解決済みのプロンプト（showTransparency=false の場合は含まれない） */
   prompt?: string;
   /** カスタム設定が適用されているかどうか */

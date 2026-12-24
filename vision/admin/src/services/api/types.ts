@@ -13,6 +13,29 @@ export interface PipelineStageDefault {
 }
 
 /**
+ * 使われるモデルが決まった場所（Issue #568）
+ * theme: テーマで選んだ / system: システム設定 / default: 既定 / unset: 未登録（処理はエラーになる）
+ */
+export type ModelSource = "theme" | "system" | "default" | "unset";
+
+/** 使われるモデルと、それが決まった場所。未登録なら model は null */
+export interface ResolvedModel {
+  model: string | null;
+  source: ModelSource;
+}
+
+/** テーマで使われるモデル（GET /api/themes/:themeId/model-settings） */
+export interface ThemeModelSettings {
+  /** 処理ごと。inherited は、テーマで選ばなかったときに使われるモデル */
+  stages: (ResolvedModel & { id: string; inherited: ResolvedModel })[];
+  embedding: ResolvedModel & {
+    inherited: ResolvedModel;
+    /** テーマで選んだモデルが効く接続先か（OpenRouter だけ） */
+    selectableInTheme: boolean;
+  };
+}
+
+/**
  * テーマのライフサイクルステータス
  *
  * 遷移ルール: draft → active → closed ⇄ archived
@@ -101,8 +124,8 @@ export interface UpdateThemePayload {
   pipelineConfig?: Record<string, PipelineStageConfig>;
   /** 取り下げた重要論点を参加者に見せるか（issue #272）。どのステータスでも変更できる */
   showWithdrawnQuestions?: boolean;
-  /** 埋め込みベクトル生成に使用するモデル。省略時はデフォルトモデル（openai/text-embedding-3-small）を使用 */
-  embeddingModel?: string;
+  /** 埋め込みベクトル生成に使用するモデル。null は、テーマの選択を消す（Issue #568） */
+  embeddingModel?: string | null;
   /** 重要論点の生成方法（issue #296）。どのステータスでも変更できる */
   questionGenerationMethod?: QuestionGenerationMethod;
 }
@@ -110,7 +133,8 @@ export interface UpdateThemePayload {
 /** パイプライン設定の緊急修正リクエスト */
 export interface EmergencyUpdatePipelineConfigPayload {
   stageId: string;
-  model?: string;
+  /** null は、テーマの選択を消してシステム設定に従う（Issue #568） */
+  model?: string | null;
   prompt?: string;
   /** 変更理由（必須） */
   reason: string;

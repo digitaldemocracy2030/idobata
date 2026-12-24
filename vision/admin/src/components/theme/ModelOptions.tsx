@@ -186,6 +186,9 @@ const formatUsd = (value: number): string => {
 const toOptionLabel = (model: AvailableModel): string =>
   `${model.name} (${formatUsd(model.inputUsdPerMillionTokens)}/${formatUsd(model.outputUsdPerMillionTokens)}/M, ${model.context}ctx)`;
 
+/** テーマで選ばず、システム設定に従うことを表す選択肢の値 */
+const FOLLOW_SYSTEM_CONFIG = "";
+
 interface ModelOptionsProps {
   /** 選択中のモデルID。一覧にない場合は「(カスタム)」として先頭に加える */
   currentModel: string;
@@ -194,6 +197,7 @@ interface ModelOptionsProps {
 /** <select> の中に置くモデルの選択肢 */
 const ModelOptions: FC<ModelOptionsProps> = ({ currentModel }) => (
   <>
+    <option value={FOLLOW_SYSTEM_CONFIG}>システム設定に従う</option>
     {currentModel && !isKnownModel(currentModel) && (
       <option value={currentModel}>{currentModel} (カスタム)</option>
     )}

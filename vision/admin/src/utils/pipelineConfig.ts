@@ -3,13 +3,15 @@
  *
  * 目的: ThemeForm のフォームデータからデフォルト値と同一の設定を除外し、
  *       将来のデフォルト変更が既存テーマに追従できるよう正規化する。
- * 注意: デフォルト値と完全一致するフィールドは保存せず、カスタム値のみを永続化する。
+ * 注意: デフォルト値と完全一致するプロンプトは保存せず、カスタム値のみを永続化する。
+ *       モデルは、空（システム設定に従う）のときだけ除く。コードの既定と同じモデルでも、選んだなら残す。
+ *       除くと、システム設定に登録した別のモデルが使われるため（Issue #568）。
  */
 
 import type { PipelineStageDefault } from "../services/api/types";
 
 /**
- * pipelineConfig からデフォルト値と同一のエントリを除外して返す。
+ * pipelineConfig から、デフォルト値と同じプロンプトと、選んでいないモデルを除外して返す。
  *
  * @param config - フォームの pipelineConfig（全ステージのモデルとプロンプトを含む）
  * @param defaults - APIから取得したパイプラインステージのデフォルト定義
@@ -25,10 +27,7 @@ export function stripDefaultsFromPipelineConfig(
     const stageDefault = defaults.find((d) => d.id === stageId);
     const customEntry: { model?: string; prompt?: string } = {};
 
-    if (
-      stageConfig.model !== undefined &&
-      stageConfig.model !== stageDefault?.defaultModel
-    ) {
+    if (stageConfig.model) {
       customEntry.model = stageConfig.model;
     }
     if (

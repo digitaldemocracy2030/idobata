@@ -9,6 +9,7 @@
  *       - 保存中は編集できない（保存した内容と画面の内容を食い違わせないため）
  *       - 緊急修正はダイアログで行い、送信中は二重送信も閉じることもできない
  *       - 緊急修正に失敗した後に入力を直すと、前のエラーを消す
+ *       - 使われるモデルと決まった場所を表示し、テーマの選択を消してシステム設定に従う状態に戻せる（Issue #568）
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
 import { act, render, screen, within } from "@testing-library/react";
@@ -19,12 +20,17 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { apiClient } from "../../services/api/apiClient";
 import type { ApiResult } from "../../services/api/apiClient";
 import { ApiError, ApiErrorType } from "../../services/api/apiError";
-import type { PipelineStageDefault, Theme } from "../../services/api/types";
+import type {
+  PipelineStageDefault,
+  ResolvedModel,
+  Theme,
+} from "../../services/api/types";
 import ThemePipelinePanel from "./ThemePipelinePanel";
 
 vi.mock("../../services/api/apiClient", () => ({
   apiClient: {
     getPipelineDefaults: vi.fn(),
+    getThemeModelSettings: vi.fn(),
     updateTheme: vi.fn(),
     emergencyUpdatePipelineConfig: vi.fn(),
   },
@@ -61,7 +67,23 @@ const openExtractionStage = async (
   return screen.getByLabelText("プロンプト");
 };
 
+/** 抽出ステージで、テーマで選ばなかったときに使われるモデルを差し替える */
+const mockInheritedModel = (inherited: ResolvedModel) => {
+  vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
+    ok({
+      stages: [{ id: "extraction", ...inherited, inherited }],
+      embedding: {
+        model: "社内-埋め込みモデル",
+        source: "system",
+        inherited: { model: "社内-埋め込みモデル", source: "system" },
+        selectableInTheme: false,
+      },
+    })
+  );
+};
+
 beforeEach(() => {
+  mockInheritedModel({ model: "社内-上位モデル", source: "system" });
   vi.mocked(apiClient.getPipelineDefaults).mockResolvedValue(
     ok({ stages: [extractionStage] })
   );
@@ -335,5 +357,99 @@ describe("ThemePipelinePanel の緊急修正ダイアログ", () => {
     expect(
       within(dialog).queryByText(/緊急修正に失敗しました/)
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ThemePipelinePanel の使われるモデル（Issue #568）", () => {
+  const themeWithModel: Theme = {
+    ...draftTheme,
+    pipelineConfig: { extraction: { model: "テーマで選んだモデル" } },
+  };
+
+  test("テーマで選んでいなければ、コードの既定ではなく、システム設定のモデルを表示する", async () => {
+    const user = userEvent.setup();
+    render(<ThemePipelinePanel theme={draftTheme} />);
+    await openExtractionStage(user);
+
+    expect(
+      await screen.findByText("使われるモデル: 社内-上位モデル（システム設定）")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("モデル")).toHaveValue("");
+    expect(screen.queryByText("カスタム設定")).not.toBeInTheDocument();
+  });
+
+  test("テーマで選んだモデルを表示し、「システム設定に従う」に戻して保存すると、選択を送らない", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+    render(<ThemePipelinePanel theme={themeWithModel} />);
+    await openExtractionStage(user);
+    expect(
+      await screen.findByText(
+        "使われるモデル: テーマで選んだモデル（このテーマの設定）"
+      )
+    ).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("モデル"), "");
+    expect(
+      screen.getByText("使われるモデル: 社内-上位モデル（システム設定）")
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "AIパイプラインを保存" })
+    );
+
+    expect(apiClient.updateTheme).toHaveBeenCalledWith(draftTheme._id, {
+      pipelineConfig: {},
+    });
+  });
+
+  test("モデルが未登録なら、処理がエラーになることと、登録する場所を伝える", async () => {
+    const user = userEvent.setup();
+    mockInheritedModel({ model: null, source: "unset" });
+    render(<ThemePipelinePanel theme={draftTheme} />);
+    await openExtractionStage(user);
+
+    expect(
+      await screen.findByText(
+        /使われるモデル: 未登録.*システム設定の「用途ごとのモデル」/
+      )
+    ).toBeInTheDocument();
+  });
+
+  test("使われるモデルを取得できなければ、既定のモデルを出さず、取得できなかったと伝える", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getThemeModelSettings).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+    render(<ThemePipelinePanel theme={draftTheme} />);
+    await openExtractionStage(user);
+
+    expect(
+      await screen.findByText(/使われるモデルを取得できませんでした/)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^使われるモデル: /)).not.toBeInTheDocument();
+  });
+
+  test("公開中のテーマは、緊急修正で「システム設定に従う」に戻せる", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.emergencyUpdatePipelineConfig).mockResolvedValue(
+      ok(activeTheme)
+    );
+    render(
+      <ThemePipelinePanel theme={{ ...themeWithModel, status: "active" }} />
+    );
+    await openExtractionStage(user);
+    await user.click(screen.getAllByRole("button", { name: "緊急修正" })[0]);
+    await user.selectOptions(screen.getByLabelText(/新しいモデル/), "");
+    await user.type(screen.getByLabelText(/変更理由/), "接続先を変えたため");
+    await user.click(screen.getByRole("button", { name: "修正を適用" }));
+
+    expect(apiClient.emergencyUpdatePipelineConfig).toHaveBeenCalledWith(
+      activeTheme._id,
+      {
+        stageId: "extraction",
+        model: null,
+        reason: "接続先を変えたため",
+      }
+    );
   });
 });

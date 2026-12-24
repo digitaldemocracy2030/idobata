@@ -58,6 +58,8 @@ const ThemeEdit: FC = () => {
   const [theme, setTheme] = useState<Theme | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // AIパイプラインを保存した回数。重要論点タブの、使われるモデルを読み直す合図にする（Issue #568）
+  const [pipelineSaveCount, setPipelineSaveCount] = useState(0);
 
   const requestedTab = searchParams.get("tab");
   const activeTab = isThemeEditTab(requestedTab) ? requestedTab : DEFAULT_TAB;
@@ -174,7 +176,10 @@ const ThemeEdit: FC = () => {
           hidden={activeTab !== "pipeline"}
           className="mt-6"
         >
-          <ThemePipelinePanel theme={theme} />
+          <ThemePipelinePanel
+            theme={theme}
+            onSaved={() => setPipelineSaveCount((count) => count + 1)}
+          />
         </TabsContent>
 
         <TabsContent
@@ -186,6 +191,7 @@ const ThemeEdit: FC = () => {
           <SharpQuestionsPanel
             themeId={theme._id}
             questionGenerationMethod={theme.questionGenerationMethod}
+            modelSettingsVersion={pipelineSaveCount}
           />
         </TabsContent>
 

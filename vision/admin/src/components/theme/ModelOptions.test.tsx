@@ -79,10 +79,10 @@ describe("ModelOptions", () => {
     expect(values).not.toContain("openai/gpt-5.4");
   });
 
-  test("一覧から外したモデルを選択中の場合は、カスタムとして先頭に出して設定を失わない", () => {
+  test("一覧から外したモデルを選択中の場合は、「システム設定に従う」のすぐ下にカスタムとして出して設定を失わない", () => {
     const values = renderOptionValues("openai/gpt-5.4");
 
-    expect(values[0]).toBe("openai/gpt-5.4");
+    expect(values.slice(0, 2)).toEqual(["", "openai/gpt-5.4"]);
     expect(screen.getByText("openai/gpt-5.4 (カスタム)")).toBeInTheDocument();
   });
 });

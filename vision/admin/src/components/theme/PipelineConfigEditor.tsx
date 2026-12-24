@@ -11,8 +11,12 @@
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import React, { useState } from "react";
 import type { FC } from "react";
+import type { ThemeModelSettings } from "../../services/api/types";
 import { Button } from "../ui/button";
 import ModelOptions from "./ModelOptions";
+import ResolvedModelText, {
+  RESOLVED_MODEL_LOAD_ERROR,
+} from "./ResolvedModelText";
 import type { PipelineConfigState } from "./usePipelineConfig";
 
 /** 緊急修正の対象になる項目 */
@@ -21,6 +25,10 @@ export type PipelineField = "model" | "prompt";
 interface PipelineConfigEditorProps {
   /** usePipelineConfig フックが返す編集状態 */
   pipeline: PipelineConfigState;
+  /** テーマで使われるモデル。読み込み中は null */
+  modelSettings: ThemeModelSettings | null;
+  /** 使われるモデルを取得できなかったか */
+  hasModelSettingsError: boolean;
   /** true のときは入力欄を無効にする（保存済みのステータスが下書き以外のとき） */
   isLocked: boolean;
   /** 渡したときだけ、各欄の横に「緊急修正」ボタンを出す */
@@ -29,6 +37,8 @@ interface PipelineConfigEditorProps {
 
 const PipelineConfigEditor: FC<PipelineConfigEditorProps> = ({
   pipeline,
+  modelSettings,
+  hasModelSettingsError,
   isLocked,
   onEmergencyEdit,
 }) => {
@@ -51,11 +61,13 @@ const PipelineConfigEditor: FC<PipelineConfigEditorProps> = ({
   return (
     <div className="space-y-2">
       {pipeline.stages.map((stage) => {
-        const model = pipeline.config[stage.id]?.model ?? stage.defaultModel;
+        const model = pipeline.config[stage.id]?.model ?? "";
         const prompt = pipeline.config[stage.id]?.prompt ?? stage.defaultPrompt;
         const isExpanded = expandedStages[stage.id] ?? false;
-        const isCustomized =
-          model !== stage.defaultModel || prompt !== stage.defaultPrompt;
+        const isCustomized = model !== "" || prompt !== stage.defaultPrompt;
+        const inherited = modelSettings?.stages.find(
+          ({ id }) => id === stage.id
+        )?.inherited;
         return (
           <div
             key={stage.id}
@@ -121,6 +133,22 @@ const PipelineConfigEditor: FC<PipelineConfigEditorProps> = ({
                       </Button>
                     )}
                   </div>
+                  {inherited && (
+                    <p className="text-sm text-muted-foreground mt-1">
+                      <ResolvedModelText
+                        label="使われるモデル"
+                        resolved={
+                          model ? { model, source: "theme" } : inherited
+                        }
+                        systemConfigField="用途ごとのモデル"
+                      />
+                    </p>
+                  )}
+                  {hasModelSettingsError && (
+                    <p className="text-sm text-destructive mt-1">
+                      {RESOLVED_MODEL_LOAD_ERROR}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label
