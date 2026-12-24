@@ -94,9 +94,16 @@ const ModelPicker: FC<ModelPickerProps> = ({
       document
         .getElementById(optionId(next))
         ?.scrollIntoView?.({ block: "nearest" });
-    } else if (e.key === "Enter" && isListShown && activeIndex >= 0) {
-      e.preventDefault();
-      select(optionIds[activeIndex]);
+    } else if (e.key === "Enter") {
+      // 一覧を取り直して候補が減ると、選んでいた位置の候補が無くなることがある
+      const activeModel = isListShown ? optionIds[activeIndex] : undefined;
+      if (activeModel) {
+        e.preventDefault();
+        select(activeModel);
+      } else {
+        // フォームが送信される。保存中に候補を選べないよう閉じる
+        close();
+      }
     } else if (e.key === "Escape") {
       close();
     }

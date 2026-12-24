@@ -874,6 +874,27 @@ describe("ソースガイドの一括作成（issue #273）", () => {
     expect(estimate).toHaveTextContent("AI の呼び出し 21 回");
   });
 
+  test("AIパイプラインを保存したら、作成に使うモデルを読み直すこと", async () => {
+    vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
+      ok(listOf([longGuidelineDocument]))
+    );
+    const props = { themeId: THEME_ID, themeStatus: "draft" } as const;
+    const { rerender } = render(<ThemeDocumentsPanel {...props} />);
+    expect(await screen.findByText(/費用の目安/)).toHaveTextContent(
+      "Gemini 3.1 Flash Lite"
+    );
+
+    vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
+      ok({
+        ...listOf([longGuidelineDocument]),
+        sourceGuideModel: "社内-標準モデル",
+      })
+    );
+    rerender(<ThemeDocumentsPanel {...props} modelSettingsVersion={1} />);
+
+    expect(await screen.findByText(/社内-標準モデル/)).toBeInTheDocument();
+  });
+
   test("費用の目安が1セント未満のときは「$0.01 未満」と表示すること", async () => {
     vi.mocked(apiClient.getThemeDocuments).mockResolvedValue(
       ok(

@@ -61,7 +61,7 @@ const ThemeEdit: FC = () => {
   const [error, setError] = useState<string | null>(null);
   // モデルの選択欄と費用の目安に使う、接続先のモデルの一覧。両方のタブで使うので、ここで1回だけ取る
   const providerModels = useProviderModels();
-  // AIパイプラインを保存した回数。重要論点タブの、使われるモデルを読み直す合図にする（Issue #568）
+  // AIパイプラインを保存した回数。重要論点と参考資料の、使われるモデルを読み直す合図にする（Issue #568）
   const [pipelineSaveCount, setPipelineSaveCount] = useState(0);
 
   const requestedTab = searchParams.get("tab");
@@ -169,6 +169,7 @@ const ThemeEdit: FC = () => {
                 themeId={theme._id}
                 themeStatus={theme.status}
                 modelList={providerModels.list}
+                modelSettingsVersion={pipelineSaveCount}
               />
             }
           />

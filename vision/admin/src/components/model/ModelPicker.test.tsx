@@ -11,7 +11,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React, { useState } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { LlmProviderKind } from "../../services/api/types";
 import type { ModelListResult } from "../../utils/modelList";
 import ModelPicker from "./ModelPicker";
@@ -177,6 +177,38 @@ describe("キーボード", () => {
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("listbox")).toBeInTheDocument();
     await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  test("選んでいる途中で候補が減っても、Enter で無い候補を選ばない", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const props = {
+      id: "model",
+      value: "",
+      onChange,
+      providerKind: "openai-compatible",
+    } as const;
+    const { rerender } = render(<ModelPicker {...props} list={gatewayList} />);
+    await user.click(screen.getByRole("combobox"));
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    rerender(
+      <ModelPicker
+        {...props}
+        list={{ kind: "loaded", models: ["社内-上位モデル"] }}
+      />
+    );
+    await user.keyboard("{Enter}");
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("候補を選ばずに Enter を押すと（フォームの送信）、候補を閉じる", async () => {
+    const user = userEvent.setup();
+    render(<Harness providerKind="openai-compatible" list={gatewayList} />);
+    await user.click(screen.getByLabelText("モデル"));
+    await user.keyboard("{Enter}");
+
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 

@@ -591,7 +591,7 @@ export const emergencyUpdatePipelineConfig = async (
     // 変更のない緊急修正は透明性ログを汚染するため拒否する。
     // null は「テーマで選ばない」。保存する形（欄を持たない）にそろえてから比べる
     const newModel =
-      model === undefined ? currentStageConfig.model : (model ?? undefined);
+      (model === undefined ? currentStageConfig.model : model) ?? undefined;
     const modelChanged = newModel !== (currentStageConfig.model ?? undefined);
     const promptChanged =
       prompt !== undefined && prompt !== currentStageConfig.prompt;

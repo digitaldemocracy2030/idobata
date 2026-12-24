@@ -61,6 +61,16 @@ describe("describeOpenRouterModels", () => {
     });
   });
 
+  test("空の単価は無料（0）とみなさず、null にする。0 は無料として残す", () => {
+    const { details } = describeOpenRouterModels([
+      { ...textModel, pricing: { prompt: " ", completion: "0" } },
+    ]);
+    expect(details[textModel.id]).toMatchObject({
+      inputUsdPerMillionTokens: null,
+      outputUsdPerMillionTokens: 0,
+    });
+  });
+
   test("推奨は、一覧に今あるモデルだけにする（提供が終わったモデルを薦めない）", () => {
     const { recommended } = describeOpenRouterModels([textModel]);
     expect(recommended.map(({ id }) => id)).toEqual([textModel.id]);

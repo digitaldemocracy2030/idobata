@@ -34,7 +34,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 /** 1トークンあたりの単価の文字列を、100万トークンあたりの数にする。負の値は「決まっていない」の印 */
 const toUsdPerMillionTokens = (value: unknown): number | null => {
-  const perToken = typeof value === "string" ? Number(value) : Number.NaN;
+  const perToken =
+    typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
   if (!Number.isFinite(perToken) || perToken < 0) return null;
   return Number((perToken * TOKENS_PER_PRICE_UNIT).toFixed(PRICE_DECIMALS));
 };

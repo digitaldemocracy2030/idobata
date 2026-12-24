@@ -46,6 +46,8 @@ interface ThemeDocumentsPanelProps {
   themeStatus: ThemeStatus;
   /** 接続先のモデルの一覧（費用の目安の単価に使う） */
   modelList: ModelListResult;
+  /** 変えると読み直す（AIパイプラインを保存して、作成に使うモデルが変わったとき） */
+  modelSettingsVersion?: number;
 }
 
 /**
@@ -154,6 +156,7 @@ const ThemeDocumentsPanel = ({
   themeId,
   themeStatus,
   modelList,
+  modelSettingsVersion = 0,
 }: ThemeDocumentsPanelProps) => {
   const isReadOnly = themeStatus === "closed" || themeStatus === "archived";
   const requiresReason = themeStatus === "active";
@@ -219,9 +222,10 @@ const ThemeDocumentsPanel = ({
     );
   }, [themeId]);
 
+  // modelSettingsVersion は、変わったら読み直すための合図
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, modelSettingsVersion]);
 
   /** 選んだファイルを添付する */
   const handleUpload = async () => {

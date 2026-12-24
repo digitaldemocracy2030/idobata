@@ -23,8 +23,11 @@ export const useThemeModelSettings = (
   themeId: string | undefined,
   version = 0
 ): ThemeModelSettingsState => {
-  const [settings, setSettings] = useState<ThemeModelSettings | null>(null);
-  const [hasError, setHasError] = useState(false);
+  // 読み込みの結果。別のテーマの結果を返さないよう、どのテーマのものかを持つ。失敗したら settings は null
+  const [loaded, setLoaded] = useState<{
+    themeId: string;
+    settings: ThemeModelSettings | null;
+  } | null>(null);
   // 最後に始めた読み込みの番号。古い応答で新しい結果を上書きしないために使う
   const latestRequestId = useRef(0);
 
@@ -35,12 +38,8 @@ export const useThemeModelSettings = (
     if (requestId !== latestRequestId.current) return;
     if (result.isErr()) {
       console.error("Failed to load theme model settings:", result.error);
-      setSettings(null);
-      setHasError(true);
-      return;
     }
-    setSettings(result.value);
-    setHasError(false);
+    setLoaded({ themeId, settings: result.isOk() ? result.value : null });
   }, [themeId]);
 
   // version は、変わったら読み直すための合図
@@ -52,5 +51,10 @@ export const useThemeModelSettings = (
     };
   }, [reload, version]);
 
-  return { settings, hasError, reload };
+  const current = loaded?.themeId === themeId ? loaded : null;
+  return {
+    settings: current?.settings ?? null,
+    hasError: current !== null && current.settings === null,
+    reload,
+  };
 };
