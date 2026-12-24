@@ -6,7 +6,6 @@ import Header from "./components/layout/Header";
 import MainContent from "./components/layout/MainContent";
 import Sidebar from "./components/layout/Sidebar";
 import { AuthProvider } from "./contexts/AuthContext";
-import Changelog from "./pages/Changelog";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Setup from "./pages/Setup";
@@ -71,7 +70,6 @@ const App: React.FC = () => {
                           path="/systemConfig/edit"
                           element={<SystemConfigEdit />}
                         />
-                        <Route path="/changelog" element={<Changelog />} />
                         <Route
                           path="/users"
                           element={
