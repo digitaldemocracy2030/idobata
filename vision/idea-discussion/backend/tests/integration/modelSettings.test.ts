@@ -180,6 +180,8 @@ describe("使われるモデルの表示", () => {
       source: "default",
       selectableInTheme: true,
       inherited: { model: "openai/text-embedding-3-small", source: "default" },
+      searchableModels: [],
+      needsRebuild: false,
     });
   });
 

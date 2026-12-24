@@ -35,10 +35,18 @@ interface ClusterResult {
 
 /**
  * Generate embeddings for problems or solutions linked to a theme
+ *
+ * 本文の expectedModel（省略できる）は、画面に出ていたモデル。画面を開いた後に設定が変わり、
+ * 別のモデルになるときは、埋め込みを作らずに 409 で断る（Issue #568）
  */
 const generateThemeEmbeddings = async (req: Request, res: Response) => {
   const { themeId } = req.params;
-  const { itemType } = req.body || {};
+  const { itemType, expectedModel } = req.body || {};
+  if (expectedModel !== undefined && typeof expectedModel !== "string") {
+    return res
+      .status(400)
+      .json({ message: "expectedModel は文字列で指定してください。" });
+  }
 
   try {
     const query = { themeId };
@@ -93,6 +101,11 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
     const theme = await Theme.findById(themeId).lean();
     const { model: embeddingModel, collectionName } =
       await resolveEmbeddingTarget(themeId, theme?.embeddingModel);
+    if (expectedModel !== undefined && expectedModel !== embeddingModel) {
+      return res.status(409).json({
+        message: `画面を開いた後に設定が変わり、使われるモデルが ${embeddingModel} になりました。モデルを確かめてから、もう一度生成してください。`,
+      });
+    }
 
     const generationResult = await generateEmbeddings(
       items,

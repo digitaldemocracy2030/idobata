@@ -215,6 +215,15 @@ const embeddingKind = (settings: {
     ? settings.llm.kind
     : (settings.embedding.kind ?? settings.llm.kind);
 
+/** 埋め込みの接続先の URL */
+const embeddingBaseUrl = (settings: {
+  llm: { baseUrl: string | null };
+  embedding: { useLlmConnection: boolean; baseUrl: string | null };
+}): string | null =>
+  settings.embedding.useLlmConnection
+    ? settings.llm.baseUrl
+    : settings.embedding.baseUrl;
+
 /** DB の文書から、復号した設定を作る */
 const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
   llm: {
@@ -364,6 +373,7 @@ export interface ModelRegistration {
   llmKind: LlmProviderKind;
   models: Record<LlmModelTier, string | null>;
   embeddingKind: LlmProviderKind;
+  embeddingBaseUrl: string | null;
   embeddingModel: string | null;
 }
 
@@ -372,6 +382,7 @@ const toModelRegistration = (settings: LlmSettings): ModelRegistration => ({
   llmKind: settings.llm.kind,
   models: settings.models,
   embeddingKind: embeddingKind(settings),
+  embeddingBaseUrl: embeddingBaseUrl(settings),
   embeddingModel: settings.embedding.model,
 });
 
@@ -386,6 +397,7 @@ export async function readModelRegistration(): Promise<ModelRegistration> {
     llmKind: stored.llm.kind,
     models: toTierModels(doc),
     embeddingKind: embeddingKind(stored),
+    embeddingBaseUrl: embeddingBaseUrl(stored),
     embeddingModel: doc?.embeddingModel ?? null,
   };
 }
@@ -412,22 +424,87 @@ export const isEmbeddingModelSelectableInTheme = (
   registration: ModelRegistration
 ): boolean => registration.embeddingKind === "openrouter";
 
+/** OpenRouter で使える埋め込みのモデルか */
+const isAllowedEmbeddingModel = (model: string): boolean =>
+  (ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(model);
+
 /**
  * 埋め込みに使うモデルを決める
+ * OpenRouter ではテーマ → システム設定 → 既定の順、それ以外ではシステム設定だけで決める
  * @param themeModel - テーマで選んだ埋め込みモデル（OpenRouter の ID）
+ * 注意: OpenRouter で使えない名前がシステム設定に残っていることがある（.env から取り込んだ OpenAI の API のモデル名など）。
+ *       その名前は使わず、管理画面のシステム設定で知らせる
  */
 export const pickEmbeddingModel = (
   registration: ModelRegistration,
   themeModel: string | null | undefined
 ): ResolvedModel => {
   if (isEmbeddingModelSelectableInTheme(registration)) {
-    return themeModel
-      ? { model: themeModel, source: "theme" }
+    if (themeModel) return { model: themeModel, source: "theme" };
+    const registered = registration.embeddingModel;
+    return registered && isAllowedEmbeddingModel(registered)
+      ? { model: registered, source: "system" }
       : { model: DEFAULT_EMBEDDING_MODEL, source: "default" };
   }
   return registration.embeddingModel
     ? { model: registration.embeddingModel, source: "system" }
     : { model: null, source: "unset" };
+};
+
+/**
+ * 今の接続先でモデルの埋め込みを保存するコレクション名を返す
+ * 注意: OpenRouter 以外では、コレクション名に接続先も入れる。同じモデル名で接続先を変えたとき、
+ *       前の接続先で作ったベクトルと混ぜず、作り直しを「生成済み」として飛ばさないため。
+ */
+const embeddingCollectionName = (
+  registration: ModelRegistration,
+  themeId: string,
+  model: string
+): string =>
+  registration.embeddingKind === "openrouter"
+    ? deriveCollectionName(themeId, model)
+    : deriveCollectionName(themeId, model, {
+        kind: registration.embeddingKind,
+        baseUrl: registration.embeddingBaseUrl ?? "",
+      });
+
+/** テーマの埋め込みの状態を調べるのに使う項目 */
+export interface EmbeddingThemeFields {
+  id: string;
+  embeddingModel?: string | null;
+  collections: { model: string; collectionName: string }[];
+}
+
+/**
+ * 作成済みの埋め込みのうち、今の設定で検索・クラスタリングに使えるモデルと、作り直しが必要かを返す
+ * 作り直しが必要なのは、埋め込みを作ってあるのに、今使うモデルと接続先のものが無いテーマ
+ */
+export const describeEmbeddingState = (
+  registration: ModelRegistration,
+  theme: EmbeddingThemeFields
+): { searchableModels: string[]; needsRebuild: boolean } => {
+  const { model: currentModel } = pickEmbeddingModel(
+    registration,
+    theme.embeddingModel
+  );
+  const searchableModels = theme.collections
+    .filter(({ model, collectionName }) => {
+      const isUsable = isEmbeddingModelSelectableInTheme(registration)
+        ? isAllowedEmbeddingModel(model)
+        : model === currentModel;
+      return (
+        isUsable &&
+        collectionName ===
+          embeddingCollectionName(registration, theme.id, model)
+      );
+    })
+    .map(({ model }) => model);
+  return {
+    searchableModels,
+    needsRebuild:
+      theme.collections.length > 0 &&
+      (currentModel === null || !searchableModels.includes(currentModel)),
+  };
 };
 
 /**
@@ -453,7 +530,7 @@ export async function resolveTierModel(
 /**
  * 埋め込みに使うモデルを返す
  * @param themeModel - テーマで選んだ埋め込みモデル（OpenRouter の ID）
- * @returns 埋め込みのモデルを登録していればそれ。無ければ、OpenRouter のときだけテーマの選択か既定
+ * @returns pickEmbeddingModel で決めたモデル
  * @throws OpenRouter 以外で埋め込みのモデルが無い場合は EmbeddingModelNotConfiguredError
  * 注意: OpenRouter 以外では、テーマの選択（OpenRouter の ID）は使わない
  */
@@ -475,48 +552,30 @@ export async function resolveEmbeddingModel(
  * @param requestedModel - 検索・クラスタリングの画面が指定したモデル（省略できる）
  * @throws EmbeddingModelNotAllowedError 指定したモデルが今の接続先で使えない場合
  * @throws EmbeddingModelNotConfiguredError OpenRouter 以外で埋め込みのモデルが無い場合
- * 注意: OpenRouter 以外では、コレクション名に接続先も入れる。同じモデル名で接続先を変えたとき、
- *       前の接続先で作ったベクトルと混ぜず、作り直しを「生成済み」として飛ばさないため。
  */
 export async function resolveEmbeddingTarget(
   themeId: string,
   themeModel: string | null | undefined,
   requestedModel?: string
 ): Promise<{ model: string; collectionName: string }> {
-  const settings = await loadSettings();
-  const kind = embeddingKind(settings);
-  const { model: resolvedModel } = pickEmbeddingModel(
-    toModelRegistration(settings),
-    themeModel
-  );
+  const registration = toModelRegistration(await loadSettings());
+  const { model: resolvedModel } = pickEmbeddingModel(registration, themeModel);
   if (resolvedModel === null) throw new EmbeddingModelNotConfiguredError();
-  if (kind === "openrouter") {
-    if (
-      requestedModel !== undefined &&
-      !(ALLOWED_EMBEDDING_MODELS as readonly string[]).includes(requestedModel)
-    ) {
+  const model = requestedModel ?? resolvedModel;
+  if (isEmbeddingModelSelectableInTheme(registration)) {
+    if (requestedModel !== undefined && !isAllowedEmbeddingModel(model)) {
       throw new EmbeddingModelNotAllowedError(
         `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`
       );
     }
-    const model = requestedModel ?? resolvedModel;
-    return { model, collectionName: deriveCollectionName(themeId, model) };
-  }
-
-  if (requestedModel !== undefined && requestedModel !== resolvedModel) {
+  } else if (model !== resolvedModel) {
     throw new EmbeddingModelNotAllowedError(
       `この接続先で使う埋め込みのモデルは ${resolvedModel} です。model には ${resolvedModel} を指定するか、省略してください。`
     );
   }
-  const baseUrl = settings.embedding.useLlmConnection
-    ? settings.llm.baseUrl
-    : settings.embedding.baseUrl;
   return {
-    model: resolvedModel,
-    collectionName: deriveCollectionName(themeId, resolvedModel, {
-      kind,
-      baseUrl: baseUrl ?? "",
-    }),
+    model,
+    collectionName: embeddingCollectionName(registration, themeId, model),
   };
 }
 
@@ -583,6 +642,8 @@ const TIER_FIELDS: Record<LlmModelTier, keyof ISystemConfig> = {
 
 /**
  * 設定を保存する
+ * プロバイダーの種類が変わるときは、一緒に送られなかったモデル名を消す
+ * （前のプロバイダーのモデル名を、新しいプロバイダーに送らないため）
  * @throws 入力に誤りがある場合は LlmSettingsValidationError（何も保存しない）
  * @throws 読んでから書くまでに別の保存で API キーが変わった場合は LlmSettingsConflictError（何も保存しない）
  */
@@ -595,8 +656,13 @@ export async function updateLlmSettings(
   const set: Record<string, unknown> = {};
   const unset: Record<string, ""> = {};
   const assign = (field: string, value: unknown) => {
-    if (value === null || value === undefined) unset[field] = "";
-    else set[field] = value;
+    if (value === null || value === undefined) {
+      unset[field] = "";
+    } else {
+      set[field] = value;
+      // 同じ欄を $set と $unset の両方に入れると、MongoDB が断る
+      delete unset[field];
+    }
   };
 
   if (update.llm) {
@@ -618,9 +684,26 @@ export async function updateLlmSettings(
     }
   }
 
+  const nextLlmKind = update.llm?.kind ?? current.llm.kind;
+  if (nextLlmKind !== current.llm.kind) {
+    for (const field of Object.values(TIER_FIELDS)) unset[field] = "";
+  }
   for (const [tier, value] of Object.entries(update.models ?? {})) {
     assign(TIER_FIELDS[tier as LlmModelTier], normalizeModelName(value));
   }
+
+  const nextEmbeddingKind = embeddingKind({
+    llm: { kind: nextLlmKind },
+    embedding: update.embedding
+      ? {
+          useLlmConnection: update.embedding.useLlmConnection,
+          kind: update.embedding.useLlmConnection
+            ? null
+            : update.embedding.kind,
+        }
+      : current.embedding,
+  });
+  if (nextEmbeddingKind !== embeddingKind(current)) unset.embeddingModel = "";
 
   if (update.embedding) {
     const embedding = update.embedding;
