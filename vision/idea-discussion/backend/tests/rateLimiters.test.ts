@@ -68,7 +68,23 @@ describe("parseRateLimitConfig", () => {
     ).toThrow("RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES");
   });
 
-  test.each(["-1", "1.5", "たくさん", ""])(
+  test("空の値は未設定と同じに扱い、既定の上限値を使う（.env.template の説明・本家 v1.0 と同じ）", () => {
+    expect(
+      parseRateLimitConfig({
+        RATE_LIMIT_API_PER_IP_PER_MINUTE: "",
+        RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES: "",
+        RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "",
+        RATE_LIMIT_CHAT_PER_IP_PER_MINUTE: "",
+        RATE_LIMIT_CHAT_PER_IP_PER_DAY: "",
+        RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES: "",
+        RATE_LIMIT_SEARCH_PER_ADMIN_PER_15_MINUTES: "",
+        RATE_LIMIT_PARTICIPANT_WRITE_PER_USER_PER_MINUTE: "",
+        RATE_LIMIT_LOGIN_PER_IP_PER_15_MINUTES: "",
+      })
+    ).toEqual(parseRateLimitConfig({}));
+  });
+
+  test.each(["-1", "1.5", "たくさん", " "])(
     "上限値に 0 以上の整数でない値 '%s' を指定すると、起動時にエラーにする",
     (value) => {
       expect(() =>

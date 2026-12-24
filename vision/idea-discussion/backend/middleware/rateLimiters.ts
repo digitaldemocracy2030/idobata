@@ -113,7 +113,7 @@ const RENAMED_ENV_NAMES: ReadonlyArray<{ oldName: string; newName: string }> = [
 
 /**
  * 環境変数からレート制限の上限値を読む。
- * 未設定の項目は既定値を使う。0 はその上限を外す。
+ * 未設定か空の項目は既定値を使う（.env に「名前=」と書いた場合。本家 v1.0 と同じ）。0 はその上限を外す。
  * 0 以上の整数でない値や、以前の名前の環境変数が設定されていれば、起動時にエラーにする（Fail-Fast）。
  *
  * @param env - 環境変数（通常は process.env）
@@ -124,7 +124,7 @@ export const parseRateLimitConfig = (
   env: Record<string, string | undefined>
 ): RateLimitConfig => {
   for (const { oldName, newName } of RENAMED_ENV_NAMES) {
-    if (env[oldName] !== undefined) {
+    if (env[oldName] !== undefined && env[oldName] !== "") {
       throw new Error(
         `${oldName} は ${newName} に名前が変わりました。.env の名前を直してください`
       );
@@ -133,7 +133,7 @@ export const parseRateLimitConfig = (
   const read = (key: keyof RateLimitConfig): number => {
     const { envName, defaultValue } = CONFIG_SOURCES[key];
     const raw = env[envName];
-    if (raw === undefined) return defaultValue;
+    if (raw === undefined || raw === "") return defaultValue;
     if (!NON_NEGATIVE_INTEGER_PATTERN.test(raw)) {
       throw new Error(
         `${envName} には 0 以上の整数を指定してください（0 で上限を外します。指定された値: '${raw}'）`
