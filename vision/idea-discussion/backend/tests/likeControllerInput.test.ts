@@ -144,4 +144,20 @@ describe("toggleLike", () => {
     expect(likeMock.findOne).not.toHaveBeenCalled();
     expect(likeMock.create).not.toHaveBeenCalled();
   });
+
+  it("userId が文字列でなければ、400 を返し DB に問い合わせないこと", async () => {
+    const res = createResponse();
+
+    await toggleLike(
+      createRequest({
+        params: { targetType: "problem", targetId: QUESTION_ID },
+        body: { userId: { $ne: null } },
+      }),
+      res as unknown as Response
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(likeMock.findOne).not.toHaveBeenCalled();
+    expect(likeMock.findByIdAndDelete).not.toHaveBeenCalled();
+  });
 });

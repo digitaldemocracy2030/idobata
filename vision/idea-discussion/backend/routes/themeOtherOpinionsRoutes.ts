@@ -8,13 +8,14 @@
 import express from "express";
 import { triggerOtherOpinionsGeneration } from "../controllers/otherOpinionsController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 const router = express.Router({ mergeParams: true });
 
 router.use(protect, admin, rateLimiters.generation);
 
-router.use(express.json());
+router.use(createJsonParser());
 
 router.post("/", triggerOtherOpinionsGeneration);
 

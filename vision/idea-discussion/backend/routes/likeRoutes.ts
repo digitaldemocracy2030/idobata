@@ -1,11 +1,12 @@
 import express from "express";
 import { getLikeStatus, toggleLike } from "../controllers/likeController.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 import { requireLikeTargetAcceptingParticipation } from "../middleware/themeParticipationGuard.js";
 
 const router = express.Router();
 
-router.use(express.json());
+router.use(createJsonParser());
 
 router.get("/:targetType/:targetId", getLikeStatus);
 

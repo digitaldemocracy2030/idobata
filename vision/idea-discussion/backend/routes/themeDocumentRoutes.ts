@@ -16,14 +16,15 @@ import {
   updateThemeDocumentSourceGuide,
 } from "../controllers/themeDocumentController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { uploadThemeDocumentFile } from "../middleware/themeDocumentUpload.js";
 
 const router = express.Router({ mergeParams: true });
 
 // テキストの編集では資料の全文（テーマ合計で最大100万字。UTF-8 で約3MB）を受け取るため、既定の 100KB より広げる
-const documentTextJsonParser = express.json({ limit: "4mb" });
+const documentTextJsonParser = createJsonParser({ limit: "4mb" });
 // 削除では変更理由だけを受け取る
-const jsonParser = express.json();
+const jsonParser = createJsonParser();
 
 router.use(protect, admin);
 

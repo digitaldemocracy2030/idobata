@@ -10,11 +10,12 @@ import {
   updateAdminUser,
 } from "../controllers/authController.js";
 import { admin, protect } from "../middleware/authMiddleware.js";
+import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
 
 const router = express.Router();
 
-router.use(express.json());
+router.use(createJsonParser());
 
 router.get("/setup-status", getSetupStatus);
 router.post("/login", rateLimiters.login, login);

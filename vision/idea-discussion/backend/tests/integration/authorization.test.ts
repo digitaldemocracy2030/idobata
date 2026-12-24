@@ -46,7 +46,9 @@ vi.mock("../../services/socketService.js", async (importOriginal) => {
   };
 });
 
+import mongoose from "mongoose";
 import AdminUser from "../../models/AdminUser.js";
+import Problem from "../../models/Problem.js";
 import Theme from "../../models/Theme.js";
 import {
   DB_STARTUP_TIMEOUT_MS,
@@ -302,6 +304,32 @@ describe("MongoDB の演算子を含む入力は断る", () => {
       .send({ userId: { $ne: null }, message: "演算子で他人を名乗る" });
 
     expect(res.status).toBe(400);
+  });
+
+  it("いいねの userId に演算子を入れると 400 で、他の参加者のいいねは消えない", async () => {
+    // 前提: 参加者 A が課題に「いいね」を付けている
+    const problem = await Problem.create({
+      statement: "評価の基準が部署ごとに違う",
+      sourceOriginId: new mongoose.Types.ObjectId(),
+      sourceType: "chat",
+      themeId,
+    });
+    const url = `/api/likes/problem/${problem._id}`;
+    await (await api(app))
+      .post(url)
+      .send({ userId: PARTICIPANT_A })
+      .expect(201);
+
+    await (await api(app))
+      .post(url)
+      .send({ userId: { $ne: null } })
+      .expect(400);
+
+    const res = await (await api(app))
+      .get(url)
+      .query({ userId: PARTICIPANT_A })
+      .expect(200);
+    expect(res.body).toEqual({ liked: true, count: 1 });
   });
 
   it("演算子を含まない入力は通る（対照）", async () => {

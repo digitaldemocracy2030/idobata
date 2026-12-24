@@ -19,6 +19,10 @@ export const toggleLike = async (req: Request, res: Response) => {
   if (!userId) {
     return res.status(400).json({ message: "userId is required" });
   }
+  // userId は DB の検索条件に使うため、文字列以外（{ $ne: null } などのクエリ演算子）は拒否する
+  if (typeof userId !== "string") {
+    return res.status(400).json({ message: "userId must be a string" });
+  }
   if (!targetType) {
     return res.status(400).json({ message: "Invalid target type" });
   }
