@@ -7,6 +7,8 @@
  *   - getLlmConnection / getEmbeddingConnection: 呼び出しに使う接続先
  *   - resolveTierModel: ステージの段（標準・上位・図表）に使うモデル
  *   - resolveEmbeddingModel: 埋め込みに使うモデル
+ *   - readModelRegistration / pickTierModel / pickEmbeddingModel: 使うモデルと、それがどこで決まったか（Issue #568）。
+ *     画面の表示と実際の呼び出しが食い違わないよう、resolveTierModel・resolveEmbeddingModel も同じ関数で決める
  *   - updateLlmSettings: 設定の保存（管理画面と、起動時の .env の取り込みが使う）
  *   - readLlmSettingsForDisplay: 管理画面に出す設定（API キーは末尾だけ）
  * 注意:
@@ -195,6 +197,24 @@ const decryptTriple = (
   return decrypt(encrypted, iv, tag);
 };
 
+/** DB の文書から、段ごとに登録したモデルを読む */
+const toTierModels = (
+  doc: ISystemConfig | null
+): Record<LlmModelTier, string | null> => ({
+  standard: doc?.llmModelStandard ?? null,
+  pro: doc?.llmModelPro ?? null,
+  visual: doc?.llmModelVisual ?? null,
+});
+
+/** 埋め込みの接続先の種類 */
+const embeddingKind = (settings: {
+  llm: { kind: LlmProviderKind };
+  embedding: { useLlmConnection: boolean; kind: LlmProviderKind | null };
+}): LlmProviderKind =>
+  settings.embedding.useLlmConnection
+    ? settings.llm.kind
+    : (settings.embedding.kind ?? settings.llm.kind);
+
 /** DB の文書から、復号した設定を作る */
 const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
   llm: {
@@ -208,11 +228,7 @@ const toSettings = (doc: ISystemConfig | null): LlmSettings => ({
       doc?.openrouterApiKeyTag
     ),
   },
-  models: {
-    standard: doc?.llmModelStandard ?? null,
-    pro: doc?.llmModelPro ?? null,
-    visual: doc?.llmModelVisual ?? null,
-  },
+  models: toTierModels(doc),
   embedding: {
     useLlmConnection: !doc?.embeddingUseSeparateConnection,
     kind: doc?.embeddingProvider ?? null,
@@ -330,6 +346,91 @@ export async function getEmbeddingConnection(): Promise<LlmConnection> {
 }
 
 /**
+ * 使うモデルが決まった場所（Issue #568）
+ * - theme: テーマで選んだ
+ * - system: システム設定で登録した
+ * - default: コードの既定（OpenRouter だけ）
+ * - unset: 決まっていない（OpenRouter 以外で未登録。呼び出すとエラーになる）
+ */
+export type ModelSource = "theme" | "system" | "default" | "unset";
+
+/** 使うモデルと、それが決まった場所。未登録なら model は null */
+export type ResolvedModel =
+  | { model: string; source: Exclude<ModelSource, "unset"> }
+  | { model: null; source: "unset" };
+
+/** モデルを決めるのに使う、システム設定の登録内容（API キーを含まない） */
+export interface ModelRegistration {
+  llmKind: LlmProviderKind;
+  models: Record<LlmModelTier, string | null>;
+  embeddingKind: LlmProviderKind;
+  embeddingModel: string | null;
+}
+
+/** 復号した設定から、モデルを決めるのに使う登録内容を取り出す */
+const toModelRegistration = (settings: LlmSettings): ModelRegistration => ({
+  llmKind: settings.llm.kind,
+  models: settings.models,
+  embeddingKind: embeddingKind(settings),
+  embeddingModel: settings.embedding.model,
+});
+
+/**
+ * モデルを決めるのに使う登録内容を読む（画面の表示に使う）
+ * 注意: API キーを復号しない。キーを復号できなくなっても、透明性ページなどの表示を止めないため
+ */
+export async function readModelRegistration(): Promise<ModelRegistration> {
+  const doc = await SystemConfig.findOne().lean<ISystemConfig>();
+  const stored = toStoredState(doc);
+  return {
+    llmKind: stored.llm.kind,
+    models: toTierModels(doc),
+    embeddingKind: embeddingKind(stored),
+    embeddingModel: doc?.embeddingModel ?? null,
+  };
+}
+
+/**
+ * 段に使うモデルを決める
+ * @param openRouterDefault - ステージの既定モデル（OpenRouter のモデル ID）
+ */
+export const pickTierModel = (
+  registration: ModelRegistration,
+  tier: LlmModelTier,
+  openRouterDefault: string
+): ResolvedModel => {
+  const registered = registration.models[tier];
+  if (registered) return { model: registered, source: "system" };
+  if (registration.llmKind === "openrouter") {
+    return { model: openRouterDefault, source: "default" };
+  }
+  return { model: null, source: "unset" };
+};
+
+/** 埋め込みのモデルをテーマで選べる接続先か（テーマの選択は OpenRouter のモデル ID なので、ほかでは使わない） */
+export const isEmbeddingModelSelectableInTheme = (
+  registration: ModelRegistration
+): boolean => registration.embeddingKind === "openrouter";
+
+/**
+ * 埋め込みに使うモデルを決める
+ * @param themeModel - テーマで選んだ埋め込みモデル（OpenRouter の ID）
+ */
+export const pickEmbeddingModel = (
+  registration: ModelRegistration,
+  themeModel: string | null | undefined
+): ResolvedModel => {
+  if (isEmbeddingModelSelectableInTheme(registration)) {
+    return themeModel
+      ? { model: themeModel, source: "theme" }
+      : { model: DEFAULT_EMBEDDING_MODEL, source: "default" };
+  }
+  return registration.embeddingModel
+    ? { model: registration.embeddingModel, source: "system" }
+    : { model: null, source: "unset" };
+};
+
+/**
  * ステージの段に使うモデルを返す
  * @param tier - ステージの段
  * @param openRouterDefault - ステージの既定モデル（OpenRouter のモデル ID）
@@ -340,18 +441,14 @@ export async function resolveTierModel(
   tier: LlmModelTier,
   openRouterDefault: string
 ): Promise<string> {
-  const { llm, models } = await loadSettings();
-  const registered = models[tier];
-  if (registered) return registered;
-  if (llm.kind === "openrouter") return openRouterDefault;
-  throw new LlmModelNotConfiguredError(tier);
+  const { model } = pickTierModel(
+    toModelRegistration(await loadSettings()),
+    tier,
+    openRouterDefault
+  );
+  if (model === null) throw new LlmModelNotConfiguredError(tier);
+  return model;
 }
-
-/** 埋め込みの接続先の種類 */
-const embeddingKind = (settings: LlmSettings): LlmProviderKind =>
-  settings.embedding.useLlmConnection
-    ? settings.llm.kind
-    : (settings.embedding.kind ?? settings.llm.kind);
 
 /**
  * 埋め込みに使うモデルを返す
@@ -363,12 +460,12 @@ const embeddingKind = (settings: LlmSettings): LlmProviderKind =>
 export async function resolveEmbeddingModel(
   themeModel: string | null | undefined
 ): Promise<string> {
-  const settings = await loadSettings();
-  if (embeddingKind(settings) === "openrouter") {
-    return themeModel ?? DEFAULT_EMBEDDING_MODEL;
-  }
-  if (settings.embedding.model) return settings.embedding.model;
-  throw new EmbeddingModelNotConfiguredError();
+  const { model } = pickEmbeddingModel(
+    toModelRegistration(await loadSettings()),
+    themeModel
+  );
+  if (model === null) throw new EmbeddingModelNotConfiguredError();
+  return model;
 }
 
 /**
@@ -388,6 +485,11 @@ export async function resolveEmbeddingTarget(
 ): Promise<{ model: string; collectionName: string }> {
   const settings = await loadSettings();
   const kind = embeddingKind(settings);
+  const { model: resolvedModel } = pickEmbeddingModel(
+    toModelRegistration(settings),
+    themeModel
+  );
+  if (resolvedModel === null) throw new EmbeddingModelNotConfiguredError();
   if (kind === "openrouter") {
     if (
       requestedModel !== undefined &&
@@ -397,23 +499,21 @@ export async function resolveEmbeddingTarget(
         `model は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`
       );
     }
-    const model = requestedModel ?? themeModel ?? DEFAULT_EMBEDDING_MODEL;
+    const model = requestedModel ?? resolvedModel;
     return { model, collectionName: deriveCollectionName(themeId, model) };
   }
 
-  const registered = settings.embedding.model;
-  if (!registered) throw new EmbeddingModelNotConfiguredError();
-  if (requestedModel !== undefined && requestedModel !== registered) {
+  if (requestedModel !== undefined && requestedModel !== resolvedModel) {
     throw new EmbeddingModelNotAllowedError(
-      `この接続先で使う埋め込みのモデルは ${registered} です。model には ${registered} を指定するか、省略してください。`
+      `この接続先で使う埋め込みのモデルは ${resolvedModel} です。model には ${resolvedModel} を指定するか、省略してください。`
     );
   }
   const baseUrl = settings.embedding.useLlmConnection
     ? settings.llm.baseUrl
     : settings.embedding.baseUrl;
   return {
-    model: registered,
-    collectionName: deriveCollectionName(themeId, registered, {
+    model: resolvedModel,
+    collectionName: deriveCollectionName(themeId, resolvedModel, {
       kind,
       baseUrl: baseUrl ?? "",
     }),
@@ -689,11 +789,7 @@ export async function readLlmSettingsForDisplay(): Promise<LlmSettingsDisplay> {
         doc?.openrouterApiKeyTag
       ),
     },
-    models: {
-      standard: doc?.llmModelStandard ?? null,
-      pro: doc?.llmModelPro ?? null,
-      visual: doc?.llmModelVisual ?? null,
-    },
+    models: toTierModels(doc),
     embedding: {
       useLlmConnection: stored.embedding.useLlmConnection,
       kind: stored.embedding.useLlmConnection ? null : stored.embedding.kind,

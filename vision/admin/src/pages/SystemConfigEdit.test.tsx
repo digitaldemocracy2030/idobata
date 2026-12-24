@@ -94,6 +94,16 @@ const gatewayConfig: SystemConfig = {
 /** カードの見出し（region の名前） */
 const usageRegion = { name: "OpenRouter API の利用状況" };
 
+/** モデルの欄を開いたときに出る候補 */
+const candidatesOf = async (label: string) => {
+  const input = screen.getByLabelText(label);
+  input.blur();
+  await userEvent.click(input);
+  return screen
+    .queryAllByRole("option")
+    .flatMap((option) => option.getAttribute("data-model") ?? []);
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(openRouterConfig));
@@ -595,9 +605,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     await vi.waitFor(() =>
       expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument()
     );
-    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
-      0
-    );
+    expect(await candidatesOf("標準のモデル")).toEqual([]);
     // 検証: 保存していない入力は残る
     expect(screen.getByLabelText("標準のモデル")).toHaveValue(
       "社内-新しい標準モデル"
@@ -640,9 +648,7 @@ describe("保存・削除の後の表示（Issue #552）", () => {
     // 検証: 削除前に問い合わせた結果は出さない
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
-    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
-      0
-    );
+    expect(await candidatesOf("標準のモデル")).toEqual([]);
   });
 
   test("LLM の API キーを削除しても、保存していないほかの欄の入力は残す", async () => {
@@ -868,12 +874,6 @@ describe("モデルの一覧の自動取得", () => {
 });
 
 describe("モデルの候補", () => {
-  /** datalist の候補の値 */
-  const optionValues = (listId: string) =>
-    [...document.querySelectorAll(`#${listId} option`)].map((option) =>
-      option.getAttribute("value")
-    );
-
   test("埋め込みの候補には埋め込みのモデルだけを、LLM の候補にはそれ以外を出す", async () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
@@ -884,18 +884,14 @@ describe("モデルの候補", () => {
     render(<SystemConfigEdit />);
     await screen.findByText("接続できました。モデルが 3 件あります。");
 
-    expect(optionValues("embedding-model-options")).toEqual([
+    expect(await candidatesOf("埋め込みのモデル")).toEqual([
       "bge-m3",
       "text-embedding-3-small",
     ]);
-    expect(optionValues("llm-model-options")).toEqual(["gpt-5"]);
-    expect(screen.getByLabelText("埋め込みのモデル")).toHaveAttribute(
-      "list",
-      "embedding-model-options"
-    );
+    expect(await candidatesOf("標準のモデル")).toEqual(["gpt-5"]);
   });
 
-  test("名前から埋め込みのモデルを見分けられなければ、すべてを候補に出す（Azure のデプロイ名など）", async () => {
+  test("名前から埋め込みのモデルを見分けられなければ、すべてを候補に出す（社内の窓口の独自の名前など）", async () => {
     loginAs("admin");
     vi.mocked(apiClient.getSystemConfig).mockResolvedValue(ok(gatewayConfig));
     vi.mocked(apiClient.listProviderModels).mockResolvedValue(
@@ -905,7 +901,7 @@ describe("モデルの候補", () => {
     render(<SystemConfigEdit />);
     await screen.findByText("接続できました。モデルが 2 件あります。");
 
-    expect(optionValues("embedding-model-options")).toEqual([
+    expect(await candidatesOf("埋め込みのモデル")).toEqual([
       "社内-A",
       "社内-B",
     ]);
@@ -951,9 +947,7 @@ describe("モデルの一覧の取得", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
-    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
-      0
-    );
+    expect(await candidatesOf("標準のモデル")).toEqual([]);
   });
 
   test("一覧を取った後で接続先を変えたら、結果と候補を消す", async () => {
@@ -979,9 +973,7 @@ describe("モデルの一覧の取得", () => {
 
     // 検証: 変えた後の接続先は確かめていないので、結果と候補を消す
     expect(screen.queryByText(/接続できました/)).not.toBeInTheDocument();
-    expect(document.querySelectorAll("#llm-model-options option")).toHaveLength(
-      0
-    );
+    expect(await candidatesOf("標準のモデル")).toEqual([]);
   });
 
   test("入力した接続先とキーで一覧を取り、件数を知らせて、モデルの候補にする", async () => {
@@ -1017,11 +1009,8 @@ describe("モデルの一覧の取得", () => {
     expect(
       await screen.findByText("接続できました。モデルが 2 件あります。")
     ).toBeInTheDocument();
-    // 検証: 段のモデルの欄の候補（datalist）に入る
-    const options = within(
-      document.getElementById("llm-model-options") as HTMLElement
-    ).getAllByRole("option", { hidden: true });
-    expect(options.map((option) => option.getAttribute("value"))).toEqual([
+    // 検証: 用途ごとのモデルの欄の候補に入る
+    expect(await candidatesOf("標準のモデル")).toEqual([
       "社内-上位モデル",
       "社内-標準モデル",
     ]);

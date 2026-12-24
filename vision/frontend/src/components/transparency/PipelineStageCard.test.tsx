@@ -82,6 +82,16 @@ describe("PipelineStageCard", () => {
     expect(promptEl?.textContent).toBe("カスタムシステムプロンプト");
   });
 
+  it("使われるモデルが未登録（null）の場合、既定のモデル名ではなく「モデル未設定」と表示される（Issue #568）", async () => {
+    await act(async () => {
+      root = createRoot(container);
+      root.render(<PipelineStageCard stage={{ ...baseStage, model: null }} />);
+    });
+
+    const badge = container.querySelector("[data-testid='model-badge']");
+    expect(badge?.textContent).toBe("モデル未設定");
+  });
+
   it("isCustomized=true の場合、モデルBadgeにカスタマイズ済みを示すスタイルが適用される", async () => {
     const customizedStage: PipelineStage = {
       ...baseStage,

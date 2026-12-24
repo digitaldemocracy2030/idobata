@@ -9,7 +9,7 @@
  *       - pipelineConfig のキーは定義済みのステージ ID だけを受け付け、結果のキーも
  *         PIPELINE_STAGES から取る（リクエスト由来のキーをクエリに入れないため）
  *       - tags の null は、従来の挙動に合わせて空配列として扱う
- *       - embeddingModel は ALLOWED_EMBEDDING_MODELS のいずれかだけを受け付ける（issue #291）
+ *       - embeddingModel は ALLOWED_EMBEDDING_MODELS のいずれかか、選択を消す null だけを受け付ける（issue #291・#568）
  *       - questionGenerationMethod は QUESTION_GENERATION_METHODS のいずれかだけを受け付ける（issue #296）
  */
 import { type Result, err, ok } from "neverthrow";
@@ -34,7 +34,8 @@ interface ThemeInput {
   tags?: string[];
   pipelineConfig?: Record<string, IPipelineStageConfig>;
   showWithdrawnQuestions?: boolean;
-  embeddingModel?: EmbeddingModel;
+  /** null は、テーマの選択を消す（Issue #568） */
+  embeddingModel?: EmbeddingModel | null;
   questionGenerationMethod?: QuestionGenerationMethod;
 }
 
@@ -116,6 +117,10 @@ const parsePipelineConfig = (
       return err(
         `pipelineConfig.${stage.id}.model は文字列で指定してください。`
       );
+    }
+    // 空のモデルは実行時にエラーになるので、保存する前に断る。選ばないときは欄を送らない
+    if (model !== undefined && !model.trim()) {
+      return err(`pipelineConfig.${stage.id}.model は空にできません。`);
     }
     if (prompt !== undefined && typeof prompt !== "string") {
       return err(
@@ -212,7 +217,10 @@ export const parseThemeInput = (body: unknown): Result<ThemeInput, string> => {
   }
 
   if (body.embeddingModel !== undefined) {
-    if (!isEmbeddingModel(body.embeddingModel)) {
+    if (
+      body.embeddingModel !== null &&
+      !isEmbeddingModel(body.embeddingModel)
+    ) {
       return err(
         `embeddingModel は次のいずれかを指定してください: ${ALLOWED_EMBEDDING_MODELS.join(", ")}`
       );

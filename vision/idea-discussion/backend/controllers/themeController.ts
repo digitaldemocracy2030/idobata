@@ -31,6 +31,7 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
+import { describeThemeModels } from "../services/modelSettingsService.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { deleteThemeWithRelatedData } from "../services/themeDeletionService.js";
 import type { ThemeDocumentSourceGuideStatus } from "../types/index.js";
@@ -246,7 +247,7 @@ export const createTheme = async (req: Request, res: Response) => {
       customPrompt,
       tags: tags || [],
       pipelineConfig: pipelineConfig || {},
-      embeddingModel,
+      embeddingModel: embeddingModel ?? undefined,
       questionGenerationMethod,
     });
 
@@ -332,7 +333,12 @@ export const updateTheme = async (req: Request, res: Response) => {
     // 埋め込みモデル（issue #291）も、意見募集中・終了後に変えられる。
     // 効くのは管理者向けの検索・クラスタ表示と重要論点の生成だけで、参加者の画面や投稿には影響しないため
     if (embeddingModel !== undefined) {
-      updateFields.embeddingModel = embeddingModel;
+      if (embeddingModel === null) {
+        // テーマの選択を消し、既定の決め方に戻す（Issue #568）
+        updateFields.$unset = { embeddingModel: "" };
+      } else {
+        updateFields.embeddingModel = embeddingModel;
+      }
     }
     // 重要論点の生成方法（issue #296）も、意見募集中・終了後に変えられる。
     // 効くのは管理者が重要論点を作り直すときだけで、公開中の論点や参加者の画面には影響しないため
@@ -527,6 +533,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
  *       変更前後の差分を PipelineConfigChangeLog に記録する。
  * 注意: 通常の updateTheme ではプロンプト変更がロックされているため、
  *       緊急修正が必要な場合はこのエンドポイントを使用する。
+ *       model に null を送ると、テーマの選択を消してシステム設定に従う状態に戻す（Issue #568）。
  */
 export const emergencyUpdatePipelineConfig = async (
   req: Request,
@@ -549,6 +556,14 @@ export const emergencyUpdatePipelineConfig = async (
   if (model === undefined && prompt === undefined) {
     return res.status(400).json({
       message: "model または prompt の少なくとも一方を指定してください。",
+    });
+  }
+
+  // 空のモデルは実行時にエラーになるので断る。選択を消すときは null を送る
+  if (typeof model === "string" && !model.trim()) {
+    return res.status(400).json({
+      message:
+        "model は空にできません。システム設定に従うときは null を指定してください。",
     });
   }
 
@@ -582,8 +597,10 @@ export const emergencyUpdatePipelineConfig = async (
 
     // no-op チェック: 少なくとも一方に実際の変更があること。
     // 変更のない緊急修正は透明性ログを汚染するため拒否する。
-    const modelChanged =
-      model !== undefined && model !== currentStageConfig.model;
+    // null は「テーマで選ばない」。保存する形（欄を持たない）にそろえてから比べる
+    const newModel =
+      (model === undefined ? currentStageConfig.model : model) ?? undefined;
+    const modelChanged = newModel !== (currentStageConfig.model ?? undefined);
     const promptChanged =
       prompt !== undefined && prompt !== currentStageConfig.prompt;
     if (!modelChanged && !promptChanged) {
@@ -593,7 +610,6 @@ export const emergencyUpdatePipelineConfig = async (
       });
     }
 
-    const newModel = model !== undefined ? model : currentStageConfig.model;
     const newPrompt = prompt !== undefined ? prompt : currentStageConfig.prompt;
 
     // 対象 stageId のみを原子的に更新する（$set で特定パスのみ更新）
@@ -651,6 +667,29 @@ export const emergencyUpdatePipelineConfig = async (
  */
 export const getDefaultPrompt = (req: Request, res: Response) => {
   res.status(200).json({ defaultPrompt: DEFAULT_CHAT_SYSTEM_PROMPT });
+};
+
+/**
+ * テーマで使われるモデルと、それがどこで決まったかを返す（Issue #568）
+ *
+ * GET /api/themes/:themeId/model-settings
+ * 注意: このエンドポイントは admin 認証が必要（ルート設定で制御）。
+ */
+export const getThemeModelSettings = async (req: Request, res: Response) => {
+  const { themeId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(themeId)) {
+    return res.status(400).json({ message: "Invalid theme ID format" });
+  }
+  try {
+    const theme = await Theme.findById(themeId);
+    if (!theme) {
+      return res.status(404).json({ message: "Theme not found" });
+    }
+    return res.status(200).json(await describeThemeModels(theme));
+  } catch (error) {
+    console.error("Error fetching model settings for %s:", themeId, error);
+    return res.status(500).json({ message: "Error fetching model settings" });
+  }
 };
 
 /**
