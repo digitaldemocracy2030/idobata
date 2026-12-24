@@ -108,7 +108,7 @@ describe("PipelineTransparency の参考資料の変更履歴", () => {
     expect(container.textContent).not.toContain("参考資料の変更履歴");
   });
 
-  it("システム設定からのモデルの変更は、1 回の変更を 1 件にまとめ、前後のモデルを出す", async () => {
+  it("システム設定からのモデルの変更は、1 回の変更を 1 件に、前後のモデルが同じ処理を 1 行にまとめる", async () => {
     const stage = (id: string, name: string) => ({
       id,
       name,
@@ -125,10 +125,15 @@ describe("PipelineTransparency の参考資料の変更履歴", () => {
     };
     await renderWith({
       showTransparency: true,
-      stages: [stage("chat", "AIチャット"), stage("report", "レポート生成")],
+      stages: [
+        stage("chat", "AIチャット"),
+        stage("report", "レポート生成"),
+        stage("linking", "結び付け"),
+      ],
       changeLogs: [
         { ...change, stageId: "chat", previousModel: "前", newModel: "後" },
-        { ...change, stageId: "report", previousModel: "前" },
+        { ...change, stageId: "report", previousModel: "前", newModel: "後" },
+        { ...change, stageId: "linking", previousModel: "前" },
         {
           stageId: "chat",
           reason: "誤字を直した",
@@ -139,8 +144,9 @@ describe("PipelineTransparency の参考資料の変更履歴", () => {
 
     const text = container.textContent ?? "";
     expect(text.split(change.reason)).toHaveLength(2);
-    expect(text).toContain("AIチャット: 前 → 後");
-    expect(text).toContain("レポート生成: 前 → モデル未設定");
-    expect(text).toContain("chat ステージ理由: 誤字を直した");
+    expect(text).toContain("前 → 後（AIチャット、レポート生成）");
+    expect(text).toContain("前 → モデル未設定（結び付け）");
+    // 緊急修正にも、処理の ID ではなく名前を出す
+    expect(text).toContain("] AIチャット理由: 誤字を直した");
   });
 });
