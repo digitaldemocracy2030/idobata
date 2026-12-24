@@ -176,6 +176,11 @@ const ModelPicker: FC<ModelPickerProps> = ({
           />
           {isListShown && (
             <div className="absolute z-20 mt-1 w-full max-h-80 overflow-y-auto rounded-md border border-border bg-background p-1 shadow-lg">
+              {hiddenCount > 0 && (
+                <p className="px-3 py-2 text-xs border-b border-border mb-1 text-muted-foreground">
+                  {`ほかの ${hiddenCount} 件は、名前か ID を入力して探せます。`}
+                </p>
+              )}
               {/* biome-ignore lint/a11y/useFocusableInteractive: フォーカスは入力欄に置いたままにする */}
               {/* biome-ignore lint/a11y/useSemanticElements: 検索できる候補の一覧は select 要素では作れない */}
               <div id={listId} role="listbox" aria-label="モデルの候補">
@@ -204,11 +209,6 @@ const ModelPicker: FC<ModelPickerProps> = ({
                   </div>
                 )}
               </div>
-              {hiddenCount > 0 && (
-                <p className="px-3 py-2 text-xs text-muted-foreground">
-                  {`ほかの ${hiddenCount} 件は、名前か ID を入力して探せます。`}
-                </p>
-              )}
             </div>
           )}
         </div>
@@ -222,24 +222,27 @@ const ModelPicker: FC<ModelPickerProps> = ({
           </button>
         )}
       </div>
-      {isAzure && (
+      {isAzure && !disabled && (
         <p className="text-sm text-muted-foreground mt-1">
           Azure OpenAI では、モデル名ではなくデプロイ名を入力してください。
         </p>
       )}
-      {isAzure && list.kind === "loaded" && list.models.length > 0 && (
-        <details className="text-sm text-muted-foreground mt-1">
-          <summary className="cursor-pointer">
-            {`参考: 接続先が返したモデル ${list.models.length} 件（デプロイ名とは限りません）`}
-          </summary>
-          <ul className="mt-1 max-h-40 overflow-y-auto pl-5 list-disc font-mono text-xs">
-            {list.models.map((model) => (
-              <li key={model}>{model}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {!isAzure && list.kind === "failed" && (
+      {isAzure &&
+        !disabled &&
+        list.kind === "loaded" &&
+        list.models.length > 0 && (
+          <details className="text-sm text-muted-foreground mt-1">
+            <summary className="cursor-pointer">
+              {`参考: 接続先が返したモデル ${list.models.length} 件（デプロイ名とは限りません）`}
+            </summary>
+            <ul className="mt-1 max-h-40 overflow-y-auto pl-5 list-disc font-mono text-xs">
+              {list.models.map((model) => (
+                <li key={model}>{model}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      {!isAzure && !disabled && list.kind === "failed" && (
         <p className="text-sm text-muted-foreground mt-1">
           モデルの一覧を取得できませんでした。モデル名を手で入力してください。
         </p>

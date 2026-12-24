@@ -19,7 +19,7 @@ export type ModelListResult =
   | { kind: "failed"; message: string };
 
 /** 一度に出す候補の上限。多すぎると探せないので、検索で絞ってもらう */
-export const MAX_SHOWN_MODELS = 50;
+const MAX_SHOWN_MODELS = 50;
 
 /** 埋め込みのモデルの名前によく含まれる語（一覧の API は、モデルの種類を返さない接続先が多いため名前で見分ける） */
 const EMBEDDING_MODEL_NAME = /embed|voyage|bge-|gte-|\be5-|minilm/i;

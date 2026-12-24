@@ -85,9 +85,12 @@ describe("OpenRouter", () => {
     expect(optionNames()).toEqual(["google/flash"]);
     expect(screen.getByRole("option")).toHaveTextContent("費用と質のバランス");
     expect(screen.getByRole("option")).toHaveTextContent("$0.825");
+    // 検証: 候補が長くてもスクロールせずに読めるよう、案内は候補より前に出す
     expect(
-      screen.getByText("ほかの 2 件は、名前か ID を入力して探せます。")
-    ).toBeInTheDocument();
+      screen
+        .getByText("ほかの 2 件は、名前か ID を入力して探せます。")
+        .compareDocumentPosition(screen.getByRole("listbox"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   test("名前・ID で検索して選べる。候補にしないモデルは検索にも出ない", async () => {
@@ -240,5 +243,24 @@ describe("Azure OpenAI", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/デプロイ名とは限りません/)).toBeInTheDocument();
     expect(screen.getByText("gpt-6-luna")).toBeInTheDocument();
+  });
+
+  test("編集できない欄には、入力の案内を出さない", () => {
+    render(
+      <ModelPicker
+        id="model"
+        value="opinion-extract"
+        onChange={() => {}}
+        providerKind="azure-openai"
+        list={{ kind: "loaded", models: ["gpt-6-luna"] }}
+        disabled
+      />
+    );
+    expect(
+      screen.queryByText(/デプロイ名を入力してください/)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/デプロイ名とは限りません/)
+    ).not.toBeInTheDocument();
   });
 });
