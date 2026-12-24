@@ -42,6 +42,7 @@ import {
   ExportValidationError,
   type ThemeExportData,
 } from "../types/themeExport.js";
+import { mergeLegacyCustomPrompt } from "../utils/convertLegacyCustomPrompt.js";
 
 /** インポート統計情報 */
 export interface ImportStats {
@@ -234,7 +235,12 @@ export async function importThemeData(
     string,
     { model?: string; prompt?: string }
   >();
-  for (const [key, value] of Object.entries(exportData.theme.pipelineConfig)) {
+  // 以前の版で書き出したファイルの customPrompt は、管理画面で見て直せるよう pipelineConfig に入れる
+  const pipelineConfig = mergeLegacyCustomPrompt(
+    exportData.theme.pipelineConfig,
+    exportData.theme.customPrompt
+  );
+  for (const [key, value] of Object.entries(pipelineConfig)) {
     pipelineConfigMap.set(key, value);
   }
 
@@ -251,7 +257,6 @@ export async function importThemeData(
         // インポートされたテーマは常に draft で開始する（安全性のため）
         status: "draft" as const,
         tags: exportData.theme.tags,
-        customPrompt: exportData.theme.customPrompt ?? undefined,
         pipelineConfig: pipelineConfigMap,
         embeddingModel: exportData.theme.embeddingModel ?? undefined,
         questionGenerationMethod:
