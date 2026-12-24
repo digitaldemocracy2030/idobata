@@ -9,6 +9,7 @@
  *         今の内容と並べて確認してから反映し、反映してもテーマは保存しない
  *       - 「取り下げた論点を参加者に見せる」（issue #272）を、どのステータスでも切り替えて保存できる。
  *         設定の無い以前のテーマでは、見せる（チェックあり）として表示する
+ *       - ステータスは、保存済みのステータスから移れるものだけを選べる。「終了」は「公開中」に戻せる
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -73,6 +74,36 @@ describe("ThemeForm の編集", () => {
     expect(themeId).toBe(draftTheme._id);
     expect(payload.title).toBe("働き方と休み方の見直し");
     expect(payload).not.toHaveProperty("pipelineConfig");
+  });
+});
+
+describe("ThemeForm のステータス", () => {
+  test.each([
+    ["draft", ["下書き（現在）", "公開中"]],
+    ["active", ["公開中（現在）", "終了"]],
+    ["closed", ["終了（現在）", "公開中", "アーカイブ"]],
+    ["archived", ["アーカイブ（現在）", "終了"]],
+  ] as const)("%s のテーマで選べるステータス", (status, expected) => {
+    renderForm({ theme: { ...draftTheme, status } });
+
+    const options = within(screen.getByLabelText("ステータス"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(options).toEqual(expected);
+  });
+
+  test("終了したテーマを「公開中」に戻して保存できる", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+    renderForm({ theme: { ...draftTheme, status: "closed" } });
+
+    await user.selectOptions(screen.getByLabelText("ステータス"), "公開中");
+    await user.click(screen.getByRole("button", { name: "更新" }));
+
+    expect(apiClient.updateTheme).toHaveBeenCalledWith(
+      draftTheme._id,
+      expect.objectContaining({ status: "active" })
+    );
   });
 });
 

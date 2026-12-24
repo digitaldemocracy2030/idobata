@@ -57,10 +57,10 @@ export interface ThemeModelsOverview {
 /**
  * テーマのライフサイクルステータス
  *
- * 遷移ルール: draft → active → closed ⇄ archived
+ * 遷移ルール: draft → active ⇄ closed ⇄ archived
  * - draft: 下書き。一般ユーザーには非表示。全フィールド編集可能
  * - active: 公開中。意見募集中。プロンプト編集ロック（緊急修正APIを使用）
- * - closed: 募集終了。チャット不可・閲覧可能。プロンプト編集ロック
+ * - closed: 募集終了。チャット不可・閲覧可能。プロンプト編集ロック。active に戻せる
  * - archived: 完全非公開。一般ユーザーはアクセス不可（404）。closed に戻せる
  */
 export type ThemeStatus = "draft" | "active" | "closed" | "archived";
@@ -81,7 +81,7 @@ export interface Theme {
   _id: string;
   title: string;
   description?: string;
-  /** テーマのライフサイクルステータス。draft: 準備中、active: 公開中、closed: 終了（終端） */
+  /** テーマのライフサイクルステータス。draft: 準備中、active: 公開中、closed: 終了、archived: 非公開 */
   status: ThemeStatus;
   customPrompt?: string;
   tags?: string[];
@@ -136,7 +136,7 @@ export type QuestionGenerationMethod = "llm" | "clustering";
 export interface UpdateThemePayload {
   title?: string;
   description?: string;
-  /** テーマのライフサイクルステータス。draft→active→closed の一方向遷移のみ許可 */
+  /** テーマのライフサイクルステータス。許可される遷移は ThemeStatus を参照 */
   status?: ThemeStatus;
   customPrompt?: string;
   tags?: string[];
