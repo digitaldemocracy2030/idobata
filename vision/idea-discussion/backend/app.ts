@@ -17,6 +17,7 @@ import { serveUploads } from "./middleware/serveUploads.js";
 import { requireSiteLogin } from "./middleware/siteLoginGuard.js";
 import themeRoutes from "./routes/themeRoutes.js";
 import { parseTrustProxy } from "./utils/parseTrustProxy.js";
+import { getUploadsDir } from "./utils/uploadsDir.js";
 
 // Get __dirname equivalent in ES modules
 const __filename = fileURLToPath(import.meta.url);
@@ -112,7 +113,7 @@ app.use("/api/top-page-data", topPageRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/likes", likeRoutes);
 // 画像の拡張子のファイルだけを、nosniff と CSP の sandbox を付けて配信する（本家 GHSA-p8gm-fmm7-r62w）
-app.use("/uploads", serveUploads(path.join(__dirname, "uploads")));
+app.use("/uploads", serveUploads(getUploadsDir()));
 
 // --- Serve static files in production ---
 if (process.env.NODE_ENV === "production") {
