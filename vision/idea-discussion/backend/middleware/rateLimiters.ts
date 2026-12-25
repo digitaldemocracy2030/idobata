@@ -10,6 +10,8 @@
  *         参加者ごとの制限を先に通し、そこで断った送信は IP ごとの上限に数えない
  *       - chatPerIpPerDay: チャット送信。IP ごと・1日あたり。既定では外れている（公開運用で費用を抑えたいとき用）
  *       - participantWrite: 参加者の書き込み（表示名・プロフィール画像・いいね）。参加者ごと・1分あたり
+ *       - profileImagePerIp: プロフィール画像のアップロード。IP ごと・1時間あたり。
+ *         userId を変えながら送って、サーバーのディスクを埋めることを防ぐ
  *       - generation: 管理者専用の生成系ルート。管理者ごと・15分あたり。全ルートの合計で数える
  *       - search: 管理者の検索。管理者ごと・15分あたり。生成系とは別に数える
  * 注意: 企業研修では参加者が同じグローバルIPからアクセスするため、参加者が使うルートの
@@ -28,7 +30,8 @@ import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
 const ONE_MINUTE_MS = 60 * 1000;
 const FIFTEEN_MINUTES_MS = 15 * ONE_MINUTE_MS;
-const ONE_DAY_MS = 24 * 60 * ONE_MINUTE_MS;
+const ONE_HOUR_MS = 60 * ONE_MINUTE_MS;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
 /** 上限を超えたときに返す本文 */
 const TOO_MANY_REQUESTS_BODY = {
@@ -53,6 +56,8 @@ export type RateLimitConfig = {
   searchPerAdminPer15Minutes: number;
   /** 参加者の書き込み: 参加者ごと・1分あたりの書き込み数 */
   participantWritePerUserPerMinute: number;
+  /** プロフィール画像のアップロード: IP ごと・1時間あたりの回数（参加者全員の合計） */
+  profileImagePerIpPerHour: number;
 };
 
 /** 設定項目ごとの環境変数名と既定値 */
@@ -91,6 +96,11 @@ const CONFIG_SOURCES = {
   participantWritePerUserPerMinute: {
     envName: "RATE_LIMIT_PARTICIPANT_WRITE_PER_USER_PER_MINUTE",
     defaultValue: 30,
+  },
+  profileImagePerIpPerHour: {
+    envName: "RATE_LIMIT_PROFILE_IMAGE_PER_IP_PER_HOUR",
+    // 300人が同じIPから、1時間に2回ずつ画像を変えても弾かない
+    defaultValue: 600,
   },
 } as const satisfies Record<
   keyof RateLimitConfig,
@@ -151,6 +161,7 @@ export const parseRateLimitConfig = (
     generationPerAdminPer15Minutes: read("generationPerAdminPer15Minutes"),
     searchPerAdminPer15Minutes: read("searchPerAdminPer15Minutes"),
     participantWritePerUserPerMinute: read("participantWritePerUserPerMinute"),
+    profileImagePerIpPerHour: read("profileImagePerIpPerHour"),
   };
 };
 
@@ -292,6 +303,10 @@ export const createRateLimiters = (config: RateLimitConfig) => ({
   participantWrite: buildLimiter(config, "participantWritePerUserPerMinute", {
     windowMs: ONE_MINUTE_MS,
     keyGenerator: participantKey,
+  }),
+  profileImagePerIp: buildLimiter(config, "profileImagePerIpPerHour", {
+    windowMs: ONE_HOUR_MS,
+    keyGenerator: ipKey,
   }),
   generation: buildLimiter(config, "generationPerAdminPer15Minutes", {
     windowMs: FIFTEEN_MINUTES_MS,

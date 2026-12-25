@@ -220,6 +220,34 @@ describe("llmService", () => {
       expect(response).toEqual(mockJsonResponse);
     });
 
+    it("空白が長く続き、閉じていないコードブロックでも、すぐにエラーにすること", async () => {
+      // 前提: 処理が終わらないと、その間サーバー全体が止まる
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: `\`\`\`json${" ".repeat(100_000)}` } }],
+      });
+
+      const startedAt = performance.now();
+      await expect(callLLM(messages, true)).rejects.toThrow(
+        "LLM did not return valid JSON"
+      );
+      expect(performance.now() - startedAt).toBeLessThan(1000);
+    });
+
+    it("コードブロックの前後に説明の文があっても、中の JSON を読むこと", async () => {
+      mockCreate.mockResolvedValue({
+        choices: [
+          {
+            message: {
+              content:
+                '結果は次のとおりです。\n```json\n{"key":"value"}\n```\n以上です。',
+            },
+          },
+        ],
+      });
+
+      expect(await callLLM(messages, true)).toEqual({ key: "value" });
+    });
+
     it("should throw an error if JSON parsing fails when jsonOutput is true", async () => {
       const invalidJsonContent = "This is not JSON.";
       const mockResponse = {

@@ -63,6 +63,7 @@ cp .env.template .env
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
 | `RATE_LIMIT_CHAT_PER_USER_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_DAY` | AI のチャットの回数制限（既定は 1 人 1 分 10 回、1 つの IP から 1 分 600 回、1 日の上限なし）。0 で外れます（任意。後の「研修や授業で使うとき」を参照） |
+| `RATE_LIMIT_PROFILE_IMAGE_PER_IP_PER_HOUR` | 1 つの IP から 1 時間に送れるプロフィール画像の数（既定は 600）。サーバーのディスクを埋められないための上限です。0 で外れます（任意） |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、ログインの失敗の上限（既定は 15 分に 10 回）。管理画面と、ログイン必須にした利用者画面の合計で数えます（任意） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
 

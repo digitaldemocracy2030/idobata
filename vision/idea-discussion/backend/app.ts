@@ -12,9 +12,11 @@ import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
 import type { NextFunction, Request, Response } from "express";
+import { optionalProtect } from "./middleware/authMiddleware.js";
 import { rateLimiters } from "./middleware/rateLimiters.js";
 import { serveUploads } from "./middleware/serveUploads.js";
 import { requireSiteLogin } from "./middleware/siteLoginGuard.js";
+import { hideUnpublishedTheme } from "./middleware/themeVisibilityGuard.js";
 import themeRoutes from "./routes/themeRoutes.js";
 import { parseTrustProxy } from "./utils/parseTrustProxy.js";
 import { getUploadsDir } from "./utils/uploadsDir.js";
@@ -101,7 +103,13 @@ app.use("/api/themes/:themeId", themeEmbeddingRoutes);
 app.use("/api/questions/:questionId", questionEmbeddingRoutes);
 
 app.use("/api/transparency", transparencyRoutes);
-app.get("/api/themes/:themeId/transparency", getThemeTransparency);
+// 参加者に見せていないテーマ（draft・archived）の設定は、非管理者に返さない
+app.get(
+  "/api/themes/:themeId/transparency",
+  optionalProtect,
+  hideUnpublishedTheme,
+  getThemeTransparency
+);
 
 app.use("/api/site-config", siteConfigRoutes);
 app.use("/api/system-config", systemConfigRoutes);

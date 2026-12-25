@@ -905,6 +905,7 @@ const getThreadMessagesByTheme = async (req: Request, res: Response) => {
 
 // Controller function for getting a thread by user and question
 const getThreadByUserAndQuestion = async (req: Request, res: Response) => {
+  const { themeId } = req.params;
   const { userId, questionId } = req.query as {
     userId?: string;
     questionId?: string;
@@ -927,11 +928,15 @@ const getThreadByUserAndQuestion = async (req: Request, res: Response) => {
     // First, get the question to find the themeId
     const question = await SharpQuestion.findById(questionId);
     // 下書きの論点（issue #272）は参加者に見せていないため、存在しない論点と同じく扱う
-    if (!question || !isActiveQuestion(question)) {
+    // ルートのガードは URL のテーマの公開状態だけを確かめるため、別のテーマの論点も同じく扱う
+    // （ObjectId の16進数は大文字でも同じテーマを指すため、DB の値と同じ小文字にそろえて比べる）
+    if (
+      !question ||
+      !isActiveQuestion(question) ||
+      String(question.themeId) !== themeId.toLowerCase()
+    ) {
       return res.status(404).json({ error: "Question not found" });
     }
-
-    const themeId = question.themeId;
 
     // Build query object
     const query = {

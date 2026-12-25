@@ -386,16 +386,19 @@ const createUpdateMockReqRes = (
 /**
  * モック用のテーマオブジェクトを生成するヘルパー
  */
-const createMockThemeDoc = (overrides: Record<string, unknown> = {}) => ({
-  _id: VALID_THEME_ID,
-  title: "テストテーマ",
-  description: "テストの説明文",
-  status: "active",
-  customPrompt: null,
-  pipelineConfig: new Map(),
-  tags: [],
-  ...overrides,
-});
+const createMockThemeDoc = (overrides: Record<string, unknown> = {}) => {
+  const fields = {
+    _id: VALID_THEME_ID,
+    title: "テストテーマ",
+    description: "テストの説明文",
+    status: "active",
+    customPrompt: null,
+    pipelineConfig: new Map(),
+    tags: [],
+    ...overrides,
+  };
+  return { ...fields, toJSON: () => fields };
+};
 
 describe("updateTheme コントローラー - 埋め込みモデル（issue #291）", () => {
   beforeEach(() => {

@@ -5,7 +5,7 @@
  * 注意: server.ts との循環依存を避けるため、io インスタンスは initSocketService() で注入する。
  *       initSocketService() を呼び出す前に emit 系関数を使用すると例外が発生する。
  *       スレッドのルームは、スレッドの持ち主の userId を示したときだけ購読できる
- *       （authorizeThreadSubscription を server.ts の subscribe-thread で使う）。
+ *       （authorizeThreadSubscription を socketHandlers.ts の subscribe-thread で使う）。
  */
 
 import mongoose from "mongoose";

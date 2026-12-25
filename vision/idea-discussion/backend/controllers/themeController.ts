@@ -128,6 +128,21 @@ const describeSourceGuidesNotReady = async (
   return `参考資料のソースガイドが作成されていないため、公開できません。参考資料の欄でソースガイドを作成してから公開してください: ${list}`;
 };
 
+/**
+ * 参加者に返すテーマから、AI のモデルとプロンプトの設定を取り除く
+ *
+ * 参加者への公開は、テーマ・サイトの「透明性」の設定（showTransparency）に従う
+ * GET /api/themes/:themeId/transparency だけで行う。ここで返すと、非公開の設定でも読めてしまうため
+ */
+const toParticipantTheme = (theme: { toJSON: () => object }): object => {
+  const {
+    pipelineConfig: _pipelineConfig,
+    customPrompt: _customPrompt,
+    ...rest
+  } = theme.toJSON() as Record<string, unknown>;
+  return rest;
+};
+
 export const getAllThemes = async (req: Request, res: Response) => {
   try {
     // 管理者かつ includeInactive=true の場合のみ全テーマ取得、それ以外は公開中・終了済みのみ
@@ -208,7 +223,7 @@ export const getThemeById = async (req: Request, res: Response) => {
       return res.status(404).json({ message: "Theme not found" });
     }
 
-    return res.status(200).json(theme);
+    return res.status(200).json(isAdmin ? theme : toParticipantTheme(theme));
   } catch (error) {
     console.error("Error fetching theme %s:", themeId, error);
     return res.status(500).json({
@@ -502,7 +517,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
 
     // 最適化されたレスポンスを返す
     res.status(200).json({
-      theme,
+      theme: isAdmin ? theme : toParticipantTheme(theme),
       keyQuestions: sortedKeyQuestions,
       withdrawnQuestions,
       issues,
