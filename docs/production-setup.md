@@ -67,6 +67,8 @@ cp .env.template .env
 | `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、ログインの失敗の上限（既定は 15 分に 10 回）。管理画面と、ログイン必須にした利用者画面の合計で数えます（任意） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
 
+1Password を使っている人は、`JWT_SECRET` と `SYSTEM_CONFIG_ENCRYPTION_KEY` を `.env` に書かずに渡すこともできます（任意。[秘密の値を 1Password から渡す](./secrets-1password.md)）。
+
 LLM と埋め込みの接続先・キー・モデル（`OPENROUTER_API_KEY`・`LLM_BASE_URL`・`LLM_API_KEY`・`LLM_MODEL`・`LLM_PRO_MODEL`・`LLM_VISUAL_MODEL`・`OPENAI_API_KEY`・`OPENAI_BASE_URL`・`EMBEDDING_MODEL`）は、`.env` には書かず、空のままにしてください。これらは `v1.0` から移すときに、起動時に 1 回だけ取り込むためのものです（後の「v1.0 から移すとき」を参照）。`.env.template` をコピーしたときに見本の値が入っていたら、消してください。見本の値が本物のキーとして取り込まれます。
 
 `NODE_ENV`・`MONGODB_URI`・`TRUST_PROXY` は [`compose.yml`](../deploy/vision/compose.yml) で上書きするので、`.env` の値は使われません。`TRUST_PROXY` は、回数制限で利用者の IP を取るために、前段の web（nginx）を 1 段だけ信じる設定（`1`）です。web の前にもう 1 段（クラウドのロードバランサーなど）を置くなら、`compose.yml` で `2` にしてください。

@@ -33,6 +33,8 @@
     - `JWT_SECRET`: 任意の強いランダム文字列（例: `openssl rand -hex 32` の出力）
     - `SYSTEM_CONFIG_ENCRYPTION_KEY`: 管理画面で登録した API キーを暗号化して保存するための鍵。32 バイトの Base64 の文字列（例: `openssl rand -base64 32` の出力）
 
+    1Password を使っている人は、この 2 つを `.env` に書かずに渡すこともできます（任意。[秘密の値を 1Password から渡す](./secrets-1password.md)）。
+
     LLM の API キーは `.env` には書かず、起動した後に管理画面で登録します（手順 4）。`OPENROUTER_API_KEY`・`OPENAI_API_KEY` などの LLM・埋め込みの変数は、空のままにしてください。値があると、初めて起動したときに 1 回だけシステム設定に取り込みます（`.env.template` の見本の値が残っていると、それも本物のキーとして取り込みます）。
 
     管理画面にログインする最初の管理者を作るために、もう 1 つ設定します。
