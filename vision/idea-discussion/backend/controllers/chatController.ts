@@ -17,6 +17,7 @@ import mongoose from "mongoose";
 import { v4 as uuidv4 } from "uuid";
 import {
   OPINION_REACTION_MESSAGES,
+  PARTICIPANT_ADDRESS_INSTRUCTION,
   QUESTION_CHAT_INSTRUCTION,
   buildThemeScopeInstruction,
 } from "../constants/defaultPrompts.js";
@@ -640,6 +641,12 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
         content: buildThemeScopeInstruction(theme.title),
       });
     }
+
+    // 参加者を知らない名前で呼ばせない指示（issue #262）も、同じ理由で、すべてのチャットに常に加える
+    llmMessages.push({
+      role: "system",
+      content: PARTICIPANT_ADDRESS_INSTRUCTION,
+    });
 
     // Add actual chat history
     llmMessages.push(
