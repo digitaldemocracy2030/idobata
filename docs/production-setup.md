@@ -1,5 +1,11 @@
 # いどばたビジョンを本番環境で動かす
 
+> **v1.0 への修正は終わりました。** 不具合や脆弱性が見つかっても、v1.0 は直しません。[v2.0](https://github.com/digitaldemocracy2030/idobata/releases/tag/v2.0.0) に移ってください。
+>
+> - いどばたビジョンをこれから使う: [v2.0 の本番の手順](https://github.com/digitaldemocracy2030/idobata/blob/v2.0/docs/production-setup.md)
+> - v1.0 のいどばたビジョンを動かしている: [v1.0 から移すとき](https://github.com/digitaldemocracy2030/idobata/blob/v2.0/docs/production-setup.md#v10-から移すとき)。データは引き継げますが、`git pull` だけでは移れません
+> - いどばた政策を使っている: v2.0 には入っていません。[idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) に分けました
+
 ## 重要なドキュメント
 
 - [プロジェクト概要](../README.md)
@@ -51,7 +57,7 @@ cd idobata
 cp .env.template .env
 ```
 
-`main` には互換性を壊す変更が入ることがあるので、本番では安定版の `v1.0` ブランチを使ってください。`v1.0` には、重大な不具合と脆弱性の修正だけが入ります。修正版（v1.0.1 など）は[リリースの一覧](https://github.com/digitaldemocracy2030/idobata/releases)で知らせ、後の「更新」の手順で取り込めます。
+このブランチの最後の版は v1.0.1 で、この後の修正はありません。新しく始めるときは、v1.0 ではなく [v2.0 の手順](https://github.com/digitaldemocracy2030/idobata/blob/v2.0/docs/production-setup.md)を使ってください。
 
 `.env` のうち、いどばたビジョンの本番で使うのは次の変数です。GitHub やいどばた政策の変数は、空のままで構いません。
 

@@ -1,5 +1,11 @@
 # idobata プロジェクト概要
 
+> **v1.0 への修正は終わりました。** 不具合や脆弱性が見つかっても、v1.0 は直しません。[v2.0](https://github.com/digitaldemocracy2030/idobata/releases/tag/v2.0.0) に移ってください。
+>
+> - いどばたビジョンをこれから使う: [v2.0 の本番の手順](https://github.com/digitaldemocracy2030/idobata/blob/v2.0/docs/production-setup.md)
+> - v1.0 のいどばたビジョンを動かしている: [v1.0 から移すとき](https://github.com/digitaldemocracy2030/idobata/blob/v2.0/docs/production-setup.md#v10-から移すとき)。データは引き継げますが、`git pull` だけでは移れません
+> - いどばた政策を使っている: v2.0 には入っていません。[idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) に分けました
+
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/digitaldemocracy2030/idobata)
 
 ## 重要なドキュメント
