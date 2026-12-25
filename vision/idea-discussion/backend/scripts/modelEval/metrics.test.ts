@@ -130,13 +130,24 @@ describe("checkGeneratedQuestions", () => {
     tags: ["ごみ出し", "夜勤"],
   };
 
-  it("6件がすべて決まりを守っていれば、問題を返さない", () => {
-    const result = checkGeneratedQuestions(Array(6).fill(validQuestion));
+  it.each([1, 6])(
+    "%i件がすべて決まりを守っていれば、問題を返さない",
+    (count) => {
+      const result = checkGeneratedQuestions(Array(count).fill(validQuestion));
 
-    expect(result).toEqual({ count: 6, issues: [] });
+      expect(result).toEqual({ count, issues: [] });
+    }
+  );
+
+  it.each([0, 7])("%i件なら、件数が範囲外だと挙げる", (count) => {
+    const result = checkGeneratedQuestions(Array(count).fill(validQuestion));
+
+    expect(result.issues).toEqual([
+      `論点の件数が 1〜6 件の範囲外です（${count}件）`,
+    ]);
   });
 
-  it("件数・文字数・タグの長さの決まりから外れたものを挙げる", () => {
+  it("文字数・タグの長さの決まりから外れたものを挙げる", () => {
     const result = checkGeneratedQuestions([
       validQuestion,
       { ...validQuestion, question: "短すぎる論点？" },
@@ -145,7 +156,6 @@ describe("checkGeneratedQuestions", () => {
 
     expect(result.count).toBe(3);
     expect(result.issues).toEqual([
-      "論点の件数が 6 件ではありません（3件）",
       "2件目: 論点の文字数が 50〜100 文字の範囲外です（7文字）",
       "3件目: タグの文字数が 2〜7 文字の範囲外です（とても長すぎるタグです）",
     ]);
