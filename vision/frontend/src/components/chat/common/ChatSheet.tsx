@@ -127,12 +127,13 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
             renderDisabledState()
           ) : (
             <div className="px-4 pb-4 pt-2">
-              <div className="bg-white rounded-2xl border border-gray-400 pb-3">
+              <div className="bg-white rounded-2xl border border-gray-400 pb-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                 <textarea
                   value={inputValue}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
+                  aria-label="AIへのメッセージ"
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -162,6 +163,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                     onClick={handleSendMessage}
                     className="bg-blue-500 hover:bg-blue-600 text-white rounded-lg w-10 h-10 flex items-center justify-center text-xl font-bold shadow-sm flex-shrink-0"
                     disabled={!inputValue.trim() || isSending}
+                    aria-label="送信"
                   >
                     {isSending ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
@@ -210,12 +212,13 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
             renderDisabledState()
           ) : (
             <div className="px-4 pb-4 pt-2">
-              <div className="bg-white rounded-2xl border border-gray-400 pb-3">
+              <div className="bg-white rounded-2xl border border-gray-400 pb-3 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500">
                 <textarea
                   value={inputValue}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
+                  aria-label="AIへのメッセージ"
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -245,6 +248,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                     onClick={handleSendMessage}
                     className="bg-blue-500 hover:bg-blue-600 text-white rounded-lg w-10 h-10 flex items-center justify-center text-xl font-bold shadow-sm flex-shrink-0"
                     disabled={!inputValue.trim() || isSending}
+                    aria-label="送信"
                   >
                     {isSending ? (
                       <Loader2 className="h-5 w-5 animate-spin" />
