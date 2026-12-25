@@ -44,6 +44,7 @@ vi.mock("../../services/socket/socketClient", () => ({
   },
 }));
 
+import { apiClient } from "../../services/api/apiClient";
 import { QuestionChatManager } from "./QuestionChatManager";
 import { ThemeDetailChatManager } from "./ThemeDetailChatManager";
 
@@ -137,3 +138,18 @@ describe.each(cases)(
     });
   }
 );
+
+describe("QuestionChatManager の履歴の読み込み", () => {
+  // サーバーは、テーマに属さない論点の会話を返さない。取得に失敗すると、前の会話が消えて見える
+  it("論点が属するテーマの ID を渡すこと", async () => {
+    vi.clearAllMocks();
+    cases[1][1]();
+    await flushPromises();
+
+    expect(apiClient.getThreadByUserAndQuestion).toHaveBeenCalledWith(
+      "uuid-営業部の佐藤さんの端末",
+      "650000000000000000000001",
+      "650000000000000000000002"
+    );
+  });
+});

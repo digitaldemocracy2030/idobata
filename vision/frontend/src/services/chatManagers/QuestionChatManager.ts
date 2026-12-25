@@ -320,6 +320,7 @@ export class QuestionChatManager {
 
       const result = await apiClient.getThreadByUserAndQuestion(
         this.userId,
+        this.themeId,
         this.questionId
       );
 
