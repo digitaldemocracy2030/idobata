@@ -221,7 +221,11 @@ const QuestionDetail = () => {
     // This is now handled by the separate useEffect above
 
     // 生成されたレポートが未生成（空の状態）かどうか。空のレポートはダウンロードできない
-    const isDebateEmpty = !questionDetail.debateData;
+    const debateData = questionDetail.debateData;
+    const isDebateEmpty =
+      !debateData?.axes?.length &&
+      !debateData?.agreementPoints?.length &&
+      !debateData?.disagreementPoints?.length;
     const isOpinionEmpty =
       !questionDetail.reportExample ||
       questionDetail.reportExample.issues?.length === 0;
