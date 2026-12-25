@@ -11,6 +11,29 @@
       rel="stylesheet"
     />
     <title>いどばたビジョン</title>
+    <meta
+      name="description"
+      content="AI と対話しながら、テーマについての考えを整理し、意見として届けられるサイトです。"
+    />
+    <!-- SNS などで共有したときの表示（OGP）。どのページでも同じ内容になる -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="いどばたビジョン" />
+    <meta property="og:title" content="いどばたビジョン" />
+    <meta
+      property="og:description"
+      content="AI と対話しながら、テーマについての考えを整理し、意見として届けられるサイトです。"
+    />
+    <meta property="og:locale" content="ja_JP" />
+    <!-- og:image は絶対 URL が要る。本番では deploy/vision/nginx.conf が、次の行の content の先頭にサイトの URL を足す（書き方を変えるなら nginx.conf も直す） -->
+    <meta property="og:image" content="/images/ogp.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="いどばたビジョン。AI と対話しながら、考えを整理し、意見を届ける"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>

@@ -159,6 +159,21 @@ API キーは、`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` で暗号化して保�
 4. 利用者画面（既定で `http://サーバー:8080`）でテーマに意見を投稿する
 5. 意見が集まったら、管理画面で「重要論点生成」を押す。利用者画面のトップに出るのは、テーマではなく重要論点です
 
+## SNS で共有したときの表示（OGP）
+
+利用者画面の URL を SNS やチャットに貼ると、「いどばたビジョン」という題名、短い説明、共通の画像が出ます。どのページの URL でも同じで、テーマごとには変わりません。管理画面の「サイト設定」の名前や説明も、ここには使われません。
+
+- **画像を替える**: `vision/frontend/public/images/ogp.png` を、同じ名前の 1200x630 の PNG で置き換えます
+- **文言を替える**: `vision/frontend/index.html` の `og:site_name`・`og:title`・`og:description`・`description` を書き換えます。画像に合わせて `og:image:alt` も直してください
+
+どちらも、`web` をビルドし直すと反映されます。SNS の側に前の表示がしばらく残ることがあります。git で管理しているファイルなので、書き換えた内容は控えておいてください。後の「更新」の `git pull` が、書き換えたファイルのために止まることがあります。
+
+画像の URL は、`web` の nginx が、リクエストの `Host` と `X-Forwarded-Proto` から組み立てます。前段では、利用者が開いたホスト名を `Host` に、`https` を `X-Forwarded-Proto` に入れて渡してください（前段の nginx で HTTPS を終端しているなら `proxy_set_header Host $http_host;` と `proxy_set_header X-Forwarded-Proto $scheme;`）。次のコマンドで、`https://` で始まる自分のサイトの URL が出れば正しく渡っています。
+
+```bash
+curl -s https://idobata.example.org/ | grep 'property="og:image"'
+```
+
 ## 外部への送り先
 
 組織のセキュリティの手続き（情報資産の台帳への登録や、生成 AI の利用の審査など）のために、いどばたビジョンがどこへ何を送るかをまとめます。
