@@ -24,7 +24,7 @@ import {
 import { printReport } from "../lib/printReport";
 import { formatWithdrawalDate } from "../lib/questionWithdrawal";
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
-import { type MessageType, SystemNotification } from "../types";
+import { type MessageType, SystemMessage, SystemNotification } from "../types";
 
 const QuestionDetail = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
@@ -81,7 +81,17 @@ const QuestionDetail = () => {
           // 通知の全文（detail）も渡し、チャットで開いて読めるようにする
           const detail =
             message instanceof SystemNotification ? message.detail : undefined;
-          chatRef.current?.addMessage(message.content, messageType, detail);
+          // AI の発言の引用も渡し、引用のラベルをボタンにできるようにする（issue #273）
+          const referenceCitations =
+            message instanceof SystemMessage
+              ? message.referenceCitations
+              : undefined;
+          chatRef.current?.addMessage(
+            message.content,
+            messageType,
+            detail,
+            referenceCitations
+          );
         },
         onNewExtraction: () => {
           // Chat manager handles notifications only

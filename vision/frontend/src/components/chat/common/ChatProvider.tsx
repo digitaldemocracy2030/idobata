@@ -1,14 +1,20 @@
 import type React from "react";
 import { createContext, useCallback, useContext, useState } from "react";
-import type { Message, MessageType } from "../../../types";
+import type { Message, MessageType, ReferenceCitation } from "../../../types";
 import { SystemMessage, SystemNotification, UserMessage } from "../../../types";
 
 interface ChatContextType {
   messages: Message[];
   /**
    * メッセージを追加する。detail は「system-message」（通知）でだけ使い、通知を開いたときに表示する
+   * referenceCitations は「system」（AI の発言）でだけ使い、引用のラベルをボタンにする（issue #273）
    */
-  addMessage: (content: string, type: MessageType, detail?: string) => void;
+  addMessage: (
+    content: string,
+    type: MessageType,
+    detail?: string,
+    referenceCitations?: ReferenceCitation[]
+  ) => void;
   startStreamingMessage: (content: string, type: MessageType) => string;
   updateStreamingMessage: (id: string, content: string) => void;
   endStreamingMessage: (id: string) => void;
@@ -30,7 +36,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({
   ]);
 
   const addMessage = useCallback(
-    (content: string, type: MessageType, detail?: string) => {
+    (
+      content: string,
+      type: MessageType,
+      detail?: string,
+      referenceCitations?: ReferenceCitation[]
+    ) => {
       let newMessage: Message;
 
       switch (type) {
@@ -38,7 +49,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({
           newMessage = new UserMessage(content);
           break;
         case "system":
-          newMessage = new SystemMessage(content);
+          newMessage = new SystemMessage(
+            content,
+            new Date(),
+            false,
+            undefined,
+            referenceCitations
+          );
           break;
         case "system-message":
           newMessage = new SystemNotification(

@@ -7,7 +7,11 @@ import {
 } from "react";
 import type { OpinionOrigin, OpinionReaction } from "../../lib/opinionReaction";
 import { apiClient } from "../../services/api/apiClient";
-import { MessageType, type WithdrawnQuestion } from "../../types";
+import {
+  MessageType,
+  type ReferenceCitation,
+  type WithdrawnQuestion,
+} from "../../types";
 import { userIdManager } from "../../utils/userIdManager";
 import { FloatingChat, type FloatingChatRef } from "../chat";
 import BreadcrumbView from "../common/BreadcrumbView";
@@ -94,8 +98,13 @@ const ThemeDetailTemplate = forwardRef<
     );
 
     useImperativeHandle(ref, () => ({
-      addMessage: (content: string, type: MessageType, detail?: string) => {
-        chatRef.current?.addMessage(content, type, detail);
+      addMessage: (
+        content: string,
+        type: MessageType,
+        detail?: string,
+        referenceCitations?: ReferenceCitation[]
+      ) => {
+        chatRef.current?.addMessage(content, type, detail, referenceCitations);
       },
       startStreamingMessage: (content: string, type: MessageType) => {
         return chatRef.current?.startStreamingMessage(content, type) || "";
