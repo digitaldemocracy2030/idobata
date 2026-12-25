@@ -3,14 +3,13 @@
  *
  * 目的: AIパイプラインの処理内容（プロンプト・モデル）を公開するAPIを提供する。
  *       いどばたビジョンの処理透明性を確保し、ユーザーがAI処理の詳細を確認できるようにする。
- * 注意: 将来フェーズでAdmin画面からプロンプト/モデルを変更できるよう、
- *       Theme.showTransparency および SiteConfig.showTransparency の優先度ロジックをここで管理する。
+ * 注意: 公開するかどうかは、管理画面のサイト設定（SiteConfig.showTransparency）で切り替える。
+ *       テーマごとの値（Theme.showTransparency）との優先度は、ここで管理する。
  */
 
 import type { Request, Response } from "express";
 import { PIPELINE_STAGES } from "../constants/pipelineStages.js";
 import PipelineConfigChangeLog from "../models/PipelineConfigChangeLog.js";
-import SiteConfig from "../models/SiteConfig.js";
 import Theme from "../models/Theme.js";
 import ThemeDocumentChangeLog from "../models/ThemeDocumentChangeLog.js";
 import { readModelRegistration } from "../services/llmConnectionService.js";
@@ -19,6 +18,7 @@ import {
   applyTemplateVariables,
   buildTemplateVariables,
 } from "../services/pipelineConfigService.js";
+import { findSiteConfig } from "../services/siteConfigService.js";
 
 /**
  * 全パイプラインステージのメタデータを返す
@@ -54,7 +54,7 @@ export async function getThemeTransparency(req: Request, res: Response) {
     ) {
       showTransparency = theme.showTransparency;
     } else {
-      const siteConfig = await SiteConfig.findOne();
+      const siteConfig = await findSiteConfig();
       showTransparency = siteConfig?.showTransparency ?? true;
     }
 
