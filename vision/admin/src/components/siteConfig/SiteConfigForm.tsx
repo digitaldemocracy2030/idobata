@@ -1,7 +1,8 @@
 /**
  * サイト設定の編集フォーム
  *
- * 目的: サイト名・サイト説明と、利用者画面の閲覧にログインを必須にするかどうかを編集する。
+ * 目的: サイト名・サイト説明と、利用者画面の閲覧にログインを必須にするかどうか、
+ *       AI のプロンプトとモデルを参加者に見せるかどうかを編集する。
  * 注意: ログイン必須を ON にすると、利用者画面の閲覧用（viewer）などのアカウントでログインするまで
  *       参加者は利用者画面を使えなくなる。ON にする前にアカウントを作成しておく必要がある。
  */
@@ -27,6 +28,7 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
     title: "",
     aboutMessage: "",
     requireLogin: false,
+    showTransparency: true,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,6 +39,7 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
         title: siteConfig.title,
         aboutMessage: siteConfig.aboutMessage || "",
         requireLogin: siteConfig.requireLogin,
+        showTransparency: siteConfig.showTransparency,
       });
     }
   }, [siteConfig]);
@@ -168,6 +171,35 @@ const SiteConfigForm: FC<SiteConfigFormProps> = ({ siteConfig }) => {
           にすると、参加者はメールアドレスとパスワードでログインするまで利用者画面を利用できません。
           ON
           にする前に、ユーザー管理で「利用者画面の閲覧用（viewer）」のアカウントを作成してください。
+        </p>
+      </div>
+
+      <div className="mb-6">
+        <div className="flex items-center gap-2">
+          <input
+            id="showTransparency"
+            name="showTransparency"
+            type="checkbox"
+            checked={formData.showTransparency}
+            onChange={(e) =>
+              setFormData((prev) => ({
+                ...prev,
+                showTransparency: e.target.checked,
+              }))
+            }
+            className="h-4 w-4"
+          />
+          <label
+            htmlFor="showTransparency"
+            className="text-foreground font-medium"
+          >
+            AI のプロンプトとモデルを参加者に見せる
+          </label>
+        </div>
+        <p className="text-sm text-muted-foreground mt-1">
+          ON
+          にすると、テーマのページの「付録」に、使っているプロンプトとモデル、プロンプト・モデル・参考資料の変更履歴（理由を含む）を表示します。OFF
+          にしても、変更の記録は残ります。取り下げた重要論点とその理由は、この設定にかかわらず表示します。
         </p>
       </div>
 

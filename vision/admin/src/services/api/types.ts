@@ -215,6 +215,8 @@ export interface SiteConfig {
   aboutMessage: string;
   /** 利用者画面の利用にログインを必須にするかどうか */
   requireLogin: boolean;
+  /** AI のプロンプトとモデル、その変更履歴を、参加者に見せるかどうか */
+  showTransparency: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -223,6 +225,7 @@ export interface UpdateSiteConfigPayload {
   title: string;
   aboutMessage: string;
   requireLogin: boolean;
+  showTransparency: boolean;
 }
 
 /** システム設定レスポンス（APIキーは実値を返さずマスク表示のみ） */
