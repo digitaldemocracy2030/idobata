@@ -249,6 +249,18 @@ const waitForBothRequestsBeforeCounting = () => {
     .mockImplementationOnce(countAfterBothArrive);
 };
 
+/**
+ * 人事部の佐藤さんを降格した直後、admin を数える前に、操作した田中さんも admin でなくなった状態にする。
+ * 「降格してから数え、0人なら戻す」処理が、実際に0人を検出したときの動きを確かめるために使う。
+ */
+const loseOperatorAdminBeforeCounting = () => {
+  store.model.countDocuments.mockImplementationOnce(async () => {
+    const operator = findStored(fixtures.officeAdminId);
+    if (operator) operator.role = "editor";
+    return countStoredAdmins();
+  });
+};
+
 /** 現在の admin の人数 */
 const countStoredAdmins = () =>
   store.state.users.filter((u) => u.role === "admin").length;
@@ -559,6 +571,27 @@ describe("管理者ユーザーの管理 API", () => {
       expect(countStoredAdmins()).toBeGreaterThanOrEqual(1);
     });
 
+    test.each(["editor", "viewer"])(
+      "最後の admin を %s に変更しようとすると 400 を返し、admin に戻すこと",
+      async (role) => {
+        loseOperatorAdminBeforeCounting();
+
+        const response = await request(await listenOnLoopback(app))
+          .put(`/api/auth/users/${fixtures.secondAdminId}`)
+          .set(asOfficeAdmin)
+          .send({ name: "変更後の名前", email: "sato@example.com", role });
+
+        expect(response.status).toBe(400);
+        expect(response.body.message).toBe(
+          "最後の管理者（admin）の役割は変更できません"
+        );
+        expect(findStored(fixtures.secondAdminId)).toMatchObject({
+          name: "人事部 佐藤",
+          role: "admin",
+        });
+      }
+    );
+
     test("admin 2人が同時に互いを editor に変更しても、admin が1人以上残ること", async () => {
       // 前提: 田中さんと佐藤さんが、別々の画面で同時に相手を editor に変更する。
       //       どちらも「admin は2人いる」と判定してから書き込むと、admin がいなくなってしまう
@@ -697,6 +730,20 @@ describe("管理者ユーザーの管理 API", () => {
       expect(response.status).toBe(400);
       expect(response.body.message).toBe("自分自身は削除できません");
       expect(findStored(fixtures.officeAdminId)).toBeDefined();
+    });
+
+    test("最後の admin を削除しようとすると 400 を返し、admin のまま残すこと", async () => {
+      loseOperatorAdminBeforeCounting();
+
+      const response = await request(await listenOnLoopback(app))
+        .delete(`/api/auth/users/${fixtures.secondAdminId}`)
+        .set(asOfficeAdmin);
+
+      expect(response.status).toBe(400);
+      expect(response.body.message).toBe(
+        "最後の管理者（admin）は削除できません"
+      );
+      expect(findStored(fixtures.secondAdminId)?.role).toBe("admin");
     });
 
     test("admin 2人が同時に互いを削除しても、admin が1人以上残ること", async () => {
