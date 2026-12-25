@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import mongoose from "mongoose";
 import { Server } from "socket.io";
 import app from "./app.js";
+import { registerSocketHandlers } from "./services/socketHandlers.js";
 
 // --- Database Connection ---
 const mongoUri = process.env.MONGODB_URI;
@@ -33,33 +34,7 @@ const io = new Server(httpServer, {
 const PORT = process.env.PORT || 3000; // Use port from env or default to 3000
 
 // --- Socket.IO Setup ---
-io.on("connection", (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
-
-  socket.on("subscribe-theme", (themeId) => {
-    console.log(`Socket ${socket.id} subscribing to theme: ${themeId}`);
-    socket.join(`theme:${themeId}`);
-  });
-
-  socket.on("subscribe-thread", (threadId) => {
-    console.log(`Socket ${socket.id} subscribing to thread: ${threadId}`);
-    socket.join(`thread:${threadId}`);
-  });
-
-  socket.on("unsubscribe-theme", (themeId) => {
-    console.log(`Socket ${socket.id} unsubscribing from theme: ${themeId}`);
-    socket.leave(`theme:${themeId}`);
-  });
-
-  socket.on("unsubscribe-thread", (threadId) => {
-    console.log(`Socket ${socket.id} unsubscribing from thread: ${threadId}`);
-    socket.leave(`thread:${threadId}`);
-  });
-
-  socket.on("disconnect", () => {
-    console.log(`Socket disconnected: ${socket.id}`);
-  });
-});
+registerSocketHandlers(io);
 
 export { io };
 
