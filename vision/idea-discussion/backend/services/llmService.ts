@@ -142,6 +142,23 @@ const outputFormatParams = (
  *       スキーマの守られ方はプロバイダーによって異なるため、呼び出し元は応答を検証すること。
  */
 /**
+ * コードブロックの中身を取り出す
+ *
+ * 注意: 正規表現（\s* と [\s\S]*? の組）で書くと、空白が長く続いて閉じていない応答で
+ *       処理が終わらなくなり、その間サーバー全体が止まる。文字列の検索だけで書くこと。
+ * @param content - LLM の応答
+ * @param opening - コードブロックの始まり（"```json" か "```"）
+ * @returns 最初のブロックの中身（前後の空白を除く）。ブロックがない・閉じていないときは null
+ */
+function extractFencedBlock(content: string, opening: string): string | null {
+  const openingIndex = content.indexOf(opening);
+  if (openingIndex === -1) return null;
+  const start = openingIndex + opening.length;
+  const end = content.indexOf("```", start);
+  return end === -1 ? null : content.slice(start, end).trim();
+}
+
+/**
  * LLM の返した JSON を読む（本家 PR #541 の積み直し）。
  * 長い出力で、末尾に余分な "}" が 1 つ付くことがあるので、そのまま読めないときだけ、
  * それを外して読み直す。
@@ -211,24 +228,12 @@ async function callLLM(
 
     if (jsonOutput) {
       try {
-        let jsonString = content;
-
-        // First attempt: Check for ```json ... ``` blocks
-        const jsonMatch = content.match(/```json\s*([\s\S]*?)\s*```/);
-        if (jsonMatch) {
-          jsonString = jsonMatch[1];
-          console.log("Found JSON in ```json``` block");
-        } else {
-          // Second attempt: Check for general ``` ... ``` blocks
-          const codeBlockMatch = content.match(/```\s*([\s\S]*?)\s*```/);
-          if (codeBlockMatch) {
-            jsonString = codeBlockMatch[1];
-            console.log("Found JSON in general ``` code block");
-          }
-        }
-
-        // Try to parse the extracted or raw content
-        return parseLLMJson(jsonString);
+        // ```json ... ``` 、なければ ``` ... ``` の中身を読む。どちらもなければ応答全体を読む
+        return parseLLMJson(
+          extractFencedBlock(content, "```json") ??
+            extractFencedBlock(content, "```") ??
+            content
+        );
       } catch (e) {
         console.error("Failed to parse LLM JSON response:", content, e);
         // Return the raw content if JSON parsing fails, maybe it's just text

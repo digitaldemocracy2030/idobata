@@ -20,6 +20,8 @@ router.put("/:userId", rateLimiters.participantWrite, updateUserDisplayName);
 router.post(
   "/:userId/profile-image",
   rateLimiters.participantWrite,
+  // userId は送る側が自由に作れるため、画像を保存する前に IP ごとの合計でも制限する
+  rateLimiters.profileImagePerIp,
   uploadSingle("profileImage"),
   uploadProfileImage
 );

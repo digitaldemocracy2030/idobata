@@ -110,4 +110,47 @@ describe("processExtraction: 不正な ID を含む updates", () => {
       expect.anything()
     );
   });
+
+  test("LLM が文以外の項目を返しても、書き換えるのは文だけにする", async () => {
+    vi.mocked(callLLM).mockResolvedValue({
+      updates: [
+        {
+          id: 正しい課題ID,
+          type: "problem",
+          statement: "棚の上段の商品を取るときに無理な姿勢になる",
+          themeId: new mongoose.Types.ObjectId().toString(),
+          sourceOriginId: new mongoose.Types.ObjectId().toString(),
+          version: 100,
+        },
+      ],
+    });
+
+    await processExtraction({
+      data: { sourceType: "chat", sourceOriginId: スレッドID },
+    } as never);
+
+    expect(Problem.findOneAndUpdate).toHaveBeenCalledWith(
+      { _id: 正しい課題ID, version: 1 },
+      {
+        $set: { statement: "棚の上段の商品を取るときに無理な姿勢になる" },
+        $inc: { version: 1 },
+      },
+      expect.anything()
+    );
+  });
+
+  test.each([undefined, "", "  ", { $ne: null }])(
+    "文が %j の更新は飛ばし、元の文を残す",
+    async (statement) => {
+      vi.mocked(callLLM).mockResolvedValue({
+        updates: [{ id: 正しい課題ID, type: "problem", statement }],
+      });
+
+      await processExtraction({
+        data: { sourceType: "chat", sourceOriginId: スレッドID },
+      } as never);
+
+      expect(Problem.findOneAndUpdate).not.toHaveBeenCalled();
+    }
+  );
 });

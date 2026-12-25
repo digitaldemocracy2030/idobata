@@ -26,6 +26,7 @@ describe("parseRateLimitConfig", () => {
       generationPerAdminPer15Minutes: 60,
       searchPerAdminPer15Minutes: 300,
       participantWritePerUserPerMinute: 30,
+      profileImagePerIpPerHour: 600,
     });
   });
 
@@ -39,6 +40,7 @@ describe("parseRateLimitConfig", () => {
       RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES: "30",
       RATE_LIMIT_SEARCH_PER_ADMIN_PER_15_MINUTES: "100",
       RATE_LIMIT_PARTICIPANT_WRITE_PER_USER_PER_MINUTE: "15",
+      RATE_LIMIT_PROFILE_IMAGE_PER_IP_PER_HOUR: "100",
     });
 
     expect(config).toEqual({
@@ -50,6 +52,7 @@ describe("parseRateLimitConfig", () => {
       generationPerAdminPer15Minutes: 30,
       searchPerAdminPer15Minutes: 100,
       participantWritePerUserPerMinute: 15,
+      profileImagePerIpPerHour: 100,
     });
   });
 

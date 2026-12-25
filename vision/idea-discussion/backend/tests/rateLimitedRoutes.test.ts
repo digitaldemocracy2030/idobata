@@ -24,6 +24,7 @@ const fixtures = vi.hoisted(() => {
   process.env.RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES = "2";
   process.env.RATE_LIMIT_SEARCH_PER_ADMIN_PER_15_MINUTES = "3";
   process.env.RATE_LIMIT_PARTICIPANT_WRITE_PER_USER_PER_MINUTE = "2";
+  process.env.RATE_LIMIT_PROFILE_IMAGE_PER_IP_PER_HOUR = "4";
   return {
     themeId: "650000000000000000000001",
     questionId: "650000000000000000000002",
@@ -612,5 +613,31 @@ describe("参加者の書き込み（表示名・プロフィール画像・い�
       );
       expect(res.status).toBe(200);
     }
+  });
+});
+
+describe("プロフィール画像のアップロード POST /api/users/:userId/profile-image", () => {
+  test("userId を変えても、同じIPからの合計が上限を超えると 429 を返し、保存しない", async () => {
+    const app = await createApp();
+    const upload = async (userId: string, ip: string) =>
+      request(await listenOnLoopback(app))
+        .post(`/api/users/${userId}/profile-image`)
+        .set("X-Forwarded-For", ip);
+    for (let i = 0; i < 4; i++) {
+      const res = await upload(`throwaway-user-${i}`, "203.0.113.50");
+      expect(res.status).toBe(200);
+    }
+    const { uploadProfileImage } = await import(
+      "../controllers/userController.js"
+    );
+    vi.mocked(uploadProfileImage).mockClear();
+
+    const refused = await upload("throwaway-user-4", "203.0.113.50");
+    expect(refused.status).toBe(429);
+    expect(uploadProfileImage).not.toHaveBeenCalled();
+
+    // 別のIPの参加者は、巻き添えにならない
+    const other = await upload("another-office-user", "203.0.113.60");
+    expect(other.status).toBe(200);
   });
 });

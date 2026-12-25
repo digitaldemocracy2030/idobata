@@ -136,7 +136,8 @@ const solutionDoc = {
 
 /** themeId で引けるテーマを、findById の各呼び出し方（直接 await / select().lean()）に対応させる */
 const mockThemeFindById = (theme: object | null) => {
-  const query = Promise.resolve(theme);
+  // 直接 await したときは、Mongoose ドキュメントのように toJSON を持つ
+  const query = Promise.resolve(theme && { ...theme, toJSON: () => theme });
   (Theme.findById as ReturnType<typeof vi.fn>).mockReturnValue(
     Object.assign(query, {
       select: () => ({ lean: vi.fn().mockResolvedValue(theme) }),

@@ -19,10 +19,8 @@ import app from "./app.js";
 import { socketSiteLoginGuard } from "./middleware/siteLoginGuard.js";
 import { LlmSettingsValidationError } from "./services/llmConnectionService.js";
 import { importLlmSettingsFromEnv } from "./services/llmEnvImport.js";
-import {
-  authorizeThreadSubscription,
-  initSocketService,
-} from "./services/socketService.js";
+import { registerSocketHandlers } from "./services/socketHandlers.js";
+import { initSocketService } from "./services/socketService.js";
 import { migrateLegacyCustomPrompt } from "./utils/convertLegacyCustomPrompt.js";
 import {
   LEGACY_THEME_SLUG_INDEX_NAME,
@@ -126,48 +124,7 @@ initSocketService(io);
 io.use(socketSiteLoginGuard);
 
 // --- Socket.IO Setup ---
-io.on("connection", (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
-
-  socket.on("subscribe-theme", (themeId) => {
-    console.log(`Socket ${socket.id} subscribing to theme: ${themeId}`);
-    socket.join(`theme:${themeId}`);
-  });
-
-  // スレッドのルームは、スレッドの持ち主の userId を示したときだけ購読できる。
-  // スレッドのルームには本人の課題・解決策の抽出結果が届くため、他の参加者に購読させない。
-  socket.on("subscribe-thread", async (payload) => {
-    try {
-      const threadId = await authorizeThreadSubscription(payload);
-      if (threadId === null) {
-        console.warn(`Socket ${socket.id} was denied a thread subscription`);
-        return;
-      }
-      console.log(`Socket ${socket.id} subscribing to thread: ${threadId}`);
-      socket.join(`thread:${threadId}`);
-    } catch (error) {
-      console.error(
-        "Socket %s failed to authorize a thread subscription:",
-        socket.id,
-        error
-      );
-    }
-  });
-
-  socket.on("unsubscribe-theme", (themeId) => {
-    console.log(`Socket ${socket.id} unsubscribing from theme: ${themeId}`);
-    socket.leave(`theme:${themeId}`);
-  });
-
-  socket.on("unsubscribe-thread", (threadId) => {
-    console.log(`Socket ${socket.id} unsubscribing from thread: ${threadId}`);
-    socket.leave(`thread:${threadId}`);
-  });
-
-  socket.on("disconnect", () => {
-    console.log(`Socket disconnected: ${socket.id}`);
-  });
-});
+registerSocketHandlers(io);
 
 export { io };
 

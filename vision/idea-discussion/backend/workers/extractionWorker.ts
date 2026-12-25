@@ -479,10 +479,14 @@ async function processExtraction(job: {
           );
           continue;
         }
-        const updateData: Record<string, unknown> = { ...item };
-        updateData.id = undefined;
-        updateData.type = undefined;
-        updateData.version = undefined; // Let $inc handle version
+        // 書き換えるのは文だけにする。参加者の発言は LLM の入力になるため、LLM の返した項目をそのまま使うと、
+        // 属するテーマ（themeId）など、更新させるつもりのない項目まで書き換えられてしまう
+        if (typeof item.statement !== "string" || !item.statement.trim()) {
+          console.warn(
+            `[ExtractionWorker] Skipped update without a statement for chat ${sourceOriginId}.`
+          );
+          continue;
+        }
 
         // 動的モデル選択: typeof Problem | typeof Solution で型付け
         let Model: typeof Problem | typeof Solution;
@@ -506,7 +510,7 @@ async function processExtraction(job: {
 
         const result = await Model.findOneAndUpdate(
           { _id: item.id, version: observedVersion },
-          { $set: updateData, $inc: { version: 1 } },
+          { $set: { statement: item.statement }, $inc: { version: 1 } },
           { new: true }
         );
         if (result) {

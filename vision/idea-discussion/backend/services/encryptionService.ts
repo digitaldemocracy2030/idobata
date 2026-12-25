@@ -10,6 +10,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // GCM推奨のIV長（96ビット）
+const AUTH_TAG_LENGTH_BYTES = 16; // 短い認証タグ（総当たりで偽造しやすい）を受け付けない
 
 /**
  * 暗号化キーを環境変数から取得する
@@ -74,7 +75,9 @@ export function encrypt(plainText: string): {
  */
 export function decrypt(encrypted: string, iv: string, tag: string): string {
   const key = getEncryptionKey();
-  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(iv, "hex"));
+  const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(iv, "hex"), {
+    authTagLength: AUTH_TAG_LENGTH_BYTES,
+  });
   decipher.setAuthTag(Buffer.from(tag, "hex"));
 
   const decrypted = Buffer.concat([
