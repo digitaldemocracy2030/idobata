@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import { CHAT_PANEL_CLASSES } from "../../../lib/chatPanelConstants";
-import { type MessageType } from "../../../types";
+import type { MessageType, ReferenceCitation } from "../../../types";
 import { FloatingChatButton } from "../mobile/FloatingChatButton";
 import { ChatProvider, useChat } from "./ChatProvider";
 import { ChatSheet } from "./ChatSheet";
@@ -17,8 +17,14 @@ interface FloatingChatProps {
 export interface FloatingChatRef {
   /**
    * メッセージを追加する。detail は「system-message」（通知）でだけ使い、通知を開いたときに表示する
+   * referenceCitations は「system」（AI の発言）でだけ使い、引用のラベルをボタンにする（issue #273）
    */
-  addMessage: (content: string, type: MessageType, detail?: string) => void;
+  addMessage: (
+    content: string,
+    type: MessageType,
+    detail?: string,
+    referenceCitations?: ReferenceCitation[]
+  ) => void;
   startStreamingMessage: (content: string, type: MessageType) => string;
   updateStreamingMessage: (id: string, content: string) => void;
   endStreamingMessage: (id: string) => void;
@@ -80,8 +86,13 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
     };
 
     useImperativeHandle(ref, () => ({
-      addMessage: (content: string, type: MessageType, detail?: string) => {
-        addMessage(content, type, detail);
+      addMessage: (
+        content: string,
+        type: MessageType,
+        detail?: string,
+        referenceCitations?: ReferenceCitation[]
+      ) => {
+        addMessage(content, type, detail, referenceCitations);
         if (!isOpen) setHasUnread(true);
       },
       startStreamingMessage: (content: string, type: MessageType) => {

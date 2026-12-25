@@ -124,7 +124,17 @@ const ThemeDetail = () => {
       // 通知の全文（detail）も渡し、チャットで開いて読めるようにする
       const detail =
         message instanceof SystemNotification ? message.detail : undefined;
-      floatingChatRef.current.addMessage(message.content, messageType, detail);
+      // AI の発言の引用も渡し、引用のラベルをボタンにできるようにする（issue #273）
+      const referenceCitations =
+        message instanceof SystemMessage
+          ? message.referenceCitations
+          : undefined;
+      floatingChatRef.current.addMessage(
+        message.content,
+        messageType,
+        detail,
+        referenceCitations
+      );
     }
   };
 
