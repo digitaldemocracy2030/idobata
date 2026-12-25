@@ -16,7 +16,7 @@
 
 ## 対象
 
-- `main` ブランチの最新のコードと、[v1.0 の最新の版](https://github.com/digitaldemocracy2030/idobata/releases)が対象です。v1.0 への修正は、次の版が出るまで続けます。それより古い版や commit は修正の対象にしません
+- `main` ブランチの最新のコードと、[v2.0 の最新の版](https://github.com/digitaldemocracy2030/idobata/releases)が対象です。v2.0 への修正は、次の版が出るまで続けます。v1.0 への修正は、v2.0 で終わりました。v1.0 を含む、それより古い版や commit は修正の対象にしません
 - いどばたは、各組織がそれぞれホスティングして運営しています。特定の組織が運営している環境の設定や運用の問題は、その運営者に知らせてください。コードに原因がある場合は、ここに報告してください
 - いどばた政策は [idobata-policy](https://github.com/digitaldemocracy2030/idobata-policy) に分けました。その脆弱性は、[idobata-policy の報告先](https://github.com/digitaldemocracy2030/idobata-policy/security/advisories/new)に知らせてください
 - fork のコードの問題は、その fork の作者に知らせてください
@@ -29,4 +29,4 @@
 
 ## Reporting a vulnerability (English)
 
-Please do not report security vulnerabilities through public issues, pull requests or Slack. Use GitHub's private vulnerability reporting instead: [Report a vulnerability](https://github.com/digitaldemocracy2030/idobata/security/advisories/new). Only the latest `main` branch and the latest v1.0.x release are supported (v1.0.x until the next version is released). Reports in English are welcome.
+Please do not report security vulnerabilities through public issues, pull requests or Slack. Use GitHub's private vulnerability reporting instead: [Report a vulnerability](https://github.com/digitaldemocracy2030/idobata/security/advisories/new). Only the latest `main` branch and the latest v2.0.x release are supported (v2.0.x until the next version is released). v1.0.x is no longer supported. Reports in English are welcome.
