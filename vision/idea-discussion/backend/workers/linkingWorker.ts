@@ -172,7 +172,7 @@ Analyze the relationship and provide the JSON output.`,
           relevanceScore: judgement.relevanceScore,
           rationale: judgement.rationale,
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true }
+        { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
       );
       // LLM の判定を待つ間に論点が削除されていたら（issue #276）、保存したリンクが孤立するため消す。
       // 削除処理は、論点に削除の印（deletionStartedAt）を付けてからリンクを消し、最後に論点を消す。

@@ -511,7 +511,7 @@ async function processExtraction(job: {
         const result = await Model.findOneAndUpdate(
           { _id: item.id, version: observedVersion },
           { $set: { statement: item.statement }, $inc: { version: 1 } },
-          { new: true }
+          { returnDocument: "after" }
         );
         if (result) {
           console.log(

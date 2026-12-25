@@ -181,7 +181,7 @@ async function saveDraftQuestion(
     },
     {
       upsert: true,
-      new: true,
+      returnDocument: "after",
       setDefaultsOnInsert: true,
       runValidators: true,
     }

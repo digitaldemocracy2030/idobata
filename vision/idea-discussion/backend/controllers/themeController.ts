@@ -368,7 +368,7 @@ export const updateTheme = async (req: Request, res: Response) => {
     }
 
     const updatedTheme = await Theme.findByIdAndUpdate(themeId, updateFields, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     });
 
@@ -636,7 +636,7 @@ export const emergencyUpdatePipelineConfig = async (
           [`pipelineConfig.${stageId}`]: { model: newModel, prompt: newPrompt },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updatedTheme) {
