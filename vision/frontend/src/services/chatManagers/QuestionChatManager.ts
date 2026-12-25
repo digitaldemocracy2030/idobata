@@ -24,6 +24,11 @@ export interface QuestionChatManagerOptions {
   userId: string;
   onNewMessage?: (message: Message) => void;
   onNewExtraction?: (extraction: NewExtractionEvent) => void;
+  /**
+   * 最初の履歴の読み込みが終わったときに呼ぶ。保存された会話は、これより前に onNewMessage で渡し終えている
+   * 注意: 取得に失敗したときも呼ぶ（会話は始められるため）。cleanup の後は呼ばない
+   */
+  onHistoryLoaded?: () => void;
 }
 
 export class QuestionChatManager {
@@ -56,6 +61,7 @@ export class QuestionChatManager {
       if (this.threadId) {
         this.subscribeToExtraction();
       }
+      if (!this.isDisposed) options.onHistoryLoaded?.();
     });
   }
 

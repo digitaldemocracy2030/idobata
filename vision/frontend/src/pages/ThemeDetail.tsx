@@ -26,6 +26,8 @@ const ThemeDetail = () => {
   const [chatManager, setChatManager] = useState<ThemeDetailChatManager | null>(
     null
   );
+  /** 今のチャットの、保存された会話の読み込みが終わったか。終わるまで会話の始め方の案内を出さない（issue #204） */
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
   const {
     themeDetail: apiThemeDetail,
@@ -185,12 +187,14 @@ const ThemeDetail = () => {
         userId: user.id,
         onNewMessage: handleNewMessage,
         onNewExtraction: handleNewExtraction,
+        onHistoryLoaded: () => setIsHistoryLoaded(true),
       });
 
       setChatManager(manager);
 
       return () => {
         manager.cleanup();
+        setIsHistoryLoaded(false);
       };
     }
   }, [
@@ -340,6 +344,7 @@ const ThemeDetail = () => {
         onReactToOpinion={handleReactToOpinion}
         disabled={isCommentDisabled}
         showClosedBanner={isCommentDisabled}
+        showStarters={isHistoryLoaded}
         ref={floatingChatRef}
       />
     );
