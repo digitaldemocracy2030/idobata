@@ -10,14 +10,18 @@ LLM の API キーは、もともと `.env` には書きません。1Password �
 
 ## `.env` の秘密の値
 
-1.  1Password に項目を作り（例: 保管庫 `Private` の `idobata`）、次の 2 つのフィールドに値を入れます。すでに動かしている環境では、**今の `.env` と同じ値**を入れてください。`SYSTEM_CONFIG_ENCRYPTION_KEY` を変えると、保存済みの API キーを読めなくなります。
+1.  1Password に項目を作り（例: 保管庫 `idobata` の `dev`）、次の 2 つの名前の欄を足して値を入れます。すでに動かしている環境では、**今の `.env` と同じ値**を入れてください。`SYSTEM_CONFIG_ENCRYPTION_KEY` を変えると、保存済みの API キーを読めなくなります。
     - `JWT_SECRET`: `openssl rand -hex 32` で作った値
     - `SYSTEM_CONFIG_ENCRYPTION_KEY`: `openssl rand -base64 32` で作った値
 
 2.  リポジトリの root に `op.env` を作り、値の置き場所を書きます（Git の管理からは外してあります）。
     ```bash
-    JWT_SECRET=op://Private/idobata/JWT_SECRET
-    SYSTEM_CONFIG_ENCRYPTION_KEY=op://Private/idobata/SYSTEM_CONFIG_ENCRYPTION_KEY
+    JWT_SECRET=op://idobata/dev/JWT_SECRET
+    SYSTEM_CONFIG_ENCRYPTION_KEY=op://idobata/dev/SYSTEM_CONFIG_ENCRYPTION_KEY
+    ```
+    置き場所は `op://保管庫/項目/欄の名前` です。`does not have a field` と出るときは、欄の名前が違います。次のコマンドで、値を出さずに置き場所の一覧を見られます。
+    ```bash
+    op item get dev --vault idobata --format json | grep '"reference"'
     ```
 
 3.  `.env` では、この 2 つを次のように書き換えます。ほかの変数は、そのままで構いません。
@@ -37,6 +41,20 @@ LLM の API キーは、もともと `.env` には書きません。1Password �
 
 `PYTHON_SERVICE_API_KEY` なども、同じように `op.env` と `.env` の両方に書けば渡せます。`ADMIN_BOOTSTRAP_TOKEN` は、最初の管理者を作るときだけ使って空に戻すので、いつもの手順で `.env` に書いて構いません。
 
+## サーバーで使うとき
+
+1Password のアプリが無いサーバーでは、[サービスアカウント](https://www.1password.dev/service-accounts/get-started)を使います。決めた保管庫だけを読める、サーバー用のアカウントです。
+
+1.  いどばた用の保管庫を作り、上の項目を入れます。最初からある `Private` などの保管庫は、サービスアカウントでは読めません。
+2.  1Password の Web の画面でサービスアカウントを作ります。使える保管庫はいどばた用の 1 つだけ、権限は読み取りだけにします。最後に出るトークンは一度しか表示されないので、自分用の保管庫に保存します。
+3.  サーバーのターミナルでトークンを渡してから、手順 4 のコマンドで起動します。
+    ```bash
+    # 実行してからトークンを貼り、Enter を押す（貼った文字は表示されません）
+    read -rs OP_SERVICE_ACCOUNT_TOKEN && export OP_SERVICE_ACCOUNT_TOKEN
+    ```
+
+トークンは、ターミナルを閉じると消えます。`.env` や `.bashrc` に書くと、秘密の値を平文で置くのと変わらなくなります。
+
 ## 注意
 
 - **`docker compose up` には、毎回 `op run` を付けてください。** 忘れると、`The "JWT_SECRET" variable is not set` という警告が出て、値が空のままコンテナが作り直されます。ログインや API キーの読み出しが失敗するので、`op run` を付けて起動し直してください。データは消えません。
@@ -45,11 +63,11 @@ LLM の API キーは、もともと `.env` には書きません。1Password �
 
 ## モデルの比較のスクリプト
 
-開発者向けの `scripts/modelEval/run.ts` は、OpenRouter のキーを環境変数で受け取ります。これも `op run` で渡せます。**実行のたびに、接続先の検証用 DB を空にします。** 詳しくは、スクリプトの冒頭を見てください。
+開発者向けの `scripts/modelEval/run.ts` は、OpenRouter のキーを環境変数で受け取ります。これも `op run` で渡せます。**実行のたびに、接続先の検証用 DB を空にします。** 詳しくは、スクリプトの冒頭を見てください。Docker の外で動かすので、先に Node.js を入れ、リポジトリの root で `npm ci` を実行しておきます。
 
 ```bash
 cd vision/idea-discussion/backend
 export MODEL_EVAL_MONGODB_URI=mongodb://localhost:27017/idobata_model_eval
-export OPENROUTER_EVAL_API_KEY=op://Private/openrouter-eval/credential   # 値ではなく、置き場所
+export OPENROUTER_EVAL_API_KEY=op://idobata/openrouter-eval/credential   # 値ではなく、置き場所
 op run -- npx tsx scripts/modelEval/run.ts --stage linking
 ```
