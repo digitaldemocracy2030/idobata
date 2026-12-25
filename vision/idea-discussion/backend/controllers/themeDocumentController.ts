@@ -468,7 +468,7 @@ export const updateThemeDocument = async (req: Request, res: Response) => {
         $set: { text, ...sourceGuideUpdate },
         $inc: { sourceGuideRevision: 1, textRevision: 1 },
       },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
     if (!updated) {
       return res.status(409).json({
@@ -675,7 +675,7 @@ export const updateThemeDocumentSourceGuide = async (
         $set: { sourceGuide, sourceGuideStatus: "ready" },
         $inc: { sourceGuideRevision: 1 },
       },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
     if (!updated) {
       return res.status(409).json({
@@ -773,7 +773,7 @@ export const regenerateThemeDocumentSourceGuide = async (
         $set: { sourceGuideStatus: "generating" },
         $inc: { sourceGuideRevision: 1 },
       },
-      { new: true }
+      { returnDocument: "after" }
     ).lean();
     if (!updated) {
       return res.status(409).json({
@@ -849,7 +849,7 @@ export const generateThemeDocumentSourceGuides = async (
           $set: { sourceGuideStatus: "generating" },
           $inc: { sourceGuideRevision: 1 },
         },
-        { new: true }
+        { returnDocument: "after" }
       ).lean();
       if (updated) {
         scheduleSourceGuideGeneration(toGenerationTarget(themeId, updated));
