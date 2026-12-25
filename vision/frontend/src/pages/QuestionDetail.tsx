@@ -245,6 +245,13 @@ const QuestionDetail = () => {
       !debateData?.axes?.length &&
       !debateData?.agreementPoints?.length &&
       !debateData?.disagreementPoints?.length;
+    // 作ったが、合意点も対立点も見つからなかったとき（意見が少ない、食い違いが無いなど）
+    const foundNoDebateTexts = debateData &&
+      isDebateEmpty && {
+        emptyTitle: "合意点や対立点は見つかっていません",
+        emptyDescription:
+          "AI が集まった意見を読みましたが、同じことを述べた意見や、食い違う意見は見つかりませんでした。",
+      };
     const isOpinionEmpty =
       !questionDetail.reportExample ||
       questionDetail.reportExample.issues?.length === 0;
@@ -490,6 +497,7 @@ const QuestionDetail = () => {
               }
               isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
+              {...foundNoDebateTexts}
               {...redactedReportTexts}
             >
               <DebatePointsContent debateData={questionDetail?.debateData} />

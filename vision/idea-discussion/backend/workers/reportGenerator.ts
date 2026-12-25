@@ -3,8 +3,13 @@
  *
  * 目的: 重要論点に関連する課題と解決策から市民向けレポートを生成し、DB に保存する。
  * 注意: レポートは上書きせずに版を重ねて保存する。
+ *       もとの意見の番号が無い項目は、保存する前に落とす（summarySources.ts）。
  */
 
+import {
+  REPORT_SOURCES_RULE,
+  SUMMARY_GROUNDING_RULE,
+} from "../constants/defaultPrompts.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -13,11 +18,12 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import { callLLM } from "../services/llmService.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
+import { numberOpinions, readSources } from "../services/summarySources.js";
 
 /** レポート生成 LLM レスポンスの型 */
 interface ReportLLMResponse {
   introduction?: string;
-  issues?: Array<{ title: string; description: string }>;
+  issues?: Array<{ title: string; description: string; sources?: unknown }>;
 }
 
 async function generateReportExample(questionId: string): Promise<void> {
@@ -67,12 +73,24 @@ async function generateReportExample(questionId: string): Promise<void> {
       .map((id) => solutions.find((s) => String(s._id) === id.toString()))
       .filter(Boolean);
 
-    const problemStatements = sortedProblems.map((p) => p?.statement);
-    const solutionStatements = sortedSolutions.map((s) => s?.statement);
+    const problemStatements = sortedProblems
+      .map((p) => p?.statement)
+      .filter((s): s is string => typeof s === "string");
+    const solutionStatements = sortedSolutions
+      .map((s) => s?.statement)
+      .filter((s): s is string => typeof s === "string");
 
     console.log(
       `[ReportGenerator] Found ${problemStatements.length} related problems and ${solutionStatements.length} related solutions, sorted by relevance.`
     );
+
+    const opinions = numberOpinions(problemStatements, solutionStatements);
+    if (opinions.ids.size === 0) {
+      console.warn(
+        `[ReportGenerator] Question ${questionId} has no linked opinions. Skipping report generation.`
+      );
+      return;
+    }
 
     // パイプライン設定からレポートステージのモデルとプロンプトを解決
     const themeId = question.themeId?.toString();
@@ -88,7 +106,11 @@ async function generateReportExample(questionId: string): Promise<void> {
     const messages = [
       {
         role: "system" as const,
-        content: reportPrompt,
+        content: `${reportPrompt}
+
+${SUMMARY_GROUNDING_RULE}
+
+${REPORT_SOURCES_RULE}`,
       },
       {
         role: "user" as const,
@@ -96,10 +118,10 @@ async function generateReportExample(questionId: string): Promise<void> {
 Question: ${question.questionText}
 
 Related Problems (sorted by relevance - higher items are more relevant to the question):
-${problemStatements.length > 0 ? problemStatements.map((p) => `- ${p}`).join("\n") : "- None provided"}
+${opinions.problems.join("\n") || "- None provided"}
 
 Related Solutions (sorted by relevance - higher items are more relevant to the question):
-${solutionStatements.length > 0 ? solutionStatements.map((s) => `- ${s}`).join("\n") : "- None provided"}
+${opinions.solutions.join("\n") || "- None provided"}
 
 Please provide the output as a JSON object with "introduction" and "issues" keys as described. When considering the problems and solutions, prioritize those listed at the top as they are more relevant to the question.`,
       },
@@ -124,14 +146,23 @@ Please provide the output as a JSON object with "introduction" and "issues" keys
         "Invalid response format from LLM for report example generation."
       );
     }
+    const groundedIssues = response.issues.filter(
+      (issue) => readSources(issue, opinions.ids).length > 0
+    );
+    if (groundedIssues.length === 0) {
+      throw new Error("Report example has no issue with a valid source");
+    }
     // 検証で絞り込んだ型（introduction・issues が必ずある）で返す
     const llmResponse = {
       introduction: response.introduction,
-      issues: response.issues,
+      issues: groundedIssues.map(({ title, description }) => ({
+        title,
+        description,
+      })),
     };
 
     console.log(
-      `[ReportGenerator] LLM generated report example with ${llmResponse.issues.length} issues`
+      `[ReportGenerator] Kept ${llmResponse.issues.length}/${response.issues.length} issues with valid sources`
     );
 
     // レポートは上書きせずに版を重ねて残しておく

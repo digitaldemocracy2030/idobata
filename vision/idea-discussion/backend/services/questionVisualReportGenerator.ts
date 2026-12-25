@@ -3,11 +3,15 @@
  *
  * 目的: 重要論点に関連する課題・解決策からグラフィックレコーディング風のHTMLレポートを生成・取得する。
  * 注意: パイプライン設定（visual_report ステージ）からモデルとプロンプトを解決し、
- *       プロンプトの後に論点と課題・解決策を付けて LLM を呼び出す。
+ *       プロンプトの後に、意見に無いことを書かせないルールと、論点と課題・解決策を付けて LLM を呼び出す。
  *       themeId が存在しない場合は pipelineStages.ts の既定値にフォールバックする。
  */
 
 import mongoose from "mongoose";
+import {
+  SUMMARY_GROUNDING_RULE,
+  VISUAL_QUOTE_RULE,
+} from "../constants/defaultPrompts.js";
 import { getPipelineStageById } from "../constants/pipelineStages.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
@@ -33,7 +37,7 @@ export async function getVisualReport(questionId: string) {
 /**
  * 指定した質問IDのビジュアルレポートを生成してDBに保存する
  * @param questionId - 重要論点の ID
- * @returns 新規作成したビジュアルレポートドキュメント
+ * @returns 新規作成したビジュアルレポートドキュメント。紐付いた意見が無ければ、作らずに undefined
  */
 export async function generateQuestionVisualReport(questionId: string) {
   try {
@@ -93,6 +97,13 @@ export async function generateQuestionVisualReport(questionId: string) {
       `[VisualReportGenerator] Found ${problemStatements.length} related problems and ${solutionStatements.length} related solutions, sorted by relevance.`
     );
 
+    if (problemStatements.length + solutionStatements.length === 0) {
+      console.warn(
+        `[VisualReportGenerator] Question ${questionId} has no linked opinions. Skipping visual report generation.`
+      );
+      return;
+    }
+
     const markdownContent = `
 # ${question.questionText}
 
@@ -119,6 +130,10 @@ ${solutionStatements.map((statement, index) => `${index + 1}. ${statement}`).joi
         };
     const visualPrompt = `
 ${visualInstructions}
+
+${SUMMARY_GROUNDING_RULE}
+
+${VISUAL_QUOTE_RULE}
 
 ## 変換する文章/記事
 ${markdownContent}
