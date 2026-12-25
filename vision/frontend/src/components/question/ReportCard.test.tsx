@@ -4,6 +4,7 @@
  * 目的: カードのダウンロードボタンで、そのカードのレポートだけを印刷にかけられることを検証する。
  *       - ボタンを押すと、カードに対応する印刷対象と設問（ファイル名に使う）で printReport を呼ぶこと
  *       - レポートが未生成（空の状態）のときは、ボタンを押せないこと
+ *       - 論点まとめ・意見まとめは、Markdown でコピー・保存でき、コピーの結果を知らせること（issue #217）
  *       - 印刷用CSSがカードを見分けられるよう、印刷対象と空の状態を属性で示すこと
  * 前提: printReport はモックする（jsdom には印刷がないため）。
  */
@@ -11,9 +12,18 @@ import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ printReport: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  printReport: vi.fn(),
+  copyText: vi.fn(),
+  saveMarkdownFile: vi.fn(),
+}));
 
 vi.mock("../../lib/printReport", () => ({ printReport: mocks.printReport }));
+vi.mock("../../lib/saveText", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/saveText")>()),
+  copyText: mocks.copyText,
+  saveMarkdownFile: mocks.saveMarkdownFile,
+}));
 
 import IllustrationReportCard from "./IllustrationReportCard";
 import ReportCard from "./ReportCard";
@@ -27,6 +37,8 @@ describe("生成されたレポートのカード", () => {
     document.body.appendChild(container);
     root = createRoot(container);
     mocks.printReport.mockReset();
+    mocks.copyText.mockReset();
+    mocks.saveMarkdownFile.mockReset();
   });
 
   afterEach(() => {
@@ -53,6 +65,7 @@ describe("生成されたレポートのカード", () => {
           downloadButtonText="PDFダウンロード"
           printSection="debate"
           printSubject="会議の時間"
+          markdown={undefined}
         >
           会議の時間を短くしたい人と、議論を尽くしたい人がいる
         </ReportCard>
@@ -77,6 +90,7 @@ describe("生成されたレポートのカード", () => {
           downloadButtonText="PDFダウンロード"
           printSection="opinion"
           printSubject="会議の時間"
+          markdown={undefined}
           isEmpty
         >
           表示されない内容
@@ -134,5 +148,67 @@ describe("生成されたレポートのカード", () => {
     });
 
     expect(findDownloadButton().disabled).toBe(true);
+  });
+
+  describe("Markdown のコピーと保存", () => {
+    const findButton = (label: string): HTMLButtonElement => {
+      const button = Array.from(container.querySelectorAll("button")).find(
+        (element) => element.textContent === label
+      );
+      if (!button) throw new Error(`「${label}」が描画されていません`);
+      return button;
+    };
+
+    const renderCard = (markdown: string | undefined) => {
+      act(() => {
+        root.render(
+          <ReportCard
+            title="論点まとめ"
+            downloadButtonText="PDFダウンロード"
+            printSection="debate"
+            printSubject="会議/時間"
+            markdown={markdown}
+            isEmpty={markdown === undefined}
+          >
+            本文
+          </ReportCard>
+        );
+      });
+    };
+
+    it.each([
+      [true, "コピーしました"],
+      [false, "コピーできませんでした。「Markdownで保存」を使ってください"],
+    ])("コピーの結果（%s）を知らせること", async (succeeded, message) => {
+      mocks.copyText.mockResolvedValue(succeeded);
+      renderCard("# 論点");
+
+      await act(async () => {
+        findButton("Markdownをコピー").click();
+      });
+
+      expect(mocks.copyText).toHaveBeenCalledWith("# 論点");
+      expect(container.querySelector("output")?.textContent).toBe(message);
+    });
+
+    it("保存すると、設問とレポート名をファイル名にすること", () => {
+      renderCard("# 論点");
+
+      act(() => {
+        findButton("Markdownで保存").click();
+      });
+
+      expect(mocks.saveMarkdownFile).toHaveBeenCalledWith(
+        "会議_時間_論点まとめ",
+        "# 論点"
+      );
+    });
+
+    it("レポートが未生成のときは、どちらも押せないこと", () => {
+      renderCard(undefined);
+
+      expect(findButton("Markdownをコピー").disabled).toBe(true);
+      expect(findButton("Markdownで保存").disabled).toBe(true);
+    });
   });
 });

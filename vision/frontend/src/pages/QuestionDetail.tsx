@@ -23,6 +23,11 @@ import {
 } from "../lib/opinionReaction";
 import { printReport } from "../lib/printReport";
 import { formatWithdrawalDate } from "../lib/questionWithdrawal";
+import {
+  type ReportSource,
+  buildDebateMarkdown,
+  buildOpinionMarkdown,
+} from "../lib/reportMarkdown";
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
 import { type MessageType, SystemMessage, SystemNotification } from "../types";
 
@@ -230,6 +235,13 @@ const QuestionDetail = () => {
       !questionDetail.reportExample ||
       questionDetail.reportExample.issues?.length === 0;
     const isIllustrationEmpty = !questionDetail.visualReport;
+
+    const reportSource: ReportSource = {
+      themeTitle: themeInfo?.theme?.title,
+      question: questionData.question,
+      url: `${window.location.origin}${location.pathname}`,
+      withdrawal,
+    };
 
     const breadcrumbItems = [
       { label: "テーマ一覧", href: "/themes" },
@@ -452,6 +464,11 @@ const QuestionDetail = () => {
               downloadButtonText="PDFダウンロード"
               printSection="debate"
               printSubject={questionTitle}
+              markdown={
+                isDebateEmpty
+                  ? undefined
+                  : buildDebateMarkdown(reportSource, debateData)
+              }
               isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
             >
@@ -464,6 +481,14 @@ const QuestionDetail = () => {
               downloadButtonText="PDFダウンロード"
               printSection="opinion"
               printSubject={questionTitle}
+              markdown={
+                isOpinionEmpty
+                  ? undefined
+                  : buildOpinionMarkdown(
+                      reportSource,
+                      questionDetail.reportExample
+                    )
+              }
               isEmpty={isOpinionEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたレポートが表示されるようになります。"
             >

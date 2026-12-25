@@ -2,14 +2,17 @@ import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
 import { type PrintSection, printReport } from "../../lib/printReport";
 import { DownloadButton } from "../ui";
+import ReportMarkdownButtons from "./ReportMarkdownButtons";
 
 interface ReportCardProps {
   title: string;
   downloadButtonText: string;
   /** このカードが表すレポート。ダウンロードボタンで、このレポートだけを印刷にかける */
   printSection: PrintSection;
-  /** レポートの設問（重要論点の見出しなど）。印刷したPDFの既定のファイル名に使う */
+  /** レポートの設問（重要論点の見出しなど）。保存するファイルの名前に使う */
   printSubject: string;
+  /** レポートの Markdown。コピーと保存に使う。未生成のときは undefined */
+  markdown: string | undefined;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -22,6 +25,7 @@ const ReportCard = ({
   downloadButtonText,
   printSection,
   printSubject,
+  markdown,
   children,
   className = "",
   isEmpty = false,
@@ -40,14 +44,26 @@ const ReportCard = ({
       data-print-section={printSection}
       data-print-empty={isEmpty || undefined}
     >
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
-        <h3 className="text-xl md:text-2xl font-bold text-gray-800">{title}</h3>
-        <DownloadButton
-          onClick={() => printReport(printSection, printSubject)}
-          disabled={isEmpty}
+      <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 mb-6">
+        <h3 className="shrink-0 text-xl md:text-2xl font-bold text-gray-800">
+          {title}
+        </h3>
+        <div
+          data-print-hide
+          className="flex flex-wrap items-center lg:justify-end gap-2"
         >
-          {downloadButtonText}
-        </DownloadButton>
+          <ReportMarkdownButtons
+            markdown={markdown}
+            subject={printSubject}
+            reportName={title}
+          />
+          <DownloadButton
+            onClick={() => printReport(printSection, printSubject)}
+            disabled={isEmpty}
+          >
+            {downloadButtonText}
+          </DownloadButton>
+        </div>
       </div>
 
       <div className="bg-white rounded-2xl p-4 md:p-8 relative">
