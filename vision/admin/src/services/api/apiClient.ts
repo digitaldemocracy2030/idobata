@@ -17,6 +17,7 @@ import type {
   LoginCredentials,
   LoginResponse,
   OpenRouterUsage,
+  OpinionReactionSummary,
   OtherOpinions,
   PipelineStageDefault,
   ProviderModels,
@@ -491,6 +492,20 @@ export class ApiClient {
       `/themes/${themeId}/detail`
     );
     return result.map((detail) => detail.otherOpinions);
+  }
+
+  /**
+   * 参加者の反応が付いた意見と件数を取得する（管理者用、Issue #275）
+   *
+   * @returns 意見の新しい順。反応が付いていない意見は含まない
+   */
+  async getOpinionReactions(
+    themeId: string
+  ): Promise<ApiResult<OpinionReactionSummary[]>> {
+    const result = await this.request<{ opinions: OpinionReactionSummary[] }>(
+      `/themes/${themeId}/opinion-reactions`
+    );
+    return result.map((response) => response.opinions);
   }
 
   /** テーマの「その他の意見」の生成を起動する（生成は非同期に行われる） */

@@ -1,4 +1,5 @@
 import express from "express";
+import { getOpinionReactions } from "../controllers/opinionReactionController.js";
 import {
   createTheme,
   deleteTheme,
@@ -40,6 +41,9 @@ router.get("/:themeId", optionalProtect, getThemeById);
 
 // テーマで使われるモデルと、それがどこで決まったか（Issue #568）
 router.get("/:themeId/model-settings", protect, admin, getThemeModelSettings);
+
+// 意見ごとの「私もそう思う」「自分の場合は少し違う」の件数は、管理者だけが取得できる（Issue #275）
+router.get("/:themeId/opinion-reactions", protect, admin, getOpinionReactions);
 
 router.get("/:themeId/detail", optionalProtect, getThemeDetail);
 

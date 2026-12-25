@@ -1,7 +1,7 @@
 /**
  * テーマ編集ページ
  *
- * テーマの内容を「設定」「AIパイプライン」「重要論点」「その他の意見」のタブに分けて表示する。
+ * テーマの内容を「設定」「AIパイプライン」「重要論点」「その他の意見」「意見への反応」のタブに分けて表示する。
  * 参考資料はテーマの内容の一部として「設定」タブに置く。
  * 選んだタブは URL のクエリ（?tab=）に残し、再読み込みやリンクの共有で同じタブを開けるようにする。
  * チャットスレッド一覧と分析ツール（埋め込み生成・ベクトル検索・クラスタリング）へのリンクはヘッダーに置く。
@@ -20,6 +20,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useProviderModels } from "../components/model/useProviderModels";
+import OpinionReactionsPanel from "../components/theme/OpinionReactionsPanel";
 import OtherOpinionsPanel from "../components/theme/OtherOpinionsPanel";
 import SharpQuestionsPanel from "../components/theme/SharpQuestionsPanel";
 import ThemeDocumentsPanel from "../components/theme/ThemeDocumentsPanel";
@@ -41,6 +42,7 @@ const THEME_EDIT_TABS = [
   { value: "pipeline", label: "AIパイプライン" },
   { value: "questions", label: "重要論点" },
   { value: "opinions", label: "その他の意見" },
+  { value: "reactions", label: "意見への反応" },
 ] as const;
 
 type ThemeEditTab = (typeof THEME_EDIT_TABS)[number]["value"];
@@ -208,6 +210,15 @@ const ThemeEdit: FC = () => {
           className="mt-6"
         >
           <OtherOpinionsPanel themeId={theme._id} />
+        </TabsContent>
+
+        <TabsContent
+          value="reactions"
+          forceMount
+          hidden={activeTab !== "reactions"}
+          className="mt-6"
+        >
+          <OpinionReactionsPanel themeId={theme._id} />
         </TabsContent>
       </Tabs>
     </div>

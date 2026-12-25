@@ -108,6 +108,20 @@ export interface OtherOpinions {
   groups: { summary: string }[];
 }
 
+/** 参加者の反応が付いた意見と、その件数（Issue #275） */
+export interface OpinionReactionSummary {
+  /** 意見の種類（otherOpinion は「その他の意見」の要約） */
+  type: "problem" | "solution" | "otherOpinion";
+  id: string;
+  statement: string;
+  /** 意見の作成日時（ISO 8601 文字列） */
+  createdAt: string;
+  /** 「私もそう思う」の件数。端末ごとに数えたもので、正確な人数ではない */
+  agreeCount: number;
+  /** 「自分の場合は少し違う」の件数。数え方は agreeCount と同じ */
+  differCount: number;
+}
+
 /**
  * テーマ設定の下書き・今の内容の形（タイトル・説明・タグ）（issue #201, #241）
  *
