@@ -3,6 +3,7 @@
  *
  * 目的: 管理者が文を伏せた論点（Issue #596）では API が論点の文を返さない。それでもページが落ちず、
  *       パンくずに伏せたことを出し、関連する意見を読めることを検証する。
+ *       また、取り下げた論点では会話を始められないため、反応のボタンを出さないことを検証する。
  * 前提: 詳細とテーマの取得はモックする。
  */
 import { act } from "react";
@@ -25,7 +26,13 @@ vi.mock("../hooks/useQuestionDetail", () => ({
           relevanceScore: 0.9,
         },
       ],
-      relatedSolutions: [],
+      relatedSolutions: [
+        {
+          _id: "solution-1",
+          statement: "議題ごとに時間を決める",
+          relevanceScore: 0.8,
+        },
+      ],
     },
     isLoading: false,
     error: null,
@@ -100,4 +107,37 @@ it("文を伏せた論点では、パンくずに伏せたことを出し、意�
     })
   ).toContain("この論点の文は、管理者が伏せました");
   expect(container.textContent).toContain("会議が長引いて結論が出ない");
+});
+
+/** 課題点・解決策のタブごとに、反応のボタンの数を数える */
+const countReactionButtons = () =>
+  ["課題点", "解決策"].map((tabLabel) => {
+    const buttons = () => [...container.querySelectorAll("button")];
+    act(() => {
+      buttons()
+        .find((button) => button.textContent?.startsWith(tabLabel))
+        ?.click();
+    });
+    return buttons().filter((button) =>
+      button.textContent?.includes("私もそう思う")
+    ).length;
+  });
+
+it("公開中の論点では、課題点と解決策に反応のボタンを出すこと", () => {
+  renderBreadcrumb({ questionText: "定例会議の時間をどう短くするか" });
+  expect(countReactionButtons()).toEqual([1, 1]);
+});
+
+it("取り下げた論点では、反応のボタンを出さず、意見は読めること", () => {
+  renderBreadcrumb({
+    questionText: "定例会議の時間をどう短くするか",
+    status: "withdrawn",
+    withdrawal: {
+      reason: "内容を見直すため",
+      withdrawnAt: "2026-12-01T01:00:00.000Z",
+    },
+  });
+  expect(container.textContent).toContain("会議が長引いて結論が出ない");
+  expect(countReactionButtons()).toEqual([0, 0]);
+  expect(container.textContent).toContain("議題ごとに時間を決める");
 });
