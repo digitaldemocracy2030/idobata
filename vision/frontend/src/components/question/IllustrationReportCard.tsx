@@ -71,9 +71,10 @@ const IllustrationReportCard = ({
         ) : (
           // Normal content
           <>
+            {/* 中身はこの枠より高い。上下中央にそろえると、閉じているときに題名のある上側が切れる */}
             <div
               data-print-expand
-              className={`${isExpanded ? "h-auto" : "h-[200px] md:h-[280px]"} overflow-hidden flex justify-center items-center`}
+              className={`${isExpanded ? "h-auto" : "h-[200px] md:h-[280px]"} overflow-hidden flex justify-center items-start`}
             >
               {children}
             </div>
