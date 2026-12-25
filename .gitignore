@@ -1,5 +1,6 @@
 .DS_Store
 .env
+op.env
 node_modules/
 commandResult.txt
 */**/package-lock.json
