@@ -47,6 +47,8 @@ const CommentsPage = () => {
   const themeDetail = isMockMode ? null : fetchedThemeDetail;
   // 終了したテーマでは対話を始められないため、反応ボタンを押せなくする（論点ページと同じ判定）
   const isCommentDisabled = themeDetail?.theme?.status === "closed";
+  // 取り下げた論点では新しい会話を受け付けないため、反応ボタンを出さない（論点ページと同じ扱い。Issue #593）
+  const isWithdrawn = questionDetail?.question?.status === "withdrawn";
   const mockQuestionData = {
     question: {
       _id: qId,
@@ -240,13 +242,16 @@ const CommentsPage = () => {
                     type="課題点"
                     relevance={issue.relevance || 0}
                     reactionDisabled={isCommentDisabled}
-                    onReact={(reaction) =>
-                      startChatFromOpinion(
-                        "problem",
-                        issue.id,
-                        issue.text,
-                        reaction
-                      )
+                    onReact={
+                      isWithdrawn
+                        ? undefined
+                        : (reaction) =>
+                            startChatFromOpinion(
+                              "problem",
+                              issue.id,
+                              issue.text,
+                              reaction
+                            )
                     }
                     isMine={issue.isMine}
                   />
@@ -258,13 +263,16 @@ const CommentsPage = () => {
                     type="解決策"
                     relevance={solution.relevance || 0}
                     reactionDisabled={isCommentDisabled}
-                    onReact={(reaction) =>
-                      startChatFromOpinion(
-                        "solution",
-                        solution.id,
-                        solution.text,
-                        reaction
-                      )
+                    onReact={
+                      isWithdrawn
+                        ? undefined
+                        : (reaction) =>
+                            startChatFromOpinion(
+                              "solution",
+                              solution.id,
+                              solution.text,
+                              reaction
+                            )
                     }
                     isMine={solution.isMine}
                   />
