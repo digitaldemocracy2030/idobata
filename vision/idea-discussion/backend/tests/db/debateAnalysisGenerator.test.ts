@@ -27,6 +27,7 @@ import DebateAnalysis from "../../models/DebateAnalysis.js";
 import Problem from "../../models/Problem.js";
 import QuestionLink from "../../models/QuestionLink.js";
 import SharpQuestion from "../../models/SharpQuestion.js";
+import Solution from "../../models/Solution.js";
 import {
   generateDebateAnalysis,
   getDebateAnalysis,
@@ -187,6 +188,38 @@ describe("論点まとめの生成", () => {
     expect(saved?.axes.map((axis) => axis.title)).toEqual(["会議の長さ"]);
     expect(saved?.agreementPoints).toEqual(["2 件が述べた"]);
     expect(saved?.disagreementPoints).toEqual([]);
+  });
+
+  it("1 件の課題と、それに応えた解決策だけの合意点は保存しない。対立点なら保存する", async () => {
+    const solution = await Solution.create({
+      statement: "会議を30分で区切る。",
+      themeId: new mongoose.Types.ObjectId(),
+      sourceType: "chat",
+      sourceOriginId: new mongoose.Types.ObjectId(),
+      originalSnippets: [],
+    });
+    await QuestionLink.create({
+      questionId: new mongoose.Types.ObjectId(questionId),
+      linkedItemId: solution._id,
+      linkedItemType: "solution",
+      linkedItemTypeModel: "Solution",
+      linkType: "answers_question",
+      relevanceScore: 0.9,
+    });
+    vi.mocked(callLLM).mockResolvedValue({
+      axes: [],
+      agreementPoints: [
+        { sources: ["P1", "S1"], text: "課題と、その解決策" },
+        { sources: ["P1", "P2", "S1"], text: "課題が 2 件" },
+      ],
+      disagreementPoints: [{ sources: ["P2", "S1"], text: "食い違い" }],
+    } as never);
+
+    await generateDebateAnalysis(questionId);
+
+    const saved = await getDebateAnalysis(questionId);
+    expect(saved?.agreementPoints).toEqual(["課題が 2 件"]);
+    expect(saved?.disagreementPoints).toEqual(["食い違い"]);
   });
 
   it("「[p1]」や「P1, P2」のように書かれた番号も読む", async () => {

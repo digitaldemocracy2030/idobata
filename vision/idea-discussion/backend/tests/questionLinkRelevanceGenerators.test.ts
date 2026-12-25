@@ -187,7 +187,7 @@ const generators = [
           options: [{ sources: ["S1"], label: "会社", description: SUMMARY }],
         },
       ],
-      agreementPoints: [{ sources: ["P1", "S1"], text: SUMMARY }],
+      agreementPoints: [],
       disagreementPoints: [],
     },
   },

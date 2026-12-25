@@ -42,7 +42,9 @@ const toArray = <T>(value: T[] | undefined): T[] =>
  * もとの意見が足りない項目を落とす
  *
  * - 対立軸: もとの意見がある選択肢だけを残す。選択肢が 2 つ以上残り、もとの意見が合わせて 2 件以上あるものだけを残す
- * - 合意点・対立点: もとの意見が 2 件以上あるものだけを残す
+ * - 合意点: 課題どうし、または解決策どうしで、もとの意見が 2 件以上あるものだけを残す。
+ *   1 件の課題と、それに応えた解決策は、同じ話から出ていることが多く、2 人が同じことを述べたとは言えないため
+ * - 対立点: もとの意見が 2 件以上あるものだけを残す
  * @throws 項目があるのに、実在する番号が 1 つも無いとき（番号を付ける指示が守られていない。空のまとめで前の版を隠さない）
  */
 function keepGroundedItems(
@@ -65,9 +67,18 @@ function keepGroundedItems(
     throw new Error("Debate analysis has no item with a valid source");
   }
 
-  const toPoints = (points: { text?: string; sources?: unknown }[]) =>
+  const hasEnoughSources = (sources: string[]) => sources.length >= MIN_SOURCES;
+  /** 課題どうし、または解決策どうしで足りているか */
+  const hasEnoughOfOneType = (sources: string[]) =>
+    ["P", "S"].some((type) =>
+      hasEnoughSources(sources.filter((id) => id.startsWith(type)))
+    );
+  const toPoints = (
+    points: { text?: string; sources?: unknown }[],
+    isEnough: (sources: string[]) => boolean
+  ) =>
     points
-      .filter((point) => readSources(point, ids).length >= MIN_SOURCES)
+      .filter((point) => isEnough(readSources(point, ids)))
       .map((point) => point.text)
       .filter((text): text is string => typeof text === "string" && !!text);
 
@@ -92,8 +103,8 @@ function keepGroundedItems(
           description,
         })),
       })),
-    agreementPoints: toPoints(agreements),
-    disagreementPoints: toPoints(disagreements),
+    agreementPoints: toPoints(agreements, hasEnoughOfOneType),
+    disagreementPoints: toPoints(disagreements, hasEnoughSources),
   };
 }
 
