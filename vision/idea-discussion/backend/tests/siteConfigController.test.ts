@@ -1,8 +1,8 @@
 /**
  * siteConfigController の更新処理のテスト
  *
- * 目的: サイト設定の更新（PUT /api/site-config）で、利用者画面のログイン必須設定（requireLogin）を
- *       保存できること、不正な値を拒否することを検証する。
+ * 目的: サイト設定の更新（PUT /api/site-config）で、利用者画面のログイン必須設定（requireLogin）と
+ *       AI のプロンプトとモデルの公開（showTransparency）を保存できること、不正な値を拒否することを検証する。
  * 前提: SiteConfig モデルはモックし、保存済みの設定を1件持つ状態を再現する。
  */
 import express from "express";
@@ -16,6 +16,7 @@ const store = vi.hoisted(() => {
       title: "みんなの意見交換の場",
       aboutMessage: "# このサイトについて",
       requireLogin: false,
+      showTransparency: true,
     },
   };
   const findOne = async () => {
@@ -26,6 +27,7 @@ const store = vi.hoisted(() => {
           title: doc.title,
           aboutMessage: doc.aboutMessage,
           requireLogin: doc.requireLogin,
+          showTransparency: doc.showTransparency,
         };
         return doc;
       },
@@ -52,6 +54,7 @@ describe("サイト設定の更新", () => {
       title: "みんなの意見交換の場",
       aboutMessage: "# このサイトについて",
       requireLogin: false,
+      showTransparency: true,
     };
   });
 
@@ -84,6 +87,7 @@ describe("サイト設定の更新", () => {
       title: "みんなの意見交換の場（第2期）",
       aboutMessage: "# このサイトについて",
       requireLogin: true,
+      showTransparency: true,
     });
   });
 
@@ -98,5 +102,33 @@ describe("サイト設定の更新", () => {
 
     expect(response.status).toBe(400);
     expect(store.state.saved.requireLogin).toBe(false);
+  });
+
+  test("showTransparency を送らなければ、公開の設定は変わらないこと", async () => {
+    // 前提: すでに OFF になっている
+    store.state.saved.showTransparency = false;
+
+    const response = await request(await listenOnLoopback(app))
+      .put("/api/site-config")
+      .send({ title: "みんなの意見交換の場（第2期）", aboutMessage: "" });
+
+    expect(response.status).toBe(200);
+    expect(store.state.saved.showTransparency).toBe(false);
+  });
+
+  test("showTransparency が真偽値でなければ 400 を返し、何も保存しないこと", async () => {
+    const before = { ...store.state.saved };
+
+    const response = await request(await listenOnLoopback(app))
+      .put("/api/site-config")
+      .send({
+        title: "別のサイト名",
+        aboutMessage: "",
+        requireLogin: true,
+        showTransparency: "false",
+      });
+
+    expect(response.status).toBe(400);
+    expect(store.state.saved).toEqual(before);
   });
 });
