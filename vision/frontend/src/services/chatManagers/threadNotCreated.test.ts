@@ -152,4 +152,29 @@ describe("QuestionChatManager の履歴の読み込み", () => {
       "650000000000000000000002"
     );
   });
+
+  it("読み込み中に破棄した場合は、履歴を表示せず、購読もしないこと", async () => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.getThreadByUserAndQuestion).mockResolvedValueOnce(
+      ok({
+        threadId: createdThreadId,
+        themeId: "650000000000000000000001",
+        questionId: "650000000000000000000002",
+        messages: [{ role: "user", content: "会議が長引きます" }],
+      }) as never
+    );
+    const onNewMessage = vi.fn();
+    const manager = new QuestionChatManager({
+      themeId: "650000000000000000000001",
+      questionId: "650000000000000000000002",
+      questionText: "定例会議の時間をどう短くするか",
+      userId: "uuid-営業部の佐藤さんの端末",
+      onNewMessage,
+    });
+    manager.cleanup();
+    await flushPromises();
+
+    expect(onNewMessage).not.toHaveBeenCalled();
+    expect(mocks.subscribeToThread).not.toHaveBeenCalled();
+  });
 });
