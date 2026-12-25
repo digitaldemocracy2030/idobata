@@ -3,7 +3,6 @@
 ## 重要なドキュメント
 
 - [プロジェクト概要](./README.md)
-- [プロジェクト状況](./project_status.md) (開発者向け)
 - [開発環境構築ガイド](./development-setup.md) (開発者向け、本ドキュメント)
 - [本番環境で動かす](./production-setup.md) (いどばたビジョンをホスティングする人向け)
 - [コントリビューションガイド](./CONTRIBUTING.md) (開発者向け)

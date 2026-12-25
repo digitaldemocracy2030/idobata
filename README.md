@@ -5,7 +5,6 @@
 ## 重要なドキュメント
 
 - [プロジェクト概要](./README.md) (本ドキュメント)
-- [プロジェクト状況](./docs/project_status.md) (開発者向け)
 - [開発環境構築ガイド](./docs/development-setup.md) (開発者向け)
 - [いどばたビジョンで会を開く](./docs/hosting-a-session.md) (ワークショップ、研修、授業などを開く人向け)
 - [本番環境で動かす](./docs/production-setup.md) (いどばたビジョンをホスティングする人向け)
