@@ -14,6 +14,8 @@ import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevanc
 import {
   activeQuestionCondition,
   isActiveQuestion,
+  isQuestionRedacted,
+  toParticipantRedaction,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
 import {
@@ -446,14 +448,19 @@ export const getThemeDetail = async (req: Request, res: Response) => {
     const themeQuestions = await SharpQuestion.find({ themeId });
     const keyQuestions = themeQuestions.filter(isActiveQuestion);
 
-    // 取り下げた論点は、論点の文・理由・日時だけを別に返す（issue #272, #593）
+    // 取り下げた論点は、論点の文・理由・日時だけを別に返す（issue #272, #593）。
+    // 文を伏せた論点（Issue #596）は、文と見出しの代わりに、伏せた理由と日時を返す
     const withdrawnQuestions = themeQuestions.flatMap((question) =>
       question.status === "withdrawn" && question.withdrawal
         ? [
             {
               _id: question._id,
-              tagLine: question.tagLine,
-              questionText: question.questionText,
+              ...(question.redaction && isQuestionRedacted(question)
+                ? { redaction: toParticipantRedaction(question.redaction) }
+                : {
+                    tagLine: question.tagLine,
+                    questionText: question.questionText,
+                  }),
               withdrawal: toParticipantWithdrawal(question.withdrawal),
             },
           ]

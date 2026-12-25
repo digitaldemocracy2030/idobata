@@ -422,6 +422,8 @@ export interface Question {
   status?: "draft" | "published" | "withdrawn";
   /** 取り下げの記録（issue #272）。取り下げた論点だけが持つ */
   withdrawal?: QuestionWithdrawal;
+  /** 文を伏せた記録（Issue #596）。restoredAt があれば、いまは伏せていない */
+  redaction?: QuestionRedaction;
   createdAt: string;
   updatedAt: string;
 }
@@ -489,6 +491,18 @@ interface QuestionWithdrawal {
   withdrawnAt: string;
   /** 取り下げた管理者の ID。テーマのインポートで取り込んだ論点では持たない */
   withdrawnBy?: string;
+}
+
+/** 取り下げた重要論点の文を伏せた記録（Issue #596）。管理者の ID は、インポートで取り込んだ論点では持たない */
+interface QuestionRedaction {
+  /** 管理者が書いた、伏せた理由（参加者にも表示される） */
+  reason: string;
+  /** 伏せた日時（ISO 8601 形式） */
+  redactedAt: string;
+  redactedBy?: string;
+  /** 元に戻した日時（ISO 8601 形式） */
+  restoredAt?: string;
+  restoredBy?: string;
 }
 
 /** 下書きをまとめて公開するときの、公開中の論点の扱い（add: 残して追加する / replace: 取り下げて入れ替える） */

@@ -11,6 +11,7 @@
  *     同じ理由でまとめて取り下げる（replace）かを選ぶ
  *   - まとめて破棄（discardDraftSet）: 下書きをすべて、ひもづくデータとともに削除する
  *   - 1件ずつの公開（publishDraftQuestion）・破棄（discardDraftQuestion）・取り下げ（withdrawActiveQuestion）
+ *   - 取り下げた論点の文を伏せる（redactWithdrawnQuestion）・元に戻す（restoreRedactedQuestion）（Issue #596）
  * 注意: これらの操作は、テーマに付ける操作中の印（questionSetLockedAt）で同時に走らせない。
  *       印を付けたままサーバーが止まった場合に備え、QUESTION_SET_LOCK_TTL_MS を過ぎた印は無いものとして扱う。
  *       Mongo のトランザクションは使えない（単体構成）ため、途中で失敗しても、もう一度実行すれば
@@ -357,6 +358,67 @@ export const withdrawActiveQuestion = (
         $set: {
           status: "withdrawn",
           withdrawal: { reason, withdrawnAt: new Date(), withdrawnBy },
+        },
+      }
+    );
+    return matchedCount === 0
+      ? explainUnmatchedQuestion(themeId, questionId)
+      : { kind: "done" };
+  });
+
+/**
+ * 取り下げた論点の文を、理由とともに伏せる（Issue #596）
+ *
+ * 注意: 文は消さず、参加者向けの API が返さなくなる（isQuestionRedacted）。取り下げの記録には触れない。
+ *       公開中・下書きの論点と、すでに伏せている論点は statusMismatch にする。
+ *       前に伏せて元に戻した記録があれば、新しい記録で置き換える。
+ * @param reason 伏せる理由（呼び出し側で長さを検証済み）。参加者に見せる
+ * @param redactedBy 操作する管理者の ID
+ */
+export const redactWithdrawnQuestion = (
+  themeId: string,
+  questionId: string,
+  reason: string,
+  redactedBy: Types.ObjectId
+): Promise<SingleQuestionResult> =>
+  withQuestionSetLock(themeId, async (): Promise<SingleQuestionResult> => {
+    const { matchedCount } = await SharpQuestion.updateOne(
+      {
+        _id: questionId,
+        themeId,
+        status: "withdrawn",
+        $or: [{ redaction: null }, { "redaction.restoredAt": { $ne: null } }],
+      },
+      { $set: { redaction: { reason, redactedAt: new Date(), redactedBy } } }
+    );
+    return matchedCount === 0
+      ? explainUnmatchedQuestion(themeId, questionId)
+      : { kind: "done" };
+  });
+
+/**
+ * 伏せた論点の文を、元に戻す（Issue #596）
+ *
+ * 注意: 論点は取り下げたまま。伏せた記録は消さず、戻した日時と管理者を足す。
+ * @param restoredBy 操作する管理者の ID
+ */
+export const restoreRedactedQuestion = (
+  themeId: string,
+  questionId: string,
+  restoredBy: Types.ObjectId
+): Promise<SingleQuestionResult> =>
+  withQuestionSetLock(themeId, async (): Promise<SingleQuestionResult> => {
+    const { matchedCount } = await SharpQuestion.updateOne(
+      {
+        _id: questionId,
+        themeId,
+        redaction: { $ne: null },
+        "redaction.restoredAt": null,
+      },
+      {
+        $set: {
+          "redaction.restoredAt": new Date(),
+          "redaction.restoredBy": restoredBy,
         },
       }
     );

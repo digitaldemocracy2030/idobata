@@ -5,7 +5,7 @@
  *       - 下書き: 削除できるため、生成中に削除されると生成物だけが残る（issue #276）。
  *         また、公開前の論点の内容が生成物を通じて参加者に見えることを防ぐ
  *       - 取り下げ: 取り下げた論点はレポート類の対象から外す。取り下げる前の生成物は記録として残す
- *       また、参加者に見せない論点（下書き）の生成物を返さない。
+ *       また、参加者に見せない論点（下書き）と、文を伏せた論点（Issue #596）の生成物を返さない。
  * 注意: 状態を持たない既存の論点は公開中として扱う（constants/questionStatuses.ts）。
  *       論点が見つからない場合は判定せずに次へ進め、後続の処理（404 等）に任せる。
  */
@@ -13,6 +13,7 @@ import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 import {
   isActiveQuestion,
+  isQuestionRedacted,
   isQuestionShownToParticipants,
 } from "../constants/questionStatuses.js";
 import SharpQuestion from "../models/SharpQuestion.js";
@@ -53,7 +54,8 @@ export const rejectGenerationForInactiveQuestion = async (
  * ルートパラメータ :questionId の論点を参加者に見せないなら、論点の生成物を 404 で返さない
  *
  * 目的: 論点の詳細（getQuestionDetails）と同じ規則を、論点を個別に返すほかの API にも当てる。
- *       下書きの論点は、存在しない論点と同じく扱う。
+ *       下書きの論点は、存在しない論点と同じく扱う。文を伏せた論点の生成物にも、元の文やその言い換えが
+ *       入っていることがあるため返さない（Issue #596）。
  * 注意: 管理者にも適用する（参加者向けの API であるため。管理者は管理画面の API で論点を確認する）。
  */
 export const hideOutputsOfQuestionNotShownToParticipants = async (
@@ -68,13 +70,16 @@ export const hideOutputsOfQuestionNotShownToParticipants = async (
   }
   try {
     const question = await SharpQuestion.findById(questionId)
-      .select("status")
+      .select("status redaction")
       .lean();
     if (question === null) {
       next();
       return;
     }
-    if (!isQuestionShownToParticipants(question)) {
+    if (
+      !isQuestionShownToParticipants(question) ||
+      isQuestionRedacted(question)
+    ) {
       res.status(404).json({ message: "Question not found" });
       return;
     }

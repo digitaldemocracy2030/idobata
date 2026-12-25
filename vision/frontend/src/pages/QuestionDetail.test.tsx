@@ -36,6 +36,8 @@ const mocks = vi.hoisted(() => ({
   floatingChatRendered: false,
   /** 見出し部分が受け取った論点の ID（「気になる」ボタンを出すかを決める） */
   promptQuestionId: undefined as string | undefined,
+  /** 見出し部分が受け取った説明の文（論点の文か、伏せた日付と理由） */
+  promptDescription: undefined as string | undefined,
 }));
 
 vi.mock("../hooks/useQuestionDetail", () => ({
@@ -82,8 +84,9 @@ vi.mock("../lib/printReport", () => ({ printReport: mocks.printReport }));
 vi.mock("../components/question/DebatePointsContent", () => ({
   default: () => null,
 }));
+// レポートのカードは、レポートが無いときの見出しだけを描画する
 vi.mock("../components/question/IllustrationReportCard", () => ({
-  default: () => null,
+  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
 }));
 vi.mock("../components/question/IllustrationSummaryContent", () => ({
   default: () => null,
@@ -91,14 +94,18 @@ vi.mock("../components/question/IllustrationSummaryContent", () => ({
 vi.mock("../components/question/OpinionSummaryContent", () => ({
   default: () => null,
 }));
-vi.mock("../components/question/ReportCard", () => ({ default: () => null }));
+vi.mock("../components/question/ReportCard", () => ({
+  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
+}));
 // 見出し部分は、受け取った重要論点の文への反応（onReact）を押せるボタンだけを描画する
 vi.mock("../components/question/ThemePromptSection", () => ({
   default: (props: {
+    themeDescription: string;
     questionId?: string;
     onReact?: (reaction: "agree" | "differ") => void;
   }) => {
     mocks.promptQuestionId = props.questionId;
+    mocks.promptDescription = props.themeDescription;
     return props.onReact ? (
       <button type="button" onClick={() => props.onReact?.("agree")}>
         重要論点に反応する
@@ -431,6 +438,47 @@ describe("QuestionDetail の取り下げた論点（issue #272）", () => {
     );
     expect(buttonLabels).not.toContain("重要論点に反応する");
     expect(buttonLabels).not.toContain("私もそう思う");
+  });
+
+  it("文を伏せた論点では、文が無い応答でもページを出し、伏せたこと・取り下げの理由・意見が読めること（Issue #596）", () => {
+    const detail = buildWithdrawnDetail();
+    const { _id, status, withdrawal, voteCount } = detail.question;
+    mocks.questionDetail = {
+      ...detail,
+      question: {
+        _id,
+        status,
+        withdrawal,
+        voteCount,
+        redaction: {
+          reason: "個人を特定できる内容が含まれていたため",
+          redactedAt: "2026-12-02T01:00:00.000Z",
+        },
+      },
+    };
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    // パンくずと、印刷した資料の見出し
+    expect(container.querySelector("nav")?.textContent).toContain(
+      "この論点の文は、管理者が伏せました"
+    );
+    expect(
+      container.querySelector("[data-print-header-question]")?.textContent
+    ).toBe("この論点の文は、管理者が伏せました");
+    expect(mocks.promptDescription).toBe(
+      "2026年12月2日に伏せました。理由: 個人を特定できる内容が含まれていたため"
+    );
+    // 3種類のレポートは「まだ生成されていません」ではなく、伏せたことを出す
+    expect(
+      [...container.querySelectorAll("h4")].map((title) => title.textContent)
+    ).toEqual(Array(3).fill("管理者が伏せました"));
+    expect(container.textContent).toContain(
+      "ほかの論点と内容が重なっているため"
+    );
+    expect(container.textContent).toContain("会議が長引いて結論が出ない");
+    expect(mocks.createdChatManagers).toBe(0);
   });
 
   it("公開中の論点では、これまでどおりチャットと「気になる」を出すこと", () => {

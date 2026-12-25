@@ -88,6 +88,25 @@ export interface IQuestionWithdrawal {
   withdrawnBy?: Types.ObjectId;
 }
 
+/**
+ * 取り下げた重要論点の文を伏せた記録（Issue #596）
+ *
+ * 注意: 元に戻しても記録は消さず、戻した日時と管理者を足す。restoredAt を持つ記録は、いまは伏せていない。
+ *       もう一度伏せると、新しい記録で置き換える
+ */
+export interface IQuestionRedaction {
+  /** 管理者が書いた、伏せた理由（参加者にも表示する） */
+  reason: string;
+  /** 伏せた日時 */
+  redactedAt: Date;
+  /** 伏せた管理者（AdminUser の ID）。参加者には表示しない。インポートで取り込んだ論点では持たない */
+  redactedBy?: Types.ObjectId;
+  /** 元に戻した日時 */
+  restoredAt?: Date;
+  /** 元に戻した管理者（AdminUser の ID）。インポートで取り込んだ論点では持たない */
+  restoredBy?: Types.ObjectId;
+}
+
 export interface ISharpQuestion extends BaseDocument {
   questionText: string;
   /**
@@ -99,6 +118,8 @@ export interface ISharpQuestion extends BaseDocument {
   deletionStartedAt?: Date;
   /** 取り下げの記録（issue #272）。status が withdrawn の論点だけが持つ */
   withdrawal?: IQuestionWithdrawal;
+  /** 文を伏せた記録（Issue #596）。いま伏せているかは isQuestionRedacted で判定する */
+  redaction?: IQuestionRedaction;
   tagLine?: string;
   tags: string[];
   sourceProblemIds: Types.ObjectId[];

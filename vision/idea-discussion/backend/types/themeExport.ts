@@ -187,6 +187,8 @@ export interface ExportSharpQuestion {
   status?: QuestionStatus;
   /** 取り下げの記録（issue #272）。取り下げた論点だけが持つ */
   withdrawal?: ExportQuestionWithdrawal;
+  /** 文を伏せた記録（Issue #596）。伏せたことのある論点だけが持つ。この項目より前に書き出したファイルには無い */
+  redaction?: ExportQuestionRedaction;
   createdAt: string;
   updatedAt: string;
 }
@@ -196,6 +198,16 @@ interface ExportQuestionWithdrawal {
   reason: string;
   withdrawnAt: string;
   withdrawnBy: null;
+}
+
+/** エクスポートされた、文を伏せた記録（管理者は、インポート先で再現できないため null に変換） */
+interface ExportQuestionRedaction {
+  reason: string;
+  redactedAt: string;
+  redactedBy: null;
+  /** 元に戻した日時。いまも伏せていれば null */
+  restoredAt: string | null;
+  restoredBy: null;
 }
 
 /** エクスポートされたパイプライン設定変更ログ（changedBy は null に変換） */
@@ -713,14 +725,29 @@ export function validateExportData(
   return ok(exportData);
 }
 
+/** 文を伏せた記録（Issue #596）が、理由と日時を正しく持つかを判定する */
+function isValidRedactionRecord(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const { reason, redactedAt, restoredAt } = value as Record<string, unknown>;
+  return (
+    typeof reason === "string" &&
+    reason.length > 0 &&
+    isDateString(redactedAt) &&
+    (restoredAt === undefined ||
+      restoredAt === null ||
+      isDateString(restoredAt))
+  );
+}
+
 /**
- * 重要論点の状態と取り下げの記録の形を検証する（issue #272）
+ * 重要論点の状態と、取り下げの記録・文を伏せた記録の形を検証する（issue #272, #596）
  *
  * @param sharpQuestions - エクスポートデータの sharpQuestions（配列であることは確認済み）
  * @returns 不正な論点があればその内容を示すエラー、無ければ null
  *
  * 注意: 状態の無い論点は、状態を加える前に書き出した以前の論点として受け付ける（公開中として取り込む）。
  *       取り下げた論点は、理由と取り下げた日時の記録を必ず持つ（取り込み先で参加者に表示するため）。
+ *       文を伏せた記録が壊れているときは取り込まない。無いものとして取り込むと、伏せた文が参加者に見えるため。
  */
 function findInvalidQuestionStatus(
   sharpQuestions: unknown
@@ -733,10 +760,18 @@ function findInvalidQuestionStatus(
         `重要論点の要素がオブジェクトではありません: ${String(question)}`
       );
     }
-    const { _exportId, status, withdrawal } = question as Record<
+    const { _exportId, status, withdrawal, redaction } = question as Record<
       string,
       unknown
     >;
+    if (
+      redaction !== undefined &&
+      (status !== "withdrawn" || !isValidRedactionRecord(redaction))
+    ) {
+      return new ExportValidationError(
+        `重要論点 ${String(_exportId)} の、文を伏せた記録が不正です`
+      );
+    }
     if (status === undefined) continue;
     if (!QUESTION_STATUSES.includes(status as QuestionStatus)) {
       return new ExportValidationError(

@@ -1,7 +1,7 @@
 /**
  * 質問コントローラー
  *
- * 目的: 重要論点の詳細取得・論点の公開・破棄・取り下げ（issue #293, #593）および各種レポート生成トリガーAPIを提供する。
+ * 目的: 重要論点の詳細取得・論点の公開・破棄・取り下げ（issue #293, #593）・文を伏せる操作（Issue #596）および各種レポート生成トリガーAPIを提供する。
  * 注意: 関連する課題・解決策には、リクエストした参加者（クエリの userId）自身の意見かどうかを isMine で付ける（issue #177）。
  */
 
@@ -11,7 +11,9 @@ import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevanc
 import {
   MAX_WITHDRAWAL_REASON_LENGTH,
   isActiveQuestion,
+  isQuestionRedacted,
   isQuestionShownToParticipants,
+  toParticipantRedaction,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
 import ChatThread from "../models/ChatThread.js";
@@ -31,12 +33,41 @@ import {
   discardDraftSet,
   publishDraftQuestion,
   publishDraftSet,
+  redactWithdrawnQuestion,
+  restoreRedactedQuestion,
   withdrawActiveQuestion,
 } from "../services/questionSetService.js";
 import { getVisualReport as getQuestionVisualReport } from "../services/questionVisualReportGenerator.js";
+import type { ISharpQuestion } from "../types/index.js";
 import { generateDebateAnalysisTask } from "../workers/debateAnalysisGenerator.js";
 import { generateReportExample } from "../workers/reportGenerator.js";
 import { generateVisualReport } from "../workers/visualReportGenerator.js";
+
+/**
+ * 論点を、参加者に返す形にする
+ *
+ * 注意: 取り下げの記録と伏せた記録は、参加者に見せてよい部分（理由・日時）だけを返す。
+ *       文を伏せた論点（Issue #596）は、返してよい項目だけを選んで返す。
+ *       論点に項目を足したときに、伏せた文が漏れないようにするため。
+ */
+const toParticipantQuestion = (question: ISharpQuestion) => {
+  const { redaction, withdrawal, ...rest } = question;
+  const publicWithdrawal = withdrawal
+    ? { withdrawal: toParticipantWithdrawal(withdrawal) }
+    : {};
+  if (redaction && isQuestionRedacted(question)) {
+    return {
+      _id: question._id,
+      themeId: question.themeId,
+      status: question.status,
+      createdAt: question.createdAt,
+      updatedAt: question.updatedAt,
+      ...publicWithdrawal,
+      redaction: toParticipantRedaction(redaction),
+    };
+  }
+  return { ...rest, ...publicWithdrawal };
+};
 
 // GET /api/themes/:themeId/questions/:questionId/details - 特定の質問の詳細を取得
 export const getQuestionDetails = async (req: Request, res: Response) => {
@@ -121,15 +152,21 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
       targetType: "question",
     });
 
-    const reportExample = await ReportExample.findOne({
-      questionId: questionId,
-    })
-      .sort({ version: -1 })
-      .lean();
+    // 文を伏せた論点（Issue #596）では、論点から作ったものも返さない。元の文やその言い換えが入っていることがあるため
+    const isRedacted = isQuestionRedacted(question);
+    const reportExample = isRedacted
+      ? null
+      : await ReportExample.findOne({
+          questionId: questionId,
+        })
+          .sort({ version: -1 })
+          .lean();
 
-    const visualReport = await getQuestionVisualReport(questionId);
+    const visualReport = isRedacted
+      ? null
+      : await getQuestionVisualReport(questionId);
 
-    const debateData = await getDebateAnalysis(questionId);
+    const debateData = isRedacted ? null : await getDebateAnalysis(questionId);
 
     // 対話参加人数と対話数を計算
     // 1. この質問に関連するProblemとSolutionのsourceOriginIdを取得
@@ -174,16 +211,8 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
     // 5. 対話数（オピニオンの数）= 関連するProblemとSolutionの総数
     const dialogueCount = relatedProblems.length + relatedSolutions.length;
 
-    const questionObject = question.toObject();
     res.status(200).json({
-      question: {
-        ...questionObject,
-        // 取り下げの記録は、参加者に見せてよい部分（理由・日時）だけを返す
-        ...(questionObject.withdrawal
-          ? { withdrawal: toParticipantWithdrawal(questionObject.withdrawal) }
-          : {}),
-        voteCount,
-      },
+      question: { ...toParticipantQuestion(question.toObject()), voteCount },
       relatedProblems,
       relatedSolutions,
       debateData,
@@ -484,7 +513,7 @@ export const getQuestionClusterMap = async (req: Request, res: Response) => {
 };
 
 /**
- * 取り下げの理由を、前後の空白を除いて検証する
+ * 取り下げの理由・文を伏せる理由を、前後の空白を除いて検証する
  *
  * @returns 指定が無ければ null、1〜MAX_WITHDRAWAL_REASON_LENGTH 文字の文字列なら理由、それ以外は undefined
  */
@@ -640,7 +669,7 @@ export const discardDraftQuestions = async (req: Request, res: Response) => {
 };
 
 /**
- * 論点を1件だけ操作し、結果を応答にする（公開・破棄・取り下げで共通。Issue #593）
+ * 論点を1件だけ操作し、結果を応答にする（公開・破棄・取り下げ・文を伏せる・元に戻すで共通。Issue #593, #596）
  *
  * 応答: 200 操作した / 400 ID の形式が不正 / 404 テーマか論点が無い /
  *       409 論点がその操作のできる状態でない、またはほかの操作が進行中 / 500 失敗した
@@ -751,5 +780,61 @@ export const withdrawQuestion = async (req: Request, res: Response) => {
         new mongoose.Types.ObjectId(String(adminId))
       ),
     "この論点は公開中ではありません。一覧を読み直してください。"
+  );
+};
+
+/**
+ * POST /api/themes/:themeId/questions/:questionId/redact - 取り下げた論点の文を伏せる（管理者用、Issue #596）
+ *
+ * 入力: ボディの redactionReason（必須。前後の空白を除いて1〜MAX_WITHDRAWAL_REASON_LENGTH 文字）。参加者にも見せる
+ * 注意: 公開中・下書きの論点は伏せられない（409）。公開中の論点は、先に取り下げる。
+ */
+export const redactQuestion = async (req: Request, res: Response) => {
+  const reason = parseWithdrawalReason(req.body?.redactionReason);
+  if (!reason) {
+    return res.status(400).json({
+      message: `論点の文を伏せる理由を1〜${MAX_WITHDRAWAL_REASON_LENGTH}文字で入力してください。`,
+    });
+  }
+  // protect・admin を通った後のため、管理者の ID は必ずある
+  const adminId = req.user?.id;
+  if (!adminId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
+  return respondToSingleQuestionOperation(
+    req,
+    res,
+    (themeId, questionId) =>
+      redactWithdrawnQuestion(
+        themeId,
+        questionId,
+        reason,
+        new mongoose.Types.ObjectId(String(adminId))
+      ),
+    "この論点は、取り下げ済みでないか、すでに文を伏せています。一覧を読み直してください。"
+  );
+};
+
+/**
+ * POST /api/themes/:themeId/questions/:questionId/restore - 伏せた論点の文を元に戻す（管理者用、Issue #596）
+ *
+ * 注意: 文が参加者にまた見えるようになる。論点は取り下げたまま。
+ */
+export const restoreQuestion = async (req: Request, res: Response) => {
+  // protect・admin を通った後のため、管理者の ID は必ずある
+  const adminId = req.user?.id;
+  if (!adminId) {
+    return res.status(401).json({ message: "Not authorized" });
+  }
+  return respondToSingleQuestionOperation(
+    req,
+    res,
+    (themeId, questionId) =>
+      restoreRedactedQuestion(
+        themeId,
+        questionId,
+        new mongoose.Types.ObjectId(String(adminId))
+      ),
+    "この論点の文は伏せられていません。一覧を読み直してください。"
   );
 };

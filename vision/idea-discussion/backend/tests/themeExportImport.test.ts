@@ -300,6 +300,50 @@ describe("validateExportData", () => {
       expect(legacy.isOk()).toBe(true);
     });
 
+    test("文を伏せた記録（Issue #596）は、理由と日時がそろった、取り下げた論点のものだけを受け付ける", () => {
+      const withdrawal = {
+        reason: "内容を見直すため",
+        withdrawnAt: "2026-12-01T01:00:00.000Z",
+        withdrawnBy: null,
+      };
+      const redaction = {
+        reason: "個人を特定できる内容が含まれていたため",
+        redactedAt: "2026-12-02T01:00:00.000Z",
+        redactedBy: null,
+        restoredAt: null,
+        restoredBy: null,
+      };
+      const isAccepted = (question: Record<string, unknown>) =>
+        validateExportData(
+          createDataWithQuestion({
+            status: "withdrawn",
+            withdrawal,
+            ...question,
+          })
+        ).isOk();
+
+      expect(isAccepted({ redaction })).toBe(true);
+      expect(
+        isAccepted({
+          redaction: { ...redaction, restoredAt: "2026-12-03T01:00:00.000Z" },
+        })
+      ).toBe(true);
+      // 壊れた記録を無いものとして取り込むと、伏せた文が参加者に見えるため、取り込まない
+      for (const broken of [
+        null,
+        {},
+        "伏せた",
+        { ...redaction, reason: "" },
+        { ...redaction, redactedAt: "いつか" },
+        { ...redaction, restoredAt: "いつか" },
+      ]) {
+        expect(isAccepted({ redaction: broken })).toBe(false);
+      }
+      for (const status of ["published", undefined]) {
+        expect(isAccepted({ status, redaction })).toBe(false);
+      }
+    });
+
     test("重要論点の要素が null なら、例外を投げずに err を返す（issue #283）", () => {
       const data = { ...createMinimalExportData(), sharpQuestions: [null] };
 

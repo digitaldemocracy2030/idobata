@@ -15,11 +15,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient } from "../services/api/apiClient";
 import { socketClient } from "../services/socket/socketClient";
-import type { Question, RelatedProblem, RelatedSolution } from "../types";
+import type {
+  Question,
+  QuestionRedaction,
+  RelatedProblem,
+  RelatedSolution,
+} from "../types";
 import { userIdManager } from "../utils/userIdManager";
 
 export interface QuestionDetailResponse {
-  question: Question & {
+  question: Omit<Question, "questionText"> & {
+    /** 管理者が文を伏せた論点（redaction を持つ）では、tagLine・tags とともに API が返さない（Issue #596） */
+    questionText?: string;
+    redaction?: QuestionRedaction;
     voteCount: number;
   };
   debateData: {

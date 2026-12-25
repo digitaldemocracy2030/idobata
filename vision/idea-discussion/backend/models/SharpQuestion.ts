@@ -25,6 +25,27 @@ const withdrawalSchema = new mongoose.Schema(
   { _id: false }
 );
 
+/** 取り下げた論点の文を伏せた記録（Issue #596）。元に戻しても消さず、戻した日時と管理者を足す */
+const redactionSchema = new mongoose.Schema(
+  {
+    reason: { type: String, required: true },
+    redactedAt: { type: Date, required: true },
+    // 管理者は、テーマのインポートで取り込んだ論点では持たない（withdrawnBy と同じ）
+    redactedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AdminUser",
+      required: false,
+    },
+    restoredAt: { type: Date, required: false },
+    restoredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AdminUser",
+      required: false,
+    },
+  },
+  { _id: false }
+);
+
 const sharpQuestionSchema = new mongoose.Schema<ISharpQuestion>(
   {
     questionText: {
@@ -49,6 +70,12 @@ const sharpQuestionSchema = new mongoose.Schema<ISharpQuestion>(
     withdrawal: {
       // 取り下げの記録（issue #272）。status が withdrawn の論点だけが持つ。取り下げ後も書き換えない
       type: withdrawalSchema,
+      required: false,
+    },
+    redaction: {
+      // 文を伏せた記録（Issue #596）。status が withdrawn の論点だけが持つ。
+      // 論点の文は消さずに残すため、参加者に返す前に isQuestionRedacted で確かめる（constants/questionStatuses.ts）
+      type: redactionSchema,
       required: false,
     },
     tagLine: {

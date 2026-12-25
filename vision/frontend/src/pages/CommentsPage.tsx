@@ -10,6 +10,7 @@ import type {
   OpinionReaction,
   PendingOpinionStart,
 } from "../lib/opinionReaction";
+import { REDACTED_QUESTION_TEXT } from "../lib/questionWithdrawal";
 
 const CommentsPage = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
@@ -142,7 +143,8 @@ const CommentsPage = () => {
         href: `/themes/${themeId}`,
       },
       {
-        label: currentQuestionDetail.question.questionText,
+        label:
+          currentQuestionDetail.question.questionText ?? REDACTED_QUESTION_TEXT,
         href: `/themes/${themeId}/questions/${qId}`,
       },
       {
