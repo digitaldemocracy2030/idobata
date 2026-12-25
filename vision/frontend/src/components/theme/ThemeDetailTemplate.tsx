@@ -266,6 +266,7 @@ const ThemeDetailTemplate = forwardRef<
                     : "text-neutral-700"
                 }`}
                 onClick={() => setActiveTab("issues")}
+                aria-pressed={activeTab === "issues"}
                 type="button"
               >
                 課題点 ({issues.length})
@@ -277,6 +278,7 @@ const ThemeDetailTemplate = forwardRef<
                     : "text-neutral-700"
                 }`}
                 onClick={() => setActiveTab("solutions")}
+                aria-pressed={activeTab === "solutions"}
                 type="button"
               >
                 解決策 ({solutions.length})

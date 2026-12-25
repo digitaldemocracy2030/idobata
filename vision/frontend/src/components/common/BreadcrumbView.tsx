@@ -20,7 +20,7 @@ export function BreadcrumbView({ items, homeHref = "/" }: BreadcrumbViewProps) {
   }
 
   return (
-    <nav className="text-left py-2" aria-label="Breadcrumb">
+    <nav className="text-left py-2" aria-label="パンくずリスト">
       <div className="inline text-sm leading-[1.5] tracking-[0.03em]">
         {/* ホームアイコン + "トップ" */}
         <Link
