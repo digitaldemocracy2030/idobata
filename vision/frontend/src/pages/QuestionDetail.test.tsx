@@ -516,6 +516,15 @@ describe("QuestionDetail の「すべてダウンロード」", () => {
     expect(mocks.printReport).not.toHaveBeenCalled();
   });
 
+  it("論点まとめの中身がすべて空なら、生成されていないときと同じく押せないこと", () => {
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: { axes: [], agreementPoints: [], disagreementPoints: [] },
+    };
+
+    expect(renderAndFindDownloadAllButton().disabled).toBe(true);
+  });
+
   it("印刷した資料の冒頭に載せる見出しに、テーマ名と設問を書くこと", () => {
     mocks.questionDetail = buildDetail([]);
 
