@@ -4,7 +4,10 @@
  * 目的: 参加者が読みやすい文を作らせるための、次の指示を検証する。
  *       - チャットからの抽出: 1件の文を 120 字以内にし、発言者を「ユーザー」と書かない
  *       - 重要論点の生成: 「詳しく書く」指示をやめ、文字数の指定（50〜100 文字）とそろえる。
- *         理想像の妥当性を問う質問で、極端な理想像を立てない
+ *         理想像を極端な状態にしない
+ *       - 重要論点の生成（LLM 方式）: 「〜は望ましいだろうか？」型を作らせず、すべて「どうすれば〜できるだろうか？」の形にする
+ *         （重要論点は賛否を集める道具ではなく、参加者に考えを広げてもらう入口であるため）
+ *         個数は多くて6個とし、話題が少ないときに数をそろえさせない
  *       - インポートからの抽出: 既定の指針の例に、投稿に書かれていない場や経緯を示さない（issue #224）
  * 前提: 観測するのは、モックした LLM（callLLM）が受け取るメッセージの内容である。
  *       DB・リンキング・Socket はモックしている。
@@ -147,6 +150,25 @@ describe("重要論点の生成", () => {
 
     expect(defaultPrompt).not.toContain("詳細に記述");
     expect(defaultPrompt).toContain("極端");
+  });
+
+  test("既定のプロンプトで、賛否を問う「〜は望ましいだろうか？」型を作らせず、「どうすれば〜できるだろうか？」の形で問わせること", () => {
+    const defaultPrompt =
+      getPipelineStageById("question_generation")?.defaultPrompt ?? "";
+
+    expect(defaultPrompt).not.toContain("望ましいだろうか？」という形式");
+    expect(defaultPrompt).toContain("どうすれば〜できるだろうか？");
+    expect(defaultPrompt).toContain("賛否の二択にしない");
+  });
+
+  test("既定のプロンプトで、話題が少ないときに6個にそろえさせないこと", () => {
+    // 理由: 個数を固定すると、似た論点や、意見に無い問題の論点で数を埋めることがあるため
+    const defaultPrompt =
+      getPipelineStageById("question_generation")?.defaultPrompt ?? "";
+
+    expect(defaultPrompt).not.toContain("6個の質問を生成すること");
+    expect(defaultPrompt).toContain("1〜6個");
+    expect(defaultPrompt).toContain("課題に書かれていない問題");
   });
 });
 

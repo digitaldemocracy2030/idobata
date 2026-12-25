@@ -120,8 +120,8 @@ function compareWithGold(
   };
 }
 
-/** 重要論点生成のプロンプト（constants/pipelineStages.ts）が求める件数 */
-const EXPECTED_QUESTION_COUNT = 6;
+/** 重要論点生成のプロンプト（constants/pipelineStages.ts）が求める件数の範囲 */
+const QUESTION_COUNT_RANGE = { min: 1, max: 6 } as const;
 /** 論点の文字数の範囲（プロンプトの「50-100文字」） */
 const QUESTION_LENGTH_RANGE = { min: 50, max: 100 } as const;
 /** タグの文字数の範囲（プロンプトの「2-7文字」） */
@@ -144,9 +144,12 @@ export function checkGeneratedQuestions(questions: GeneratedQuestion[]): {
   issues: string[];
 } {
   const issues: string[] = [];
-  if (questions.length !== EXPECTED_QUESTION_COUNT) {
+  if (
+    questions.length < QUESTION_COUNT_RANGE.min ||
+    questions.length > QUESTION_COUNT_RANGE.max
+  ) {
     issues.push(
-      `論点の件数が ${EXPECTED_QUESTION_COUNT} 件ではありません（${questions.length}件）`
+      `論点の件数が ${QUESTION_COUNT_RANGE.min}〜${QUESTION_COUNT_RANGE.max} 件の範囲外です（${questions.length}件）`
     );
   }
 
