@@ -6,7 +6,7 @@
  *       新しいルートを足したときに、認証を付け忘れると落ちる。
  * 内容:
  *   - 書き込み（GET 以外）は、参加者の操作とログイン・初期化（PUBLIC_WRITES）を除き、管理者に限る
- *   - 読み出しでも費用がかかるもの（ADMIN_READS）は管理者に限る
+ *   - 読み出しでも、費用がかかるものと参加者に見せない件数（ADMIN_READS）は管理者に限る
  *   - protect より前に置いてよいのは、本文を読むだけの処理（ALLOWED_BEFORE_PROTECT）に限る。
  *     本体の処理が認証より前に置かれると、admin の後に関数があっても認証のない要求で本体が動くため
  * 注意:
@@ -81,9 +81,10 @@ const PUBLIC_WRITES = new Set<string>([
   "POST /api/users/:userId/profile-image",
 ]);
 
-/** 読み出しでも費用がかかるので管理者に限るもの */
+/** 読み出しでも、費用がかかる・参加者に見せないので管理者に限るもの */
 const ADMIN_READS = new Set<string>([
   "GET /api/themes/:themeId/search",
+  "GET /api/themes/:themeId/opinion-reactions",
   "GET /api/questions/:questionId/search",
 ]);
 

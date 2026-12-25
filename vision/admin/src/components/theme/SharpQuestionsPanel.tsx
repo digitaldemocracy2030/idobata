@@ -3,7 +3,7 @@
  *
  * テーマ編集ページの「重要論点」タブに表示する。重要論点の生成と一覧表示、
  * 論点ごとのイラストまとめ・論点まとめ・市民意見レポートの生成を行う。
- * 一覧には論点ごとの「気になる」の数（issue #178）も表示する。
+ * 一覧には論点ごとの「気になる」の数（issue #178）も表示し、多い順に並べ替えられる（Issue #275）。
  * 会を開く人が、生成した論点を確かめ、選んで公開・追加・取り下げできる（Issue #593）。恣意的に選ばれる心配には、
  * 選べなくするのではなく、取り下げた論点を理由とともに参加者に見せることで応える。
  * - 生成した論点は下書きになり、参加者には表示されない（issue #272）。下書きがある状態で生成すると
@@ -253,6 +253,8 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     null
   );
   const [likeCountsError, setLikeCountsError] = useState<string | null>(null);
+  // 一覧を「気になる」の多い順に並べるか（Issue #275）。既定は API が返す順
+  const [isSortedByLikes, setIsSortedByLikes] = useState(false);
   // 最新の読み込み（論点一覧と「気になる」の数）の番号。古い読み込みの応答で、新しい結果を上書きしないために使う
   const latestLoadRequestRef = useRef(0);
   // 表示中のテーマ。生成の応答が届いた時点で、別のテーマに切り替わっていないかを確かめるために使う
@@ -337,6 +339,15 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     }
     setLikeCounts(result.value);
   };
+
+  /** 実際に「気になる」の多い順で並べているか。数が無いときは、選んでいても既定の順にする */
+  const isLikesOrderApplied = isSortedByLikes && likeCounts !== null;
+  /** 一覧に出す順の論点。「気になる」の数が同じ論点は、既定の順のまま並べる */
+  const sortedQuestions = isLikesOrderApplied
+    ? [...questions].sort(
+        (a, b) => (likeCounts[b._id] ?? 0) - (likeCounts[a._id] ?? 0)
+      )
+    : questions;
 
   /** 一覧にある下書きの論点の数（作り直すと、新しい論点に置き換わる） */
   const draftQuestionCount = questions.filter(isDraftQuestion).length;
@@ -915,6 +926,20 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
             {likeCountsError}
           </p>
         )}
+        {questions.length > 0 && (
+          <label className="block mb-4 text-sm">
+            並べ替え
+            <select
+              value={isLikesOrderApplied ? "likes" : "default"}
+              onChange={(e) => setIsSortedByLikes(e.target.value === "likes")}
+              disabled={likeCounts === null}
+              className="ml-2 px-3 py-2 border border-input rounded text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+            >
+              <option value="default">作成日時の新しい順</option>
+              <option value="likes">「気になる」の多い順</option>
+            </select>
+          </label>
+        )}
         {isLoadingQuestions ? (
           <div className="flex items-center justify-center p-8">
             <div className="animate-pulse-slow flex space-x-2">
@@ -973,7 +998,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="bg-background divide-y divide-border">
-                {questions.map((question) => (
+                {sortedQuestions.map((question) => (
                   <tr
                     key={question._id}
                     className={`hover:bg-muted/50 cursor-pointer ${selectedQuestionId === question._id ? "bg-muted/30" : ""}`}

@@ -5,6 +5,7 @@
  *   「気になる」の数（issue #178）: 管理者が、どの重要論点に「気になる」が集まったかを把握できることを検証する。
  *       - 論点ごとに「気になる」の数を表示すること（付いていない論点は 0）
  *       - 数の読み込みに失敗したときは、0 と誤解させずにエラーを表示すること
+ *       - 「気になる」の多い順に並べ替えられること。既定の順は変えないこと（Issue #275）
  *   論点ごとの生成ボタン（issue #227）: 押したボタンの論点について生成することを検証する。
  *       - 「イラストまとめ」は、選択中の行に関係なく、押した行の論点について生成すること
  *       - 行の中のボタンは、キーボード（Enter）でも押せること
@@ -266,6 +267,58 @@ describe("SharpQuestionsPanel の重要論点一覧の「気になる」", () =>
     ).toBeInTheDocument();
     const workStyleRow = await findQuestionRow("在宅と出社の両立");
     expect(within(workStyleRow).queryByText("0")).not.toBeInTheDocument();
+    // 検証: 数が無いので、数での並べ替えは選べない
+    expect(screen.getByLabelText("並べ替え")).toBeDisabled();
+  });
+
+  test("「気になる」の多い順に並べ替え、既定の順に戻せる", async () => {
+    // 前提: API が返す順（在宅と出社、評価）と、「気になる」の多い順が逆になっている
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(
+      ok({ [workStyleQuestion._id]: 2, [evaluationQuestion._id]: 10 })
+    );
+    const user = userEvent.setup();
+    renderPanel();
+    /** 一覧の論点の見出しを、上から順に集める */
+    const listedTagLines = () =>
+      screen
+        .getAllByText(/^(在宅と出社の両立|評価への納得感)$/)
+        .map((element) => element.textContent);
+    const sortSelect = await screen.findByLabelText("並べ替え");
+    await waitFor(() => expect(sortSelect).toBeEnabled());
+
+    // 検証: 最初は API が返した順のまま
+    expect(listedTagLines()).toEqual(["在宅と出社の両立", "評価への納得感"]);
+
+    await user.selectOptions(sortSelect, "「気になる」の多い順");
+    expect(listedTagLines()).toEqual(["評価への納得感", "在宅と出社の両立"]);
+
+    await user.selectOptions(sortSelect, "作成日時の新しい順");
+    expect(listedTagLines()).toEqual(["在宅と出社の両立", "評価への納得感"]);
+  });
+
+  test("「気になる」の多い順を選んだ後の読み直しで数を読めなければ、既定の順に戻り、選択の表示もそれに合わせる", async () => {
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValueOnce(
+      ok({ [workStyleQuestion._id]: 2, [evaluationQuestion._id]: 10 })
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderPanel();
+    const sortSelect = await screen.findByLabelText("並べ替え");
+    await waitFor(() => expect(sortSelect).toBeEnabled());
+    await user.selectOptions(sortSelect, "「気になる」の多い順");
+    expect(sortSelect).toHaveDisplayValue("「気になる」の多い順");
+
+    // 前提: テーマを切り替えて読み直し、今度は数の読み込みに失敗する
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValueOnce(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+    rerender(
+      <MemoryRouter>
+        <SharpQuestionsPanel themeId="650000000000000000000002" />
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(sortSelect).toBeDisabled());
+    expect(sortSelect).toHaveDisplayValue("作成日時の新しい順");
   });
 });
 
