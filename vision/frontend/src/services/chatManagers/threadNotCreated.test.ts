@@ -44,6 +44,7 @@ vi.mock("../../services/socket/socketClient", () => ({
   },
 }));
 
+import { apiClient } from "../../services/api/apiClient";
 import { QuestionChatManager } from "./QuestionChatManager";
 import { ThemeDetailChatManager } from "./ThemeDetailChatManager";
 
@@ -137,3 +138,43 @@ describe.each(cases)(
     });
   }
 );
+
+describe("QuestionChatManager の履歴の読み込み", () => {
+  // サーバーは、テーマに属さない論点の会話を返さない。取得に失敗すると、前の会話が消えて見える
+  it("論点が属するテーマの ID を渡すこと", async () => {
+    vi.clearAllMocks();
+    cases[1][1]();
+    await flushPromises();
+
+    expect(apiClient.getThreadByUserAndQuestion).toHaveBeenCalledWith(
+      "uuid-営業部の佐藤さんの端末",
+      "650000000000000000000001",
+      "650000000000000000000002"
+    );
+  });
+
+  it("読み込み中に破棄した場合は、履歴を表示せず、購読もしないこと", async () => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.getThreadByUserAndQuestion).mockResolvedValueOnce(
+      ok({
+        threadId: createdThreadId,
+        themeId: "650000000000000000000001",
+        questionId: "650000000000000000000002",
+        messages: [{ role: "user", content: "会議が長引きます" }],
+      }) as never
+    );
+    const onNewMessage = vi.fn();
+    const manager = new QuestionChatManager({
+      themeId: "650000000000000000000001",
+      questionId: "650000000000000000000002",
+      questionText: "定例会議の時間をどう短くするか",
+      userId: "uuid-営業部の佐藤さんの端末",
+      onNewMessage,
+    });
+    manager.cleanup();
+    await flushPromises();
+
+    expect(onNewMessage).not.toHaveBeenCalled();
+    expect(mocks.subscribeToThread).not.toHaveBeenCalled();
+  });
+});

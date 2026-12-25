@@ -554,8 +554,13 @@ export class ApiClient {
     );
   }
 
+  /**
+   * 参加者の、論点ごとの会話を取得する
+   * 注意: サーバーは、論点が themeId のテーマに属さないと 404 を返す
+   */
   async getThreadByUserAndQuestion(
     userId: string,
+    themeId: string,
     questionId: string
   ): Promise<
     HttpResult<{
@@ -565,7 +570,7 @@ export class ApiClient {
       themeId: string;
     }>
   > {
-    const url = `/themes/any/chat/thread-by-question?userId=${encodeURIComponent(userId)}&questionId=${encodeURIComponent(questionId)}`;
+    const url = `/themes/${themeId}/chat/thread-by-question?userId=${encodeURIComponent(userId)}&questionId=${encodeURIComponent(questionId)}`;
 
     return this.withRetry(() =>
       this.httpClient.get<{

@@ -38,6 +38,22 @@ describe("apiClient.getQuestionDetails", () => {
   });
 });
 
+describe("apiClient.getThreadByUserAndQuestion", () => {
+  beforeEach(() => {
+    mocks.get.mockReset();
+    mocks.get.mockResolvedValue(ok({}));
+  });
+
+  // サーバーは、URL のテーマに属さない論点の会話を返さない
+  it("論点が属するテーマの URL から取得すること", async () => {
+    await apiClient.getThreadByUserAndQuestion(userId, themeId, questionId);
+
+    expect(mocks.get).toHaveBeenCalledWith(
+      `/themes/${themeId}/chat/thread-by-question?userId=${encodeURIComponent(userId)}&questionId=${questionId}`
+    );
+  });
+});
+
 describe("apiClient.getThemeDetail", () => {
   beforeEach(() => {
     mocks.get.mockReset();

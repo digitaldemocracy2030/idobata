@@ -58,10 +58,11 @@ export class QuestionChatManager {
 
     this.initialHistoryLoad = this.loadChatHistory();
     this.initialHistoryLoad.then(() => {
+      if (this.isDisposed) return;
       if (this.threadId) {
         this.subscribeToExtraction();
       }
-      if (!this.isDisposed) options.onHistoryLoaded?.();
+      options.onHistoryLoaded?.();
     });
   }
 
@@ -320,8 +321,11 @@ export class QuestionChatManager {
 
       const result = await apiClient.getThreadByUserAndQuestion(
         this.userId,
+        this.themeId,
         this.questionId
       );
+      // 読み込み中にページを離れた場合は、履歴の表示も購読もしない
+      if (this.isDisposed) return;
 
       if (!result.isOk()) {
         console.error("Error loading chat history:", result.error);
