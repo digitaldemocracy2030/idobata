@@ -14,7 +14,7 @@ ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build --workspace=idobata-frontend && npm run build --workspace=admin
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30-alpine
 COPY deploy/vision/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/vision/frontend/dist /usr/share/nginx/frontend
 COPY --from=build /app/vision/admin/dist /usr/share/nginx/admin
