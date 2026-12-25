@@ -27,6 +27,9 @@
  *       - テーマを切り替えたら確認ダイアログを閉じ、前のテーマの応答を反映しないこと
  *   1件ずつの公開・破棄・取り下げ（Issue #593）: 選んだ論点だけを、確認してから操作できることを検証する。
  *       - 取り下げは、理由を書くまで押せないこと
+ *   取り下げた論点の文を伏せる・元に戻す（Issue #596）: 伏せる前に、見えなくなるものと見えたままのものを伝えることを検証する。
+ *       - 伏せるのは、理由を書くまで押せないこと。理由に伏せたい内容を書かないよう伝えること
+ *       - 伏せた論点には、伏せた日付と理由・元に戻すボタンを出し、文は一覧に残すこと
  *   生成方法の選択（issue #296）: テーマごとに重要論点の生成方法を選び、テーマに保存できることを検証する。
  *       - テーマに保存した方式（選んでいなければ LLM 方式）を選んだ状態で表示すること
  *       - 方式を変えるとテーマに保存し、保存が終わるまで生成ボタンを押せないこと（前の方式で作り直さないため）
@@ -72,6 +75,8 @@ vi.mock("../../services/api/apiClient", () => ({
     publishQuestion: vi.fn(),
     discardQuestion: vi.fn(),
     withdrawQuestion: vi.fn(),
+    redactQuestion: vi.fn(),
+    restoreQuestion: vi.fn(),
     updateTheme: vi.fn(),
   },
 }));
@@ -1234,6 +1239,99 @@ describe("SharpQuestionsPanel の1件ずつの公開・破棄・取り下げ（I
 
     expect(
       await dialog.findByText(/この論点は下書きではありません/)
+    ).toBeInTheDocument();
+  });
+});
+
+describe("SharpQuestionsPanel の取り下げた論点の文を伏せる操作（Issue #596）", () => {
+  const withdrawnQuestion: Question = {
+    ...evaluationQuestion,
+    status: "withdrawn",
+    withdrawal: {
+      reason: "内容を見直すため",
+      withdrawnAt: "2026-12-01T01:00:00.000Z",
+    },
+  };
+  const redaction = {
+    reason: "個人を特定できる内容が含まれていたため",
+    // 日本時間の 2026年12月2日 10時
+    redactedAt: "2026-12-02T01:00:00.000Z",
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(ok({}));
+    const done = ok({ message: "Question updated successfully" });
+    vi.mocked(apiClient.redactQuestion).mockResolvedValue(done);
+    vi.mocked(apiClient.restoreQuestion).mockResolvedValue(done);
+  });
+
+  const renderWith = async (question: Question) => {
+    vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(ok([question]));
+    const user = userEvent.setup();
+    renderPanel();
+    const row = within(await findQuestionRow("評価への納得感"));
+    return { user, row };
+  };
+
+  test("理由を書くまで伏せられず、理由に伏せたい内容を書かないよう伝える", async () => {
+    const { user, row } = await renderWith(withdrawnQuestion);
+    await user.click(
+      row.getByRole("button", { name: "「評価への納得感」の文を伏せる" })
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByText(/伏せたい内容は書かないでください/)
+    ).toBeInTheDocument();
+    const confirm = dialog.getByRole("button", { name: "文を伏せる" });
+    expect(confirm).toBeDisabled();
+
+    await user.type(
+      dialog.getByLabelText("伏せる理由"),
+      ` ${redaction.reason} `
+    );
+    await user.click(confirm);
+
+    expect(apiClient.redactQuestion).toHaveBeenCalledWith(
+      theme._id,
+      withdrawnQuestion._id,
+      redaction.reason
+    );
+    expect(
+      await screen.findByText("「評価への納得感」の文を伏せました。")
+    ).toBeInTheDocument();
+    expect(apiClient.getQuestionsByTheme).toHaveBeenCalledTimes(2);
+  });
+
+  test("伏せた論点には、文を残したまま、伏せた日付と理由を出し、元に戻せる", async () => {
+    const { user, row } = await renderWith({ ...withdrawnQuestion, redaction });
+    expect(row.getByText(evaluationQuestion.questionText)).toBeInTheDocument();
+    expect(row.getByText("文を伏せています")).toBeInTheDocument();
+    expect(row.getByText(/2026年12月2日/)).toHaveTextContent(redaction.reason);
+    expect(row.queryByRole("button", { name: /文を伏せる/ })).toBeNull();
+
+    await user.click(
+      row.getByRole("button", { name: "「評価への納得感」の文を元に戻す" })
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    await user.click(dialog.getByRole("button", { name: "元に戻す" }));
+
+    expect(apiClient.restoreQuestion).toHaveBeenCalledWith(
+      theme._id,
+      withdrawnQuestion._id
+    );
+  });
+
+  test("元に戻した論点は、伏せていない論点として表示する", async () => {
+    const { row } = await renderWith({
+      ...withdrawnQuestion,
+      redaction: { ...redaction, restoredAt: "2026-12-03T01:00:00.000Z" },
+    });
+
+    expect(row.queryByText("文を伏せています")).toBeNull();
+    expect(
+      row.getByRole("button", { name: "「評価への納得感」の文を伏せる" })
     ).toBeInTheDocument();
   });
 });

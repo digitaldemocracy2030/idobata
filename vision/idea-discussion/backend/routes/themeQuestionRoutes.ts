@@ -9,6 +9,8 @@ import {
   getVisualReport,
   publishDraftQuestions,
   publishQuestion,
+  redactQuestion,
+  restoreQuestion,
   triggerDebateAnalysisGeneration,
   triggerReportGeneration,
   triggerVisualReportGeneration,
@@ -61,6 +63,15 @@ router.post(
   createJsonParser(),
   withdrawQuestion
 );
+// 取り下げた論点の文を伏せる・元に戻す（Issue #596）。伏せる理由は参加者にも見せる
+router.post(
+  "/:questionId/redact",
+  protect,
+  admin,
+  createJsonParser(),
+  redactQuestion
+);
+router.post("/:questionId/restore", protect, admin, restoreQuestion);
 router.delete("/:questionId", protect, admin, discardQuestion);
 
 // 論点を個別に返す API では、URL のテーマに属さない論点も返さない（issue #151）
@@ -103,7 +114,7 @@ router.post(
   triggerDebateAnalysisGeneration
 );
 
-// 下書きの論点の生成物は、公開の取得 API でも返さない（issue #272）
+// 下書きの論点（issue #272）と、文を伏せた論点（Issue #596）の生成物は、公開の取得 API でも返さない
 router.get(
   "/:questionId/visual-report",
   optionalProtect,

@@ -5,6 +5,7 @@
  *       - 取り下げた論点が1件以上あるとき、見出しと、論点ごとの文・取り下げの理由・取り下げた日付を表示すること
  *       - 取り下げた論点は最初は折りたたみ、件数を書いた見出しを押すと開くこと
  *       - 各論点から、読むだけの論点のページへ移れること
+ *       - 管理者が文を伏せた論点（Issue #596）では、文の代わりに伏せたことと理由を出し、取り下げの理由と日付は残すこと
  *       - 取り下げた論点が0件のとき（またはテーマが見せない設定のとき）は何も表示しないこと
  * 前提: 取り下げた日付は日本時間の日付で表示する。
  */
@@ -14,12 +15,13 @@ import { type Root, createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MockProvider } from "../../contexts/MockContext";
+import type { WithdrawnQuestion } from "../../types";
 import WithdrawnQuestionsSection from "./WithdrawnQuestionsSection";
 
 const themeId = "650000000000000000000001";
 
 /** 管理者が取り下げた論点 */
-const withdrawnQuestions = [
+const withdrawnQuestions: WithdrawnQuestion[] = [
   {
     _id: "650000000000000000000104",
     tagLine: "避難所の住民運営",
@@ -50,7 +52,7 @@ describe("WithdrawnQuestionsSection", () => {
   });
 
   /** 取り下げた論点を指定して表示する */
-  const renderSection = (questions: typeof withdrawnQuestions) => {
+  const renderSection = (questions: WithdrawnQuestion[]) => {
     act(() => {
       root.render(
         <MemoryRouter>
@@ -103,6 +105,30 @@ describe("WithdrawnQuestionsSection", () => {
     const link = container.querySelector("a");
     expect(link?.getAttribute("href")).toBe(
       `/themes/${themeId}/questions/650000000000000000000104`
+    );
+  });
+
+  it("文を伏せた論点では、文の代わりに伏せたことと理由を出し、取り下げの理由と日付も出すこと（Issue #596）", () => {
+    const [{ _id, withdrawal }] = withdrawnQuestions;
+    renderSection([
+      {
+        _id,
+        withdrawal,
+        redaction: {
+          reason: "個人を特定できる内容が含まれていたため",
+          redactedAt: "2026-12-02T01:00:00.000Z",
+        },
+      },
+    ]);
+
+    expect(container.textContent).toContain(
+      "この論点の文は、管理者が伏せました"
+    );
+    expect(container.textContent).toContain(
+      "2026年12月2日に伏せました。理由: 個人を特定できる内容が含まれていたため"
+    );
+    expect(container.textContent).toContain(
+      "2026年12月1日に取り下げ。理由: ほかの論点と内容が重なっているため"
     );
   });
 

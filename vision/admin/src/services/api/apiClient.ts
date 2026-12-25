@@ -450,6 +450,35 @@ export class ApiClient {
   }
 
   /**
+   * 取り下げた論点の文を伏せる（Issue #596）。取り下げていないとき・伏せているとき・別の操作が進行中のときは 409
+   *
+   * @param redactionReason 伏せる理由（必須）。参加者にも表示する
+   */
+  async redactQuestion(
+    themeId: string,
+    questionId: string,
+    redactionReason: string
+  ): Promise<ApiResult<{ message: string }>> {
+    return this.request<{ message: string }>(
+      `/themes/${themeId}/questions/${questionId}/redact`,
+      { method: "POST", body: JSON.stringify({ redactionReason }) }
+    );
+  }
+
+  /**
+   * 伏せた論点の文を元に戻す（Issue #596）。伏せていないとき・別の操作が進行中のときは 409
+   */
+  async restoreQuestion(
+    themeId: string,
+    questionId: string
+  ): Promise<ApiResult<{ message: string }>> {
+    return this.request<{ message: string }>(
+      `/themes/${themeId}/questions/${questionId}/restore`,
+      { method: "POST" }
+    );
+  }
+
+  /**
    * 下書きのセットをまとめて破棄する（issue #293）
    *
    * 注意: 下書きと、ひもづくレポート類・「気になる」が削除され、元に戻せない。公開中の論点は残る。

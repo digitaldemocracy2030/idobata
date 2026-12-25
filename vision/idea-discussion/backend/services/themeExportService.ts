@@ -412,6 +412,18 @@ export async function buildExportData(
                 },
               }
             : {}),
+          // 文を伏せた論点（Issue #596）も、元に戻せるよう文はそのまま書き出し、伏せた記録を添える
+          ...(q.redaction
+            ? {
+                redaction: {
+                  reason: q.redaction.reason,
+                  redactedAt: q.redaction.redactedAt.toISOString(),
+                  redactedBy: null,
+                  restoredAt: q.redaction.restoredAt?.toISOString() ?? null,
+                  restoredBy: null,
+                },
+              }
+            : {}),
           createdAt: q.createdAt.toISOString(),
           updatedAt: q.updatedAt.toISOString(),
           // clusteringResults は除外（再生成可能なため）

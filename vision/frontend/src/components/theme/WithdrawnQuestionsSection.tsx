@@ -4,12 +4,16 @@
  * テーマ詳細ページの重要論点の下に、取り下げた論点を「論点の文・取り下げの理由・取り下げた日付」とともに並べる。
  * 公開中の論点を入れ替えると、取り下げた論点の数が増えるため（issue #293）、常に見せると
  * どれが今の論点か迷わせる。そこで最初は折りたたみ、件数を書いた見出しを押したときだけ開く。
+ * 管理者が文を伏せた論点（Issue #596）は、文の代わりに伏せたことと理由を出す。取り下げの理由と日付は見せたままにする。
  * 取り下げた論点のページは読むだけで、新しい会話や「気になる」はできない。
  * 取り下げた論点が無いとき（テーマが見せない設定のときを含む）は何も表示しない。
  */
 import { Ban, ChevronDown } from "lucide-react";
 import { Link } from "../../contexts/MockContext";
-import { formatWithdrawalDate } from "../../lib/questionWithdrawal";
+import {
+  REDACTED_QUESTION_TEXT,
+  formatWithdrawalDate,
+} from "../../lib/questionWithdrawal";
 import type { WithdrawnQuestion } from "../../types";
 import { Card, CardContent, CardTitle } from "../ui/card";
 
@@ -49,8 +53,16 @@ const WithdrawnQuestionsSection = ({
               <Card className="bg-muted/40 hover:shadow-md transition-all duration-200">
                 <CardContent className="p-4">
                   <CardTitle className="font-semibold text-lg mb-2 text-muted-foreground">
-                    {question.tagLine ?? question.questionText}
+                    {question.redaction
+                      ? REDACTED_QUESTION_TEXT
+                      : (question.tagLine ?? question.questionText)}
                   </CardTitle>
+                  {question.redaction && (
+                    <p className="text-base text-muted-foreground mb-3">
+                      {formatWithdrawalDate(question.redaction.redactedAt)}
+                      に伏せました。理由: {question.redaction.reason}
+                    </p>
+                  )}
                   {question.tagLine && (
                     <p className="text-base text-muted-foreground mb-3">
                       {question.questionText}

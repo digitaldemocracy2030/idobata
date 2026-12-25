@@ -159,12 +159,22 @@ interface QuestionWithdrawal {
   withdrawnAt: string;
 }
 
+/** 取り下げた重要論点の文を伏せた記録のうち、参加者に見せる部分（Issue #596） */
+export interface QuestionRedaction {
+  /** 管理者が書いた、伏せた理由 */
+  reason: string;
+  /** 伏せた日時（ISO 8601 形式） */
+  redactedAt: string;
+}
+
 /** テーマ詳細の API が返す、管理者が取り下げた重要論点（issue #272） */
 export interface WithdrawnQuestion {
   _id: string;
   tagLine?: string;
-  questionText: string;
+  /** 管理者が文を伏せた論点では、API が返さない（Issue #596） */
+  questionText?: string;
   withdrawal: QuestionWithdrawal;
+  redaction?: QuestionRedaction;
 }
 
 export interface RelatedProblem extends Problem {

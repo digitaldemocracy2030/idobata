@@ -11,6 +11,7 @@
  * - 下書きは、1件ずつ、またはまとめて、公開・破棄する。まとめて公開するときは、公開中の論点を残して追加するか、
  *   取り下げて入れ替えるかを選ぶ
  * - 公開中の論点は、理由を書いて1件ずつ取り下げられる
+ * - 取り下げた論点は、理由を書いて文だけを伏せられ、元に戻せる（Issue #596）。この一覧には、伏せた文も出す
  * - 下書き・取り下げた論点では、イラストまとめ・論点まとめ・市民意見レポートを生成できない
  * - 生成方法（LLM 方式・クラスタリング方式）を生成ボタンのそばで選び、テーマに保存する（issue #296）。
  *   保存が終わるまでは生成ボタンを押させない（前の方式で作り直さないため）
@@ -115,6 +116,12 @@ const isWithdrawnQuestion = (question: Question): boolean =>
   question.status === "withdrawn";
 
 /**
+ * 文を参加者に伏せている論点かを判定する（Issue #596）。元に戻した論点は含まない
+ */
+const isRedactedQuestion = (question: Question): boolean =>
+  question.redaction !== undefined && !question.redaction.restoredAt;
+
+/**
  * 参加者が会話・「気になる」できる公開中の論点かを判定する（状態を持たない以前の論点を含む）
  */
 const isActiveQuestion = (question: Question): boolean =>
@@ -128,10 +135,11 @@ const isActiveQuestion = (question: Question): boolean =>
 const isGenerationBlocked = (question: Question): boolean =>
   isDraftQuestion(question) || isWithdrawnQuestion(question);
 
-/** 論点の状態ごとの、1件ずつできる操作（取り下げた論点は、どの操作もできない） */
+/** 論点の状態ごとの、1件ずつできる操作 */
 const availableActions = (question: Question): readonly QuestionAction[] => {
   if (isDraftQuestion(question)) return ["publish", "discard"];
-  return isActiveQuestion(question) ? ["withdraw"] : [];
+  if (isActiveQuestion(question)) return ["withdraw"];
+  return isRedactedQuestion(question) ? ["restore"] : ["redact"];
 };
 
 /**
@@ -143,7 +151,7 @@ const availableActions = (question: Question): readonly QuestionAction[] => {
 const HTTP_STATUSES_WITH_ADMIN_REASON: readonly number[] = [409, 422];
 
 /**
- * 生成・公開・破棄・取り下げの失敗を、画面に出す文にする
+ * 生成と論点の操作の失敗を、画面に出す文にする
  *
  * サーバーが管理者向けの理由を添えて断った場合（409・422）は、その理由をそのまま出す。
  * それ以外（通信の失敗・サーバーの不具合）は、内部の情報を出さないよう、操作ごとの決まった文を出す。
@@ -157,16 +165,19 @@ const describeActionError = (
     ? error.message
     : fallbackMessage;
 
-/** 取り下げの理由の上限の文字数。バックエンドの上限（MAX_WITHDRAWAL_REASON_LENGTH）と同じ値にする */
+/** 取り下げの理由・文を伏せる理由の上限の文字数。バックエンドの上限（MAX_WITHDRAWAL_REASON_LENGTH）と同じ値にする */
 const MAX_WITHDRAWAL_REASON_LENGTH = 500;
 
 /** 論点を入れ替えるときに、理由の欄に最初から入れておく文 */
 const DEFAULT_WITHDRAWAL_REASON = "論点を作り直したため";
 
-/** 論点の状態を変える操作（publish: 公開 / discard: 下書きの破棄 / withdraw: 取り下げ） */
-type QuestionAction = "publish" | "discard" | "withdraw";
+/**
+ * 論点の状態を変える操作
+ * （publish: 公開 / discard: 下書きの破棄 / withdraw: 取り下げ / redact: 文を伏せる / restore: 伏せた文を元に戻す）
+ */
+type QuestionAction = "publish" | "discard" | "withdraw" | "redact" | "restore";
 
-/** 論点の操作の対象。1件の論点か、下書きのすべて（取り下げは1件ずつだけ） */
+/** 論点の操作の対象。1件の論点か、下書きのすべて（まとめてできるのは公開と破棄だけ） */
 type QuestionActionTarget =
   | { action: QuestionAction; question: Question }
   | { action: "publish" | "discard"; question: null };
@@ -175,7 +186,7 @@ type QuestionActionTarget =
 type PendingQuestionAction = QuestionActionTarget & {
   /** 下書きをまとめて公開するときの、公開中の論点の扱い */
   mode: DraftPublicationMode;
-  /** 入力中の取り下げの理由（取り下げと、入れ替えのときだけ使う） */
+  /** 入力中の理由（取り下げ・入れ替え・文を伏せるときだけ使う） */
   reason: string;
   running: boolean;
   error: string | null;
@@ -201,13 +212,34 @@ const QUESTION_ACTION_TEXTS: Record<
     running: "取り下げています...",
     failed: "重要論点の取り下げに失敗しました。",
   },
+  redact: {
+    confirm: "文を伏せる",
+    running: "伏せています...",
+    failed: "論点の文を伏せられませんでした。",
+  },
+  restore: {
+    confirm: "元に戻す",
+    running: "元に戻しています...",
+    failed: "論点の文を元に戻せませんでした。",
+  },
+};
+
+/** 1件の論点の操作を「「評価への納得感」を取り下げる」のような文にする（ボタンの読み上げと、ダイアログの見出しに使う） */
+const describeQuestionAction = (
+  action: QuestionAction,
+  question: Question
+): string => {
+  const name = `「${question.tagLine || question.questionText}」`;
+  if (action === "redact") return `${name}の文を伏せる`;
+  if (action === "restore") return `${name}の文を元に戻す`;
+  return `${name}を${QUESTION_ACTION_TEXTS[action].confirm}`;
 };
 
 /**
- * 取り下げた日時を「2026年12月1日」の形の日本時間の日付にする
+ * 取り下げた・伏せた日時を「2026年12月1日」の形の日本時間の日付にする
  */
-const formatWithdrawalDate = (withdrawnAt: string): string =>
-  new Date(withdrawnAt).toLocaleDateString("ja-JP", {
+const formatRecordDate = (recordedAt: string): string =>
+  new Date(recordedAt).toLocaleDateString("ja-JP", {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -363,9 +395,11 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     pending.mode === "replace" &&
     activeQuestionCount > 0;
 
-  /** 取り下げの理由が要る操作か（1件の取り下げと、入れ替え） */
+  /** 理由が要る操作か（1件の取り下げ・文を伏せる・入れ替え） */
   const needsReason = (pending: PendingQuestionAction): boolean =>
-    pending.action === "withdraw" || isReplacing(pending);
+    pending.action === "withdraw" ||
+    pending.action === "redact" ||
+    isReplacing(pending);
 
   /**
    * 生成ボタンを押したときの処理（issue #293）
@@ -550,13 +584,13 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
    * 論点の操作の確認ダイアログを開く
    *
    * 注意: まとめての公開は、元に戻せない取り下げが意図せず起きないよう、公開中の論点を残す方を選んでおく。
-   *       1件の取り下げでは、参加者に見せる理由を必ず書いてもらうため、理由の欄は空にしておく。
+   *       1件の取り下げと、文を伏せるときは、参加者に見せる理由を必ず書いてもらうため、理由の欄は空にしておく。
    */
   const openQuestionActionDialog = (target: QuestionActionTarget) => {
     setPendingQuestionAction({
       ...target,
       mode: "add",
-      reason: target.action === "withdraw" ? "" : DEFAULT_WITHDRAWAL_REASON,
+      reason: target.question === null ? DEFAULT_WITHDRAWAL_REASON : "",
       running: false,
       error: null,
     });
@@ -585,6 +619,14 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
           return (
             await apiClient.withdrawQuestion(themeId, question._id, reason)
           ).map(() => `「${name}」を取り下げました。`);
+        case "redact":
+          return (
+            await apiClient.redactQuestion(themeId, question._id, reason)
+          ).map(() => `「${name}」の文を伏せました。`);
+        case "restore":
+          return (await apiClient.restoreQuestion(themeId, question._id)).map(
+            () => `「${name}」の文を元に戻しました。`
+          );
       }
     }
     if (action === "discard") {
@@ -1053,12 +1095,26 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                           </span>
                           {question.withdrawal && (
                             <p className="text-xs text-muted-foreground min-w-[12rem] max-w-xs">
-                              {formatWithdrawalDate(
+                              {formatRecordDate(
                                 question.withdrawal.withdrawnAt
                               )}
                               ・理由: {question.withdrawal.reason}
                             </p>
                           )}
+                          {question.redaction &&
+                            isRedactedQuestion(question) && (
+                              <>
+                                <span className="px-3 py-1 bg-muted text-muted-foreground rounded-full text-sm font-medium whitespace-nowrap">
+                                  文を伏せています
+                                </span>
+                                <p className="text-xs text-muted-foreground min-w-[12rem] max-w-xs">
+                                  {formatRecordDate(
+                                    question.redaction.redactedAt
+                                  )}
+                                  ・理由: {question.redaction.reason}
+                                </p>
+                              </>
+                            )}
                         </div>
                       ) : (
                         // 白に近い success-foreground では薄い緑の背景の上で読めないため、濃い緑の文字にする
@@ -1075,7 +1131,10 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                             variant={
                               action === "publish" ? "default" : "secondary"
                             }
-                            aria-label={`「${question.tagLine || question.questionText}」を${QUESTION_ACTION_TEXTS[action].confirm}`}
+                            aria-label={describeQuestionAction(
+                              action,
+                              question
+                            )}
                             disabled={isGeneratingQuestions}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1250,7 +1309,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
         />
       )}
 
-      {/* 論点の公開・破棄・取り下げの確認ダイアログ（issue #293, #593） */}
+      {/* 論点の公開・破棄・取り下げ・文を伏せる・元に戻す操作の確認ダイアログ（issue #293, #593, #596） */}
       <Dialog
         open={pendingQuestionAction !== null}
         onOpenChange={(open) => {
@@ -1267,7 +1326,10 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                   ? pendingQuestionAction.action === "publish"
                     ? "下書きをまとめて公開"
                     : "下書きをまとめて破棄"
-                  : `「${pendingQuestionAction.question.tagLine || pendingQuestionAction.question.questionText}」を${QUESTION_ACTION_TEXTS[pendingQuestionAction.action].confirm}`}
+                  : describeQuestionAction(
+                      pendingQuestionAction.action,
+                      pendingQuestionAction.question
+                    )}
               </DialogTitle>
               <DialogDescription>
                 {pendingQuestionAction.question === null &&
@@ -1280,6 +1342,10 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                   "下書きの論点まとめ・イラストまとめなども削除され、元に戻せません。公開中の論点はそのまま残ります。"}
                 {pendingQuestionAction.action === "withdraw" &&
                   "参加者は、この論点で新しい会話や「気になる」ができなくなります。論点とこれまでの意見は残り、参加者は読むことができます。元に戻せません。"}
+                {pendingQuestionAction.action === "redact" &&
+                  "論点の文・見出し・タグと、この論点の論点まとめ・イラストまとめ・市民意見レポート、この論点での会話が、参加者に見えなくなります。取り下げたこと・日付・取り下げの理由と、関連する意見は見えたままです。管理者はこの一覧で文を確かめられ、元に戻せます。"}
+                {pendingQuestionAction.action === "restore" &&
+                  "論点の文と、この論点から作ったレポート・この論点での会話が、参加者にまた見えるようになります。論点は取り下げたままです。"}
               </DialogDescription>
             </DialogHeader>
             {pendingQuestionAction.action === "publish" &&
@@ -1318,13 +1384,15 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
             {needsReason(pendingQuestionAction) && (
               <div>
                 <label
-                  htmlFor="questionWithdrawalReason"
+                  htmlFor="questionActionReason"
                   className="block text-sm font-medium mb-1"
                 >
-                  取り下げの理由
+                  {pendingQuestionAction.action === "redact"
+                    ? "伏せる理由"
+                    : "取り下げの理由"}
                 </label>
                 <textarea
-                  id="questionWithdrawalReason"
+                  id="questionActionReason"
                   value={pendingQuestionAction.reason}
                   onChange={(e) =>
                     setPendingQuestionAction({
@@ -1338,7 +1406,9 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                   className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring text-sm"
                 />
                 <p className="text-xs text-muted-foreground mt-1">
-                  取り下げる論点に記録し、日付とともに参加者にも表示します。
+                  {pendingQuestionAction.action === "redact"
+                    ? "日付とともに参加者にも表示します。伏せたい内容は書かないでください。"
+                    : "取り下げる論点に記録し、日付とともに参加者にも表示します。"}
                   {pendingQuestionAction.reason.length}/
                   {MAX_WITHDRAWAL_REASON_LENGTH}字
                 </p>
@@ -1361,7 +1431,8 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
               <Button
                 type="button"
                 variant={
-                  pendingQuestionAction.action === "publish"
+                  pendingQuestionAction.action === "publish" ||
+                  pendingQuestionAction.action === "restore"
                     ? "default"
                     : "destructive"
                 }

@@ -22,7 +22,10 @@ import {
   buildThemeScopeInstruction,
 } from "../constants/defaultPrompts.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
-import { isActiveQuestion } from "../constants/questionStatuses.js";
+import {
+  isActiveQuestion,
+  isQuestionRedacted,
+} from "../constants/questionStatuses.js";
 import { MAX_REFERENCE_TOOL_ROUNDS } from "../constants/themeDocuments.js";
 import ChatThread from "../models/ChatThread.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -886,6 +889,17 @@ const getThreadMessagesByTheme = async (req: Request, res: Response) => {
       return res
         .status(403)
         .json({ error: "You are not allowed to access this thread." });
+    }
+
+    // 文を伏せた論点（Issue #596）での会話は、AI の発言に論点の文が入っていることがあるため返さない。
+    // 論点の ID で会話を読む API（getThreadByUserAndQuestion）は、取り下げた論点のすべてで 404 を返す
+    if (chatThread.questionId) {
+      const question = await SharpQuestion.findById(chatThread.questionId)
+        .select("redaction")
+        .lean();
+      if (question && isQuestionRedacted(question)) {
+        return res.status(404).json({ error: "Question not found" });
+      }
     }
 
     // Return the thread's messages

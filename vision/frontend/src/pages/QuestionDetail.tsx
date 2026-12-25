@@ -22,7 +22,10 @@ import {
   readPendingOpinionStart,
 } from "../lib/opinionReaction";
 import { printReport } from "../lib/printReport";
-import { formatWithdrawalDate } from "../lib/questionWithdrawal";
+import {
+  REDACTED_QUESTION_TEXT,
+  formatWithdrawalDate,
+} from "../lib/questionWithdrawal";
 import {
   type ReportSource,
   buildDebateMarkdown,
@@ -59,6 +62,8 @@ const QuestionDetail = () => {
       ? questionDetail.question.withdrawal
       : undefined;
   const isWithdrawn = questionDetail?.question?.status === "withdrawn";
+  // 管理者が文を伏せた論点（Issue #596）では、API が文・見出し・タグとレポートを返さない
+  const redaction = questionDetail?.question?.redaction;
   const isCommentDisabled =
     themeInfo?.theme?.status === "closed" || isWithdrawn;
 
@@ -210,7 +215,9 @@ const QuestionDetail = () => {
   if (questionDetail) {
     const questionData = {
       id: questionDetail?.question?._id ?? "",
-      question: questionDetail?.question?.questionText ?? "",
+      question:
+        questionDetail?.question?.questionText ??
+        (redaction ? REDACTED_QUESTION_TEXT : ""),
       tagLine: questionDetail?.question?.tagLine ?? "",
       tags: questionDetail?.question?.tags ?? [],
       voteCount: questionDetail?.question?.voteCount ?? 0,
@@ -221,6 +228,13 @@ const QuestionDetail = () => {
     const themeData = {
       id: themeId || "",
       title: questionTitle || themeInfo?.theme?.title || "テーマ",
+    };
+
+    // 伏せた論点では「まだ生成されていません」の代わりに出す
+    const redactedReportTexts = redaction && {
+      emptyTitle: "管理者が伏せました",
+      emptyDescription:
+        "論点の文とともに、論点から作ったレポートも伏せています。",
     };
 
     // This is now handled by the separate useEffect above
@@ -266,8 +280,9 @@ const QuestionDetail = () => {
               <Alert variant="warning">
                 <AlertDescription>
                   この論点は、{formatWithdrawalDate(withdrawal.withdrawnAt)}
-                  に管理者が取り下げました。理由: {withdrawal.reason}
-                  。これまでの内容は閲覧できますが、新しい会話や「気になる」はできません。
+                  に管理者が取り下げました。理由: {withdrawal.reason}。
+                  {redaction ? "関連する意見" : "これまでの内容"}
+                  は閲覧できますが、新しい会話や「気になる」はできません。
                 </AlertDescription>
               </Alert>
             </div>
@@ -275,7 +290,11 @@ const QuestionDetail = () => {
           <div className="px-6 py-8">
             <ThemePromptSection
               themeTitle={themeData.title}
-              themeDescription={questionData.question}
+              themeDescription={
+                redaction
+                  ? `${formatWithdrawalDate(redaction.redactedAt)}に伏せました。理由: ${redaction.reason}`
+                  : questionData.question
+              }
               themeTags={questionData.tags}
               participantCount={questionDetail?.participantCount || 0}
               dialogueCount={questionDetail?.dialogueCount || 0}
@@ -471,6 +490,7 @@ const QuestionDetail = () => {
               }
               isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
+              {...redactedReportTexts}
             >
               <DebatePointsContent debateData={questionDetail?.debateData} />
             </ReportCard>
@@ -491,6 +511,7 @@ const QuestionDetail = () => {
               }
               isEmpty={isOpinionEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたレポートが表示されるようになります。"
+              {...redactedReportTexts}
             >
               <OpinionSummaryContent
                 reportExample={
@@ -511,6 +532,7 @@ const QuestionDetail = () => {
               printSubject={questionTitle}
               isEmpty={isIllustrationEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたイラストが表示されるようになります。"
+              {...redactedReportTexts}
             >
               <IllustrationSummaryContent
                 visualReport={questionDetail?.visualReport}

@@ -429,6 +429,18 @@ export async function importThemeData(
                 },
               }
             : {}),
+          // 伏せた文（Issue #596）は、取り込んだ先でも伏せたままにする
+          ...(q.redaction
+            ? {
+                redaction: {
+                  reason: q.redaction.reason,
+                  redactedAt: new Date(q.redaction.redactedAt),
+                  ...(q.redaction.restoredAt
+                    ? { restoredAt: new Date(q.redaction.restoredAt) }
+                    : {}),
+                },
+              }
+            : {}),
           createdAt: new Date(q.createdAt),
           updatedAt: new Date(q.updatedAt),
         }))
