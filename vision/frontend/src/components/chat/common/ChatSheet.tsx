@@ -3,12 +3,14 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
 import { isImeKeyDown } from "../../../lib/ime";
+import { UserMessage } from "../../../types";
 import { Button } from "../../ui/button";
 import {
   ChatSheet as BaseChatSheet,
   ChatSheetContent,
 } from "../../ui/chat/chat-sheet";
 import { useChat } from "./ChatProvider";
+import { ChatStarters } from "./ChatStarters";
 import ExtendedChatHistory from "./ExtendedChatHistory";
 
 interface ChatSheetProps {
@@ -18,6 +20,11 @@ interface ChatSheetProps {
   isDesktop?: boolean;
   disabled?: boolean;
   disabledMessage?: string;
+  /**
+   * 会話の始め方の案内（issue #204）を出してよいか。保存された会話の読み込みが終わったら true にする。
+   * true でも、参加者の発言があるときと、コメントを受け付けないときは出さない
+   */
+  showStarters?: boolean;
 }
 
 export const ChatSheet: React.FC<ChatSheetProps> = ({
@@ -27,6 +34,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
   isDesktop = false,
   disabled = false,
   disabledMessage = "このテーマではコメントが無効化されています",
+  showStarters = false,
 }) => {
   const { messages, addMessage } = useChat();
   const [inputValue, setInputValue] = useState("");
@@ -44,10 +52,29 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     }
   }, [isSending, isOpen, disabled]);
 
+  const sendMessage = (message: string) => {
+    setIsSending(true);
+
+    if (onSendMessage) {
+      try {
+        onSendMessage(message);
+        setTimeout(() => {
+          setIsSending(false);
+        }, 1000);
+      } catch (error) {
+        console.error("Error sending message:", error);
+        setIsSending(false);
+      }
+    } else {
+      addMessage(message, "user");
+      setTimeout(() => {
+        setIsSending(false);
+      }, 1000);
+    }
+  };
+
   const handleSendMessage = () => {
     if (inputValue.trim() && !isSending) {
-      setIsSending(true);
-
       const message = inputValue;
       setInputValue("");
 
@@ -56,22 +83,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
         inputRef.current.style.height = "48px";
       }
 
-      if (onSendMessage) {
-        try {
-          onSendMessage(message);
-          setTimeout(() => {
-            setIsSending(false);
-          }, 1000);
-        } catch (error) {
-          console.error("Error sending message:", error);
-          setIsSending(false);
-        }
-      } else {
-        addMessage(message, "user");
-        setTimeout(() => {
-          setIsSending(false);
-        }, 1000);
-      }
+      sendMessage(message);
     }
   };
 
@@ -102,6 +114,14 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     </div>
   );
 
+  // 参加者がまだ発言していないときだけ、会話の始め方の案内を出す（issue #204）
+  const renderStarters = () =>
+    showStarters &&
+    !disabled &&
+    !messages.some((message) => message instanceof UserMessage) && (
+      <ChatStarters onSelect={sendMessage} disabled={isSending} />
+    );
+
   // For desktop view, we don't use the sheet component
   if (isDesktop) {
     return (
@@ -119,6 +139,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
         {/* Chat Messages Area - Scrollable middle section */}
         <div className="flex-1 overflow-auto px-3 py-2 space-y-2">
           <ExtendedChatHistory messages={messages} />
+          {renderStarters()}
         </div>
 
         {/* Input Area - Fixed at bottom */}
@@ -204,6 +225,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
         {/* Chat Messages Area - Scrollable middle section */}
         <div className="flex-1 overflow-auto px-3 py-2 space-y-2">
           <ExtendedChatHistory messages={messages} />
+          {renderStarters()}
         </div>
 
         {/* Input Area - Fixed at bottom */}

@@ -61,6 +61,8 @@ interface ThemeDetailTemplateProps {
   withdrawnQuestions?: WithdrawnQuestion[];
   disabled?: boolean;
   showClosedBanner?: boolean;
+  /** チャットに、会話の始め方の案内を出してよいか（issue #204） */
+  showStarters?: boolean;
   onSendMessage?: (message: string) => void;
   /**
    * 「寄せられた意見」で反応が押されたときに、起点にした意見と意見の文を受け取る（issue #177）。
@@ -83,6 +85,7 @@ const ThemeDetailTemplate = forwardRef<
       solutions,
       disabled = false,
       showClosedBanner = false,
+      showStarters = false,
       onSendMessage,
       onReactToOpinion,
     },
@@ -333,6 +336,7 @@ const ThemeDetailTemplate = forwardRef<
             ref={chatRef}
             onSendMessage={handleSendMessageInternal}
             disabled={disabled}
+            showStarters={showStarters}
           />
         </div>
       </ReferenceDocumentsProvider>

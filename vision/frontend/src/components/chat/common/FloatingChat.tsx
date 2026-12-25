@@ -12,6 +12,8 @@ interface FloatingChatProps {
   onOpen?: () => void;
   disabled?: boolean;
   disabledMessage?: string;
+  /** 会話の始め方の案内を出してよいか（issue #204）。詳しくは ChatSheet の showStarters */
+  showStarters?: boolean;
 }
 
 export interface FloatingChatRef {
@@ -44,6 +46,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
       onOpen,
       disabled = false,
       disabledMessage = "このテーマではコメントが無効化されています",
+      showStarters = false,
     },
     ref
   ) => {
@@ -129,6 +132,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
               isDesktop={isDesktop}
               disabled={disabled}
               disabledMessage={disabledMessage}
+              showStarters={showStarters}
             />
           )}
         </div>

@@ -36,12 +36,16 @@ const QuestionDetail = () => {
   const [chatManager, setChatManager] = useState<QuestionChatManager | null>(
     null
   );
+  /** 今のチャットの、保存された会話の読み込みが終わったか。終わるまで会話の始め方の案内を出さない（issue #204） */
+  const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
   const { questionDetail, isLoading, error } = useQuestionDetail(
     themeId || "",
     qId || ""
   );
-  const { themeDetail: themeInfo } = useThemeDetail(themeId || "");
+  const { themeDetail: themeInfo, isLoading: isThemeLoading } = useThemeDetail(
+    themeId || ""
+  );
 
   // 管理者が取り下げた論点（issue #272）のページは読むだけにする。
   // 取り下げの理由と日付を出し、チャット・「気になる」・反応のボタンを出さない
@@ -97,6 +101,7 @@ const QuestionDetail = () => {
           // Chat manager handles notifications only
           // Page updates are handled separately
         },
+        onHistoryLoaded: () => setIsHistoryLoaded(true),
       });
 
       setChatManager(manager);
@@ -104,6 +109,7 @@ const QuestionDetail = () => {
       return () => {
         console.log("Cleaning up ChatManager");
         manager.cleanup();
+        setIsHistoryLoaded(false);
       };
     }
   }, [
@@ -162,6 +168,13 @@ const QuestionDetail = () => {
     location.pathname,
     navigate,
   ]);
+
+  // 募集を終えたテーマか、意見を起点に始める対話があるかが分かるまで、
+  // 会話の始め方の案内を出さない（一瞬だけ出て消えるのを防ぐ。issue #204）
+  const showStarters =
+    isHistoryLoaded &&
+    !isThemeLoading &&
+    !readPendingOpinionStart(location.state);
 
   const handleSendMessage = (message: string) => {
     if (chatManager) {
@@ -482,6 +495,7 @@ const QuestionDetail = () => {
             ref={chatRef}
             onSendMessage={handleSendMessage}
             disabled={isCommentDisabled}
+            showStarters={showStarters}
           />
         )}
       </ReferenceDocumentsProvider>
