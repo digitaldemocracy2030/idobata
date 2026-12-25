@@ -74,36 +74,21 @@ async function generateReportExample(questionId: string): Promise<void> {
       `[ReportGenerator] Found ${problemStatements.length} related problems and ${solutionStatements.length} related solutions, sorted by relevance.`
     );
 
+    // パイプライン設定からレポートステージのモデルとプロンプトを解決
+    const themeId = question.themeId?.toString();
+    if (!themeId) {
+      console.warn(
+        `[ReportGenerator] Question ${questionId} does not have a themeId. Skipping report generation.`
+      );
+      return;
+    }
+    const { model: reportModel, prompt: reportPrompt } =
+      await resolveStageConfig(themeId, "report");
+
     const messages = [
       {
         role: "system" as const,
-        content: `重要論点「${question.questionText}」について、市民からの意見を通じて特定された問題点とその潜在的な解決策を含むレポートを作成してください。
-
-レポートは、以下の形式で出力してください：
-
-1. 導入部（introduction）: 意見を集約したことを示し200文字程度で集まった意見の要点を記してください
-
-2. 課題リスト（issues）: 主要な問題点を網羅的に含むリストであり、以下の情報からなる
-- title: 問題の内容を説明する短いタイトル
-- description: その課題の詳細な説明。100〜400文字程度。
-
-レスポンスは次のJSON形式で提供してください：
-{
-  "introduction":,
-  "issues": [
-    {
-      "title":,
-      "description":
-    },
-    {
-      "title":,
-      "description":
-    },
-    ...
-  ]
-}
-
-JSON構造外に他のテキストや説明を含めないでください。`,
+        content: reportPrompt,
       },
       {
         role: "user" as const,
@@ -119,16 +104,6 @@ ${solutionStatements.length > 0 ? solutionStatements.map((s) => `- ${s}`).join("
 Please provide the output as a JSON object with "introduction" and "issues" keys as described. When considering the problems and solutions, prioritize those listed at the top as they are more relevant to the question.`,
       },
     ];
-
-    // パイプライン設定からレポートステージのモデルとプロンプトを解決
-    const themeId = question.themeId?.toString();
-    if (!themeId) {
-      console.warn(
-        `[ReportGenerator] Question ${questionId} does not have a themeId. Skipping report generation.`
-      );
-      return;
-    }
-    const { model: reportModel } = await resolveStageConfig(themeId, "report");
 
     console.log("[ReportGenerator] Calling LLM to generate report example...");
     const response = (await callLLM(messages, true, reportModel, {

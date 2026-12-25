@@ -2,9 +2,8 @@
  * 議論分析生成サービス
  *
  * 目的: 重要論点に関連する課題・解決策から議論分析（対立軸・合意点・対立点）を生成・取得する。
- * 注意: パイプライン設定（debate_analysis ステージ）からモデルを解決して LLM を呼び出す。
- *       プロンプトはこのファイルのものを使う。constants/pipelineStages.ts の debate_analysis の defaultPrompt は
- *       透明性の表示と管理画面に出るだけで LLM には渡らないので、指示を変えるときは両方をそろえる。
+ * 注意: パイプライン設定（debate_analysis ステージ）からモデルとプロンプトを解決し、
+ *       プロンプトの後に論点と課題・解決策を付けて LLM を呼び出す。
  */
 
 import mongoose from "mongoose";
@@ -101,62 +100,7 @@ ${problemStatements.map((statement, index) => `${index + 1}. ${statement}`).join
 ${solutionStatements.map((statement, index) => `${index + 1}. ${statement}`).join("\n")}
 `;
 
-    const debatePrompt = `
-# 論点分析プロンプト
-
-## 目的
-以下の課題点と解決策を分析し、主要な論点と対立軸、および合意形成の状況を抽出してください。
-
-## 分析内容
-1. 主要な論点と対立軸:
-   - 議論における主要な論点を特定し、それぞれの論点における対立する視点や選択肢を明らかにしてください。
-   - それぞれの対立軸について、簡潔なタイトルと対立する選択肢（各選択肢には短いラベルと説明文）を提供してください。
-   - 3つ以内の重要な対立軸に絞ってください。
-
-2. 合意形成の状況:
-   - 合意点: 大多数の意見が一致している点や、広く受け入れられている考え方を特定してください。(3-5項目)
-   - 対立点: 対立軸に入らなかった、意見が分かれている点や解決されていない論争点だけを書く。対立軸のタイトルや選択肢に書いた内容は、言い換えても繰り返さない。無ければ空の配列 [] にする（最大5項目）
-
-## 出力形式
-JSON形式で以下の構造に従って結果を出力してください:
-
-\`\`\`json
-{
-  "axes": [
-    {
-      "title": "対立軸のタイトル",
-      "options": [
-        {
-          "label": "選択肢1のラベル",
-          "description": "選択肢1の説明"
-        },
-        {
-          "label": "選択肢2のラベル",
-          "description": "選択肢2の説明"
-        }
-      ]
-    }
-  ],
-  "agreementPoints": [
-    "合意点1",
-    "合意点2",
-    "合意点3",
-    "合意点4",
-    "合意点5"
-  ],
-  "disagreementPoints": [
-    "対立軸に入らなかった対立点"
-  ]
-}
-\`\`\`
-
-## 入力テキスト
-${markdownContent}
----
-
-日本語でJSONのみを返してください。JSONの前後にバッククォートやコメントは不要です。`;
-
-    // パイプライン設定から論点分析ステージのモデルを解決
+    // パイプライン設定から論点分析ステージのモデルとプロンプトを解決
     const themeId = question.themeId?.toString();
     if (!themeId) {
       console.warn(
@@ -164,10 +108,16 @@ ${markdownContent}
       );
       return;
     }
-    const { model: debateModel } = await resolveStageConfig(
-      themeId,
-      "debate_analysis"
-    );
+    const { model: debateModel, prompt: debateInstructions } =
+      await resolveStageConfig(themeId, "debate_analysis");
+    const debatePrompt = `
+${debateInstructions}
+
+## 入力テキスト
+${markdownContent}
+---
+
+日本語でJSONのみを返してください。JSONの前後にバッククォートやコメントは不要です。`;
 
     console.log(
       "[DebateAnalysisGenerator] Calling LLM to generate debate analysis..."
