@@ -5,6 +5,7 @@
  *       - テーマで変えていなければ、既定のプロンプト（pipelineStages.ts）が渡る
  *       - テーマで変えていれば、変えたプロンプトが渡り、既定のプロンプトは渡らない
  *       - どちらの場合も、論点の文と、紐付いた課題が渡る
+ *       - どちらの場合も、意見に無いことを書かせないルールが、プロンプトの後に渡る
  * 前提: 本物の MongoDB を使い、LLM だけを差し替える。LLM の返事は空にして、保存の処理まで進めない。
  */
 import mongoose from "mongoose";
@@ -20,6 +21,12 @@ import {
 
 vi.mock("../../services/llmService.js", () => ({ callLLM: vi.fn() }));
 
+import {
+  DEBATE_SOURCES_RULE,
+  REPORT_SOURCES_RULE,
+  SUMMARY_GROUNDING_RULE,
+  VISUAL_QUOTE_RULE,
+} from "../../constants/defaultPrompts.js";
 import { getPipelineStageById } from "../../constants/pipelineStages.js";
 import Problem from "../../models/Problem.js";
 import QuestionLink from "../../models/QuestionLink.js";
@@ -91,10 +98,10 @@ async function generateAndReadPrompt(
 }
 
 describe.each([
-  ["debate_analysis", generateDebateAnalysis],
-  ["report", generateReportExample],
-  ["visual_report", generateQuestionVisualReport],
-] as const)("%s のプロンプト", (stageId, generate) => {
+  ["debate_analysis", generateDebateAnalysis, DEBATE_SOURCES_RULE],
+  ["report", generateReportExample, REPORT_SOURCES_RULE],
+  ["visual_report", generateQuestionVisualReport, VISUAL_QUOTE_RULE],
+] as const)("%s のプロンプト", (stageId, generate, stageRule) => {
   const defaultPrompt = getPipelineStageById(stageId)?.defaultPrompt ?? "";
 
   it("テーマで変えていなければ、公開している既定のプロンプトを LLM に渡す", async () => {
@@ -116,5 +123,16 @@ describe.each([
     expect(prompt).not.toContain(defaultPrompt);
     expect(prompt).toContain(questionText);
     expect(prompt).toContain(problemStatement);
+  });
+
+  it("テーマでプロンプトを変えていても、意見に無いことを書かせないルールをその後に渡す", async () => {
+    const custom = "自由に話を広げてください。";
+    const prompt = await generateAndReadPrompt(generate, {
+      [stageId]: { prompt: custom },
+    });
+
+    for (const rule of [SUMMARY_GROUNDING_RULE, stageRule]) {
+      expect(prompt.indexOf(rule)).toBeGreaterThan(prompt.indexOf(custom));
+    }
   });
 });

@@ -172,7 +172,9 @@ const generators = [
     run: () => generateReportExample(ids.questionId),
     llmOutput: {
       introduction: SUMMARY,
-      issues: [{ title: "通信費の負担", description: SUMMARY }],
+      issues: [
+        { sources: ["P1"], title: "通信費の負担", description: SUMMARY },
+      ],
     },
   },
   {
@@ -182,10 +184,10 @@ const generators = [
       axes: [
         {
           title: "費用負担",
-          options: [{ label: "会社", description: SUMMARY }],
+          options: [{ sources: ["S1"], label: "会社", description: SUMMARY }],
         },
       ],
-      agreementPoints: [SUMMARY],
+      agreementPoints: [],
       disagreementPoints: [],
     },
   },

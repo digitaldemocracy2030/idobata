@@ -3,10 +3,15 @@
  *
  * 目的: 重要論点に関連する課題・解決策から議論分析（対立軸・合意点・対立点）を生成・取得する。
  * 注意: パイプライン設定（debate_analysis ステージ）からモデルとプロンプトを解決し、
- *       プロンプトの後に論点と課題・解決策を付けて LLM を呼び出す。
+ *       プロンプトの後に、意見に無いことを書かせないルールと、論点と課題・解決策を付けて LLM を呼び出す。
+ *       もとの意見の番号が足りない項目は、保存する前に落とす（summarySources.ts）。
  */
 
 import mongoose from "mongoose";
+import {
+  DEBATE_SOURCES_RULE,
+  SUMMARY_GROUNDING_RULE,
+} from "../constants/defaultPrompts.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import DebateAnalysis from "../models/DebateAnalysis.js";
 import Problem from "../models/Problem.js";
@@ -15,6 +20,93 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import { callLLM } from "./llmService.js";
 import { resolveStageConfig } from "./pipelineConfigService.js";
+import { numberOpinions, readSources } from "./summarySources.js";
+
+/** 合意点・対立点・対立軸を書くのに要る、もとの意見の数 */
+const MIN_SOURCES = 2;
+
+/** LLM が返す論点まとめ。形が違うこともあるので、使う前に確かめる */
+interface DebateLLMResponse {
+  axes?: {
+    title?: string;
+    options?: { label?: string; description?: string; sources?: unknown }[];
+  }[];
+  agreementPoints?: { text?: string; sources?: unknown }[];
+  disagreementPoints?: { text?: string; sources?: unknown }[];
+}
+
+const toArray = <T>(value: T[] | undefined): T[] =>
+  Array.isArray(value) ? value : [];
+
+/**
+ * もとの意見が足りない項目を落とす
+ *
+ * - 対立軸: もとの意見がある選択肢だけを残す。選択肢が 2 つ以上残り、もとの意見が合わせて 2 件以上あるものだけを残す
+ * - 合意点: 課題どうし、または解決策どうしで、もとの意見が 2 件以上あるものだけを残す。
+ *   1 件の課題と、それに応えた解決策は、同じ話から出ていることが多く、2 人が同じことを述べたとは言えないため
+ * - 対立点: もとの意見が 2 件以上あるものだけを残す
+ * @throws 項目があるのに、実在する番号が 1 つも無いとき（番号を付ける指示が守られていない。空のまとめで前の版を隠さない）
+ */
+function keepGroundedItems(
+  response: DebateLLMResponse,
+  ids: ReadonlySet<string>
+) {
+  const axes = toArray(response.axes);
+  const agreements = toArray(response.agreementPoints);
+  const disagreements = toArray(response.disagreementPoints);
+
+  const items = [
+    ...axes.flatMap((axis) => toArray(axis?.options)),
+    ...agreements,
+    ...disagreements,
+  ];
+  if (
+    items.length > 0 &&
+    items.every((item) => readSources(item, ids).length === 0)
+  ) {
+    throw new Error("Debate analysis has no item with a valid source");
+  }
+
+  const hasEnoughSources = (sources: string[]) => sources.length >= MIN_SOURCES;
+  /** 課題どうし、または解決策どうしで足りているか */
+  const hasEnoughOfOneType = (sources: string[]) =>
+    ["P", "S"].some((type) =>
+      hasEnoughSources(sources.filter((id) => id.startsWith(type)))
+    );
+  const toPoints = (
+    points: { text?: string; sources?: unknown }[],
+    isEnough: (sources: string[]) => boolean
+  ) =>
+    points
+      .filter((point) => isEnough(readSources(point, ids)))
+      .map((point) => point.text)
+      .filter((text): text is string => typeof text === "string" && !!text);
+
+  return {
+    axes: axes
+      .map((axis) => ({
+        title: axis?.title,
+        options: toArray(axis?.options).filter(
+          (option) => readSources(option, ids).length > 0
+        ),
+      }))
+      .filter(
+        ({ options }) =>
+          options.length >= 2 &&
+          new Set(options.flatMap((option) => readSources(option, ids))).size >=
+            MIN_SOURCES
+      )
+      .map(({ title, options }) => ({
+        title,
+        options: options.map(({ label, description }) => ({
+          label,
+          description,
+        })),
+      })),
+    agreementPoints: toPoints(agreements, hasEnoughOfOneType),
+    disagreementPoints: toPoints(disagreements, hasEnoughSources),
+  };
+}
 
 /**
  * 指定した質問IDの最新の議論分析を取得する
@@ -30,7 +122,7 @@ export async function getDebateAnalysis(questionId: string) {
 /**
  * 指定した質問IDの議論分析を生成してDBに保存する
  * @param questionId - 重要論点の ID
- * @returns 新規作成した議論分析ドキュメント
+ * @returns 新規作成した議論分析ドキュメント。紐付いた意見が無ければ、作らずに undefined
  */
 export async function generateDebateAnalysis(questionId: string) {
   try {
@@ -90,14 +182,22 @@ export async function generateDebateAnalysis(questionId: string) {
       `[DebateAnalysisGenerator] Found ${problemStatements.length} related problems and ${solutionStatements.length} related solutions, sorted by relevance.`
     );
 
+    const opinions = numberOpinions(problemStatements, solutionStatements);
+    if (opinions.ids.size === 0) {
+      console.warn(
+        `[DebateAnalysisGenerator] Question ${questionId} has no linked opinions. Skipping debate analysis generation.`
+      );
+      return;
+    }
+
     const markdownContent = `
 # ${question.questionText}
 
 ## 課題点
-${problemStatements.map((statement, index) => `${index + 1}. ${statement}`).join("\n")}
+${opinions.problems.join("\n")}
 
 ## 解決策
-${solutionStatements.map((statement, index) => `${index + 1}. ${statement}`).join("\n")}
+${opinions.solutions.join("\n")}
 `;
 
     // パイプライン設定から論点分析ステージのモデルとプロンプトを解決
@@ -113,6 +213,10 @@ ${solutionStatements.map((statement, index) => `${index + 1}. ${statement}`).joi
     const debatePrompt = `
 ${debateInstructions}
 
+${SUMMARY_GROUNDING_RULE}
+
+${DEBATE_SOURCES_RULE}
+
 ## 入力テキスト
 ${markdownContent}
 ---
@@ -127,14 +231,14 @@ ${markdownContent}
       true,
       debateModel,
       { purpose: "debate_analysis" }
-    )) as {
-      axes?: object[];
-      agreementPoints?: string[];
-      disagreementPoints?: string[];
-    };
+    )) as DebateLLMResponse;
     if (!completion) {
       throw new Error("Failed to generate debate analysis");
     }
+    const grounded = keepGroundedItems(completion, opinions.ids);
+    console.log(
+      `[DebateAnalysisGenerator] Kept ${grounded.axes.length}/${toArray(completion.axes).length} axes, ${grounded.agreementPoints.length}/${toArray(completion.agreementPoints).length} agreements, ${grounded.disagreementPoints.length}/${toArray(completion.disagreementPoints).length} disagreements with valid sources`
+    );
 
     const latestAnalysis = await DebateAnalysis.findOne({
       questionId: question._id,
@@ -145,9 +249,7 @@ ${markdownContent}
     const newDebateAnalysis = new DebateAnalysis({
       questionId: question._id,
       questionText: question.questionText,
-      axes: completion.axes || [],
-      agreementPoints: completion.agreementPoints || [],
-      disagreementPoints: completion.disagreementPoints || [],
+      ...grounded,
       sourceProblemIds: problemIds,
       sourceSolutionIds: solutionIds,
       version: nextVersion, // Use the calculated next version

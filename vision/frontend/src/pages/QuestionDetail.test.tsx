@@ -573,6 +573,27 @@ describe("QuestionDetail の「すべてダウンロード」", () => {
     expect(renderAndFindDownloadAllButton().disabled).toBe(true);
   });
 
+  it("論点まとめを作ったが中身がすべて空なら、「まだ生成されていません」ではなく、見つからなかったことを出すこと", () => {
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: { axes: [], agreementPoints: [], disagreementPoints: [] },
+    };
+
+    renderAndFindDownloadAllButton();
+
+    expect(container.textContent).toContain(
+      "合意点や対立点は見つかっていません"
+    );
+  });
+
+  it("論点まとめを作っていなければ、見つからなかったとは出さないこと", () => {
+    mocks.questionDetail = buildDetail([]);
+
+    renderAndFindDownloadAllButton();
+
+    expect(container.textContent).not.toContain("見つかっていません");
+  });
+
   it("印刷した資料の冒頭に載せる見出しに、テーマ名と設問を書くこと", () => {
     mocks.questionDetail = buildDetail([]);
 
