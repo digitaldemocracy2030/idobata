@@ -40,8 +40,10 @@ export function numberOpinions(
  */
 export function readSources(item: unknown, ids: ReadonlySet<string>): string[] {
   const sources = (item as { sources?: unknown } | null | undefined)?.sources;
-  // 「[P1]」や「P1, S2」のように書かれることもあるので、番号の部分だけを読む
-  const found = JSON.stringify(sources ?? "").match(/\b[PS]\d+\b/gi) ?? [];
+  // 「[P1]」や「P1, S2」のように書かれることもあるので、番号の部分だけを読む。
+  // 改行やタブは JSON にすると「\n」「\t」の文字になり、次の番号とつながって読めなくなるので、空白に戻す
+  const text = JSON.stringify(sources ?? "").replace(/\\[nrt]/g, " ");
+  const found = text.match(/\b[PS]\d+\b/gi) ?? [];
   return [...new Set(found.map((id) => id.toUpperCase()))].filter((id) =>
     ids.has(id)
   );

@@ -56,7 +56,11 @@ function keepGroundedItems(
   const disagreements = toArray(response.disagreementPoints);
 
   const items = [
-    ...axes.flatMap((axis) => toArray(axis?.options)),
+    // 選択肢の無い対立軸も、もとの意見が無い項目として数える（空のまとめで前の版を隠さない）
+    ...axes.flatMap((axis) => {
+      const options = toArray(axis?.options);
+      return options.length > 0 ? options : [{}];
+    }),
     ...agreements,
     ...disagreements,
   ];
