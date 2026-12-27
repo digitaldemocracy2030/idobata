@@ -42,7 +42,11 @@ export function PromptDrawer({ stageName, prompt }: PromptDrawerProps) {
           プロンプトを見る
         </Button>
       </SheetTrigger>
-      <SheetContent side="bottom" className="h-[70vh] overflow-y-auto">
+      <SheetContent
+        side="bottom"
+        className="h-[70vh] overflow-y-auto"
+        aria-describedby={undefined}
+      >
         <SheetHeader className="mb-4">
           <div className="flex items-center justify-between">
             <SheetTitle className="text-base font-semibold text-zinc-800">

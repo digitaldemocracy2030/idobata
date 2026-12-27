@@ -26,6 +26,8 @@ const SheetOverlay = React.forwardRef<
 ));
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
+// 名前は呼び出し側が SheetTitle で 1 つだけ付ける（見せないときは className="sr-only"）。
+// 説明（SheetDescription）が無いときは aria-describedby={undefined} を渡す
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content> & {
@@ -52,14 +54,6 @@ const SheetContent = React.forwardRef<
       )}
       {...props}
     >
-      {/* Add a visually hidden title for accessibility */}
-      <SheetPrimitive.Title className="sr-only">
-        Sheet Dialog
-      </SheetPrimitive.Title>
-      {/* Add a visually hidden description for accessibility */}
-      <SheetPrimitive.Description className="sr-only">
-        Dialog content for navigation and actions
-      </SheetPrimitive.Description>
       {children}
     </SheetPrimitive.Content>
   </SheetPortal>

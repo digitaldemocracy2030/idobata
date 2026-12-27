@@ -69,6 +69,7 @@ const OpinionsSection = ({ opinions }: OpinionsSectionProps) => {
             <button
               onClick={() => scroll("left")}
               type="button"
+              aria-label="前へ"
               className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-4 z-10 bg-white rounded-full shadow-lg p-2 hover:shadow-xl transition-shadow"
             >
               <ChevronLeft className="h-6 w-6 text-gray-600" />
@@ -80,6 +81,7 @@ const OpinionsSection = ({ opinions }: OpinionsSectionProps) => {
             <button
               onClick={() => scroll("right")}
               type="button"
+              aria-label="次へ"
               className="absolute right-0 top-1/2 -translate-y-1/2 translate-x-4 z-10 bg-white rounded-full shadow-lg p-2 hover:shadow-xl transition-shadow"
             >
               <ChevronRight className="h-6 w-6 text-gray-600" />
