@@ -226,3 +226,24 @@ describe("socketClient のログイン", () => {
     });
   });
 });
+
+describe("socketClient の opinions-changed（Issue #512）", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("意見の公開状態が変わった通知を購読に届け、購読をやめたら届けないこと", async () => {
+    const { socketClient } = await import("./socketClient");
+    const callback = vi.fn();
+    const unsubscribe = socketClient.onOpinionsChanged(callback);
+    const event = { themeId: "650000000000000000000001" };
+
+    fakeSocket.handlers["opinions-changed"](event);
+    expect(callback.mock.calls).toEqual([[event]]);
+
+    unsubscribe();
+    fakeSocket.handlers["opinions-changed"](event);
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+});

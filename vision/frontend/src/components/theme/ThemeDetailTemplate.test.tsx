@@ -126,6 +126,24 @@ describe("ThemeDetailTemplate の寄せられた意見", () => {
     );
   });
 
+  it("管理者が非公開にした意見の件数と理由の区分を、「寄せられた意見」に出すこと（Issue #512）", async () => {
+    await renderTemplate({
+      hiddenOpinions: {
+        total: 1,
+        byReason: {
+          personal_info: 0,
+          defamation: 1,
+          author_request: 0,
+          other: 0,
+        },
+      },
+    });
+
+    expect(container.textContent).toContain(
+      "寄せられた意見管理者が非公開にした意見: 1件（中傷 1）"
+    );
+  });
+
   it("解決策のタブのカードでは、解決策を起点として渡すこと", async () => {
     const onReactToOpinion = vi.fn();
     await renderTemplate({ onReactToOpinion });

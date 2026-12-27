@@ -28,8 +28,14 @@ export interface ExtractionUpdateEvent {
   room: ExtractionRoom;
 }
 
+/** 管理者が意見を非公開にした・公開に戻したことの通知（Issue #512）。意見の文や ID は含まない */
+interface OpinionsChangedEvent {
+  themeId: string;
+}
+
 type NewExtractionCallback = (event: NewExtractionEvent) => void;
 type ExtractionUpdateCallback = (event: ExtractionUpdateEvent) => void;
+type OpinionsChangedCallback = (event: OpinionsChangedEvent) => void;
 type DisconnectCallback = () => void;
 type ConnectCallback = () => void;
 
@@ -57,6 +63,7 @@ class SocketClient {
   private socket: Socket | null = null;
   private newExtractionCallbacks: NewExtractionCallback[] = [];
   private extractionUpdateCallbacks: ExtractionUpdateCallback[] = [];
+  private opinionsChangedCallbacks: OpinionsChangedCallback[] = [];
   private disconnectCallbacks: DisconnectCallback[] = [];
   private connectCallbacks: ConnectCallback[] = [];
   private isConnected = false;
@@ -157,6 +164,12 @@ class SocketClient {
     this.socket.on("extraction-update", (event: ExtractionUpdateEvent) => {
       console.log("Received extraction update:", event);
       for (const callback of this.extractionUpdateCallbacks) {
+        callback(event);
+      }
+    });
+
+    this.socket.on("opinions-changed", (event: OpinionsChangedEvent) => {
+      for (const callback of this.opinionsChangedCallbacks) {
         callback(event);
       }
     });
@@ -296,6 +309,15 @@ class SocketClient {
     this.extractionUpdateCallbacks.push(callback);
     return () => {
       this.extractionUpdateCallbacks = this.extractionUpdateCallbacks.filter(
+        (cb) => cb !== callback
+      );
+    };
+  }
+
+  onOpinionsChanged(callback: OpinionsChangedCallback): () => void {
+    this.opinionsChangedCallbacks.push(callback);
+    return () => {
+      this.opinionsChangedCallbacks = this.opinionsChangedCallbacks.filter(
         (cb) => cb !== callback
       );
     };
