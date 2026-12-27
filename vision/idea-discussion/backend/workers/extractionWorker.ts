@@ -15,6 +15,7 @@ import {
   EXTRACTION_ASSISTANT_STATEMENT_RULE,
   EXTRACTION_GROUNDING_RULE,
   IMPORT_EXTRACTION_GROUNDING_RULE,
+  buildExtractionThemeScopeRule,
 } from "../constants/defaultPrompts.js";
 import ChatThread from "../models/ChatThread.js";
 import ImportedItem from "../models/ImportedItem.js";
@@ -70,6 +71,7 @@ interface ExtractionJobData {
  * @param sourceType - 抽出元の種別（"chat" またはインポート種別）
  * @param data - 会話履歴・既存項目・入力テキスト
  * @param guidelines - パイプライン設定で解決済みの指針（空文字は不可）
+ * @param theme - エスケープ済みの、テーマの題名と説明（チャットだけで使う。無ければテーマのルールを加えない）
  * @throws 指針が空の場合
  */
 function buildExtractionPrompt(
@@ -80,7 +82,8 @@ function buildExtractionPrompt(
     existingSolutions?: Array<{ _id: unknown; statement: string }>;
     content?: string;
   },
-  guidelines: string
+  guidelines: string,
+  theme?: { title: string; description: string }
 ): Array<{ role: "user" | "assistant" | "system"; content: string }> {
   if (!guidelines.trim()) {
     throw new Error(
@@ -177,6 +180,7 @@ Rules:
 - **重要**: 情報が不足している場合は、無理に問題や解決策を生成しないでください。良質なstatementを作成するための十分な情報がない場合は、空の配列を返してください。不確かな推測や曖昧な表現は避け、明確に表現できる場合のみ抽出してください。
 ${EXTRACTION_ASSISTANT_STATEMENT_RULE}
 ${EXTRACTION_GROUNDING_RULE}
+${theme ? buildExtractionThemeScopeRule(theme) : ""}
 
 Output Format: Respond ONLY in JSON format with the following structure:
 {
@@ -376,8 +380,14 @@ async function processExtraction(job: {
 
       // 2. Build prompt and call LLM for chat
       // チャット抽出のパイプライン設定（モデル・指針）を解決
-      const { model: chatExtractionModel, prompt: chatExtractionGuidelines } =
-        await resolveStageConfig(thread.themeId.toString(), "extraction_chat");
+      const {
+        model: chatExtractionModel,
+        prompt: chatExtractionGuidelines,
+        theme: extractionTheme,
+      } = await resolveStageConfig(
+        thread.themeId.toString(),
+        "extraction_chat"
+      );
       const extractionPromptMessages = buildExtractionPrompt(
         "chat",
         {
@@ -385,7 +395,8 @@ async function processExtraction(job: {
           existingProblems,
           existingSolutions,
         },
-        chatExtractionGuidelines
+        chatExtractionGuidelines,
+        extractionTheme
       );
       const llmResponse = (await callLLM(
         extractionPromptMessages,

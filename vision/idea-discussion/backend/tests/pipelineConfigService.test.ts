@@ -293,6 +293,19 @@ describe("resolveStageConfig", () => {
       );
     });
 
+    test("テーマの題名と説明を、エスケープして一緒に返す", async () => {
+      (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
+        createMockTheme({ title: "A<B>", description: "C & D" })
+      );
+
+      const result = await resolveStageConfig("テーマID001", "chat");
+
+      expect(result.theme).toEqual({
+        title: "A&lt;B&gt;",
+        description: "C &amp; D",
+      });
+    });
+
     test("description が undefined のとき {{theme_description}} は空文字に置換される", async () => {
       (Theme.findById as ReturnType<typeof vi.fn>).mockResolvedValue(
         createMockTheme({
