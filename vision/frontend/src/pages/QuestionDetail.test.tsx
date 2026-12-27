@@ -14,6 +14,7 @@
  *       印刷した資料の冒頭に載せる見出し（テーマ名と設問）を用意することも検証する（issue #253）。
  *       管理者が取り下げた論点（issue #272）のページは読むだけで、取り下げの理由と日付を出し、
  *       チャット・「気になる」・反応のボタンを出さないことも検証する。
+ *       「ほかの人の意見」を、折りたたんだ分も含めて Markdown でコピー・保存できることも検証する（issue #217）。
  * 前提: 詳細の取得（useQuestionDetail）・テーマの取得・認証・Socket.IO・チャットの管理はモックする。
  *       参加者の userId は、チャットを作るテストでだけ設定する。
  *       レポートなど、この検証に関係しない子コンポーネントは空の部品に置き換える。
@@ -32,6 +33,8 @@ const mocks = vi.hoisted(() => ({
   createdChatManagers: 0,
   startFromOpinion: vi.fn(),
   printReport: vi.fn(),
+  copyText: vi.fn(async (_text: string) => true),
+  saveMarkdownFile: vi.fn(),
   /** チャット（FloatingChat）を描画したか */
   floatingChatRendered: false,
   /** 見出し部分が受け取った論点の ID（「気になる」ボタンを出すかを決める） */
@@ -81,6 +84,11 @@ vi.mock("../components/chat", () => ({
   },
 }));
 vi.mock("../lib/printReport", () => ({ printReport: mocks.printReport }));
+vi.mock("../lib/saveText", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/saveText")>()),
+  copyText: mocks.copyText,
+  saveMarkdownFile: mocks.saveMarkdownFile,
+}));
 vi.mock("../components/question/DebatePointsContent", () => ({
   default: () => null,
 }));
@@ -602,5 +610,155 @@ describe("QuestionDetail の「すべてダウンロード」", () => {
     const header = container.querySelector("[data-print-header]");
     expect(header?.textContent).toContain("定例会議の在り方");
     expect(header?.textContent).toContain("定例会議の時間をどう短くするか");
+  });
+});
+
+describe("QuestionDetail の意見一覧の Markdown（issue #217）", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocks.userId = undefined;
+    mocks.copyText.mockClear();
+    mocks.saveMarkdownFile.mockReset();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    );
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  /** 描画されているボタンを、文字で探す（レポートのカードは空の部品なので、意見一覧のボタンだけが見つかる） */
+  function findButton(label: string): HTMLButtonElement {
+    const button = [...container.querySelectorAll("button")].find(
+      (element) => element.textContent === label
+    );
+    if (!button) throw new Error(`「${label}」が描画されていません`);
+    return button;
+  }
+
+  /** ページを描画して「Markdownをコピー」を押し、コピーした文字列を返す */
+  async function renderAndCopy(): Promise<string> {
+    act(() => {
+      root.render(buildPageTree());
+    });
+    await act(async () => {
+      findButton("Markdownをコピー").click();
+    });
+    expect(mocks.copyText).toHaveBeenCalledTimes(1);
+    return mocks.copyText.mock.calls[0][0];
+  }
+
+  it("折りたたんでいても、すべての意見の文だけを、関連度の高い順でコピーすること", async () => {
+    // 前提: 課題が5件（画面に出るのは4件まで）と、自分の対策が1件
+    const detail = buildDetail(["課題A", "課題B", "課題C", "課題D", "課題E"]);
+    const relevanceScores = [0.51, 0.93, 0.72, 0.64, 0.85];
+    mocks.questionDetail = {
+      ...detail,
+      relatedProblems: detail.relatedProblems.map((problem, index) => ({
+        ...problem,
+        relevanceScore: relevanceScores[index],
+      })),
+      relatedSolutions: [
+        {
+          _id: "solution-0",
+          statement: "対策A",
+          relevanceScore: 0.42,
+          isMine: true,
+        },
+      ],
+    };
+
+    const markdown = await renderAndCopy();
+
+    expect(container.textContent).toContain("もっと見る");
+    expect(container.textContent).toContain("コピーしました");
+    // 節の中身を丸ごと比べ、関連度・仮の名前・自分の意見の印が混ざらないことも確かめる
+    expect(markdown.split("## 意見一覧\n\n")[1]).toBe(`### 課題（5件）
+
+- 課題B
+- 課題E
+- 課題C
+- 課題D
+- 課題A
+
+### 対策（1件）
+
+- 対策A
+`);
+  });
+
+  it("「Markdownで保存」を押すと、設問の見出しを付けた名前で保存すること", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    act(() => {
+      findButton("Markdownで保存").click();
+    });
+
+    expect(mocks.saveMarkdownFile).toHaveBeenCalledWith(
+      "会議の時間_意見一覧",
+      expect.stringContaining("- 会議が長引いて結論が出ない")
+    );
+  });
+
+  it("意見が1件も無ければ、押せないこと", () => {
+    mocks.questionDetail = buildDetail([]);
+    act(() => {
+      root.render(buildPageTree());
+    });
+
+    expect(findButton("Markdownをコピー").disabled).toBe(true);
+    expect(findButton("Markdownで保存").disabled).toBe(true);
+  });
+
+  it("文を伏せた論点では、取り下げの理由を入れ、論点の文の代わりに伏せたことを書くこと", async () => {
+    // 前提: API は、伏せた論点の文・見出し・タグを返さない（Issue #596）
+    mocks.questionDetail = {
+      ...buildDetail(["会議が長引いて結論が出ない"]),
+      question: {
+        _id: QUESTION_ID,
+        status: "withdrawn",
+        voteCount: 0,
+        withdrawal: {
+          reason: "ほかの論点と内容が重なっているため",
+          withdrawnAt: "2026-12-01T01:00:00.000Z",
+        },
+        redaction: {
+          reason: "個人を特定できる内容が含まれていたため",
+          redactedAt: "2026-12-02T01:00:00.000Z",
+        },
+      },
+    };
+
+    const markdown = await renderAndCopy();
+
+    expect(markdown).toMatch(/^# この論点の文は、管理者が伏せました\n/);
+    expect(markdown).toContain(
+      "2026年12月1日に管理者が取り下げました。理由: ほかの論点と内容が重なっているため"
+    );
+    expect(markdown).toContain("- 会議が長引いて結論が出ない");
+    act(() => {
+      findButton("Markdownで保存").click();
+    });
+    expect(mocks.saveMarkdownFile.mock.calls[0][0]).toBe(
+      "この論点の文は、管理者が伏せました_意見一覧"
+    );
   });
 });
