@@ -12,8 +12,11 @@
       類似度が最も高いクラスタに割り当てる（issue #277。クラスタごとの立場の判定に使う）。
 注意: - 乱数の種を受け取り、UMAP と KMeans の両方に渡す。種が同じなら結果は変わらない。
       - 比較の実験（experiments/question_clustering）も、この関数を使う。
+      - UMAP は、複数のスレッドで同時に動かすと、例外になるか、エラーなしで違う結果を返す。
+        そのため、同じプロセスの中では1つずつ動かす（_umap_lock）。
 """
 
+import threading
 from typing import NamedTuple
 
 import numpy as np
@@ -33,6 +36,10 @@ MAX_FINE_CLUSTERS = 1000
 
 # UMAP の近傍数の既定値（umap-learn の既定と同じ）
 DEFAULT_UMAP_NEIGHBORS = 15
+
+# UMAP を1つずつ動かすための鍵。API はリクエストごとに別のスレッドで分けるので、
+# 2つのテーマの論点を同時に作ると、UMAP が同時に動く
+_umap_lock = threading.Lock()
 
 
 def recommended_cluster_count(n: int) -> int:
@@ -62,7 +69,8 @@ def reduce_with_umap(embeddings: np.ndarray, dimensions: int, seed: int) -> np.n
         # 広聴AIと同じ従来（umap-learn 0.5 系）の手順に固定する。将来の既定の変更で結果が変わらないようにする
         compatibility_layout=True,
     )
-    return reducer.fit_transform(embeddings)
+    with _umap_lock:
+        return reducer.fit_transform(embeddings)
 
 
 class QuestionClustering(NamedTuple):
