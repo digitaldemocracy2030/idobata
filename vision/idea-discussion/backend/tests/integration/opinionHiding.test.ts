@@ -1247,6 +1247,20 @@ describe("管理者の操作", () => {
     });
   });
 
+  it("作り直しが要るものを調べられなければ、非公開にせずに失敗を返し、やり直せる", async () => {
+    vi.spyOn(OtherOpinions, "findOne").mockImplementationOnce(() => {
+      throw new Error("DB に接続できない");
+    });
+
+    const failed = await operate("hide", "problem", secretIds.problem, {
+      reason: "personal_info",
+    });
+
+    expect(failed.status).toBe(500);
+    expect((await readThemeDetail()).hiddenOpinions.total).toBe(0);
+    expect((await hide("problem", secretIds.problem)).status).toBe(200);
+  });
+
   it("元に戻しても、非公開にした記録と戻した記録を残し、もう一度非公開にできる", async () => {
     await hide("problem", secretIds.problem, "defamation");
 

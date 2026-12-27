@@ -54,9 +54,10 @@ interface OpinionOperationTarget {
 /**
  * 意見を1件だけ操作し、結果を応答にする（非公開にする・元に戻すで共通）
  *
- * 応答: 200 操作した（更新後の意見と、describeDone の値）/ 400 ID・意見の種類の形式が不正 /
+ * 応答: 200 操作した（更新後の意見と、prepareExtra の値）/ 400 ID・意見の種類の形式が不正 /
  *       404 テーマに意見が無い / 409 すでにその状態になっている / 500 失敗した
- * @param describeDone 操作した後に、応答に足す値を作る
+ * @param prepareExtra 応答に足す値を作る。操作の前に呼ぶ（後に呼ぶと、失敗したときに、
+ *                     操作は済んでいるのに失敗したと伝えてしまうため）
  */
 const respondToOpinionOperation = async (
   req: Request,
@@ -65,7 +66,7 @@ const respondToOpinionOperation = async (
     target: OpinionOperationTarget
   ) => ReturnType<typeof restoreOpinion>,
   statusMismatchMessage: string,
-  describeDone: (target: OpinionOperationTarget) => Promise<object>
+  prepareExtra: (target: OpinionOperationTarget) => Promise<object>
 ) => {
   const { themeId, type, opinionId } = req.params;
   if (
@@ -92,12 +93,11 @@ const respondToOpinionOperation = async (
     adminId: new mongoose.Types.ObjectId(String(adminId)),
   };
   try {
+    const extra = await prepareExtra(target);
     const result = await operation(target);
     switch (result.kind) {
       case "done":
-        return res
-          .status(200)
-          .json({ ...result.opinion, ...(await describeDone(target)) });
+        return res.status(200).json({ ...result.opinion, ...extra });
       case "statusMismatch":
         return res.status(409).json({ message: statusMismatchMessage });
       case "opinionNotFound":
