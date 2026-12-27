@@ -240,6 +240,26 @@ describe("論点まとめの生成", () => {
     ]);
   });
 
+  it("改行やタブで区切った番号も、すべて読む", async () => {
+    vi.mocked(callLLM).mockResolvedValue({
+      axes: [],
+      agreementPoints: [
+        { sources: "P1\nP2", text: "改行" },
+        { sources: "P1\tP2", text: "タブ" },
+        { sources: ["P1\r\nP2"], text: "配列の中の改行" },
+      ],
+      disagreementPoints: [],
+    } as never);
+
+    await generateDebateAnalysis(questionId);
+
+    expect((await getDebateAnalysis(questionId))?.agreementPoints).toEqual([
+      "改行",
+      "タブ",
+      "配列の中の改行",
+    ]);
+  });
+
   it("対立も合意も無いという返事は、空のまとめとして保存する", async () => {
     vi.mocked(callLLM).mockResolvedValue({
       axes: [],
@@ -269,6 +289,38 @@ describe("論点まとめの生成", () => {
     );
 
     expect((await getDebateAnalysis(questionId))?.version).toBe(1);
+  });
+
+  it.each([
+    ["選択肢が空", { title: "会議の長さ", options: [] }],
+    ["選択肢の欄が無い", { title: "会議の長さ" }],
+  ])("%s の対立軸だけが返ったら失敗し、前の版を残す", async (_name, axis) => {
+    await generateDebateAnalysis(questionId);
+    vi.mocked(callLLM).mockResolvedValue({
+      axes: [axis],
+      agreementPoints: [],
+      disagreementPoints: [],
+    } as never);
+
+    await expect(generateDebateAnalysis(questionId)).rejects.toThrow(
+      "valid source"
+    );
+
+    expect((await getDebateAnalysis(questionId))?.version).toBe(1);
+  });
+
+  it("選択肢の無い対立軸が混ざっていても、もとの意見がある項目は保存する", async () => {
+    vi.mocked(callLLM).mockResolvedValue({
+      axes: [{ title: "選択肢が無い", options: [] }],
+      agreementPoints: [{ sources: ["P1", "P2"], text: "2 件が述べた" }],
+      disagreementPoints: [],
+    } as never);
+
+    await generateDebateAnalysis(questionId);
+
+    const saved = await getDebateAnalysis(questionId);
+    expect(saved?.axes).toHaveLength(0);
+    expect(saved?.agreementPoints).toEqual(["2 件が述べた"]);
   });
 
   it("意見が 1 件も紐付いていなければ、LLM を呼ばず、まとめを作らない", async () => {
