@@ -19,6 +19,7 @@ import {
   OPINION_REACTION_MESSAGES,
   PARTICIPANT_ADDRESS_INSTRUCTION,
   QUESTION_CHAT_INSTRUCTION,
+  QUESTION_OPINIONS_INSTRUCTION,
   buildThemeScopeInstruction,
 } from "../constants/defaultPrompts.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
@@ -447,6 +448,8 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
             referenceOpinions +=
               "この重要論点に関連性の高い解決策: (ありません)\n";
           }
+
+          referenceOpinions += `\n${QUESTION_OPINIONS_INSTRUCTION}\n`;
 
           referenceOpinions +=
             "\n---\nこの特定の「重要論点」と関連する課題・解決策を踏まえ、ユーザーとの対話を深めてください。\n";
