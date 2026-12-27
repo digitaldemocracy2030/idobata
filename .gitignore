@@ -6,3 +6,5 @@ commandResult.txt
 */**/package-lock.json
 uploads/
 uploads/profile-images/
+e2e/test-results/
+e2e/playwright-report/
