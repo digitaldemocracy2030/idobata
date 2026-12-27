@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
+import HiddenOpinionBadge from "../components/theme/HiddenOpinionBadge";
 import SearchableEmbeddingField, {
   pickSearchModel,
 } from "../components/theme/SearchableEmbeddingField";
@@ -183,7 +184,10 @@ const ThemeVectorSearch: FC = () => {
               <div key={result.id} className="p-4 border-b last:border-b-0">
                 <div className="flex justify-between items-start">
                   <div className="flex-1">
-                    <p className="text-gray-800">{result.text}</p>
+                    <p className="text-gray-800">
+                      <HiddenOpinionBadge visibility={result.visibility} />
+                      {result.text}
+                    </p>
                     <p className="text-sm text-gray-500 mt-1">
                       ID: {result.id}
                     </p>

@@ -90,7 +90,7 @@ describe("OtherOpinionsPanel", () => {
       render(<OtherOpinionsPanel themeId={THEME_ID} />);
 
       expect(
-        await screen.findByText("まとめて表示できる意見はありませんでした。")
+        await screen.findByText(/表示できる要約はありません/)
       ).toBeInTheDocument();
     });
 
