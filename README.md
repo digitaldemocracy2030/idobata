@@ -1,5 +1,7 @@
 # idobata プロジェクト概要
 
+日本語 | [English](./README.en.md)
+
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/digitaldemocracy2030/idobata)
 
 ## 重要なドキュメント
