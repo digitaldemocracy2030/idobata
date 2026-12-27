@@ -5,10 +5,12 @@
  */
 
 import type { Request, Response } from "express";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import {
   activeQuestionCondition,
   isActiveQuestion,
+  omitQuestionMaterials,
 } from "../constants/questionStatuses.js";
 import type { ThemeStatus } from "../constants/themeStatuses.js";
 import ChatThread from "../models/ChatThread.js";
@@ -18,6 +20,7 @@ import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
+import { findOpinionIdsNotShown } from "../services/opinionVisibilityService.js";
 import type { ISharpQuestion, ITheme } from "../types/index.js";
 import { getUser } from "./userController.js";
 
@@ -59,8 +62,10 @@ export const getTopPageData = async (req: Request, res: Response) => {
       .limit(LATEST_QUESTIONS_LIMIT);
 
     // Get latest problems and solutions (active/closed テーマのみ)
+    // 非公開にした意見（Issue #512）は、件数を絞る前に除く
     const latestProblems = await Problem.find({
       themeId: { $in: opinionThemeIds },
+      ...shownOpinionCondition,
     })
       .sort({ createdAt: -1 })
       .limit(15)
@@ -68,6 +73,7 @@ export const getTopPageData = async (req: Request, res: Response) => {
 
     const latestSolutions = await Solution.find({
       themeId: { $in: opinionThemeIds },
+      ...shownOpinionCondition,
     })
       .sort({ createdAt: -1 })
       .limit(15)
@@ -176,6 +182,7 @@ export const getTopPageData = async (req: Request, res: Response) => {
       })
     );
 
+    const opinionIdsNotShown = await findOpinionIdsNotShown(opinionThemeIds);
     const enhancedQuestions = await Promise.all(
       questions.map(async (question) => {
         const questionId = question._id;
@@ -183,12 +190,14 @@ export const getTopPageData = async (req: Request, res: Response) => {
         const issueCount = await QuestionLink.countDocuments({
           questionId,
           linkedItemType: "problem",
+          linkedItemId: { $nin: opinionIdsNotShown },
           ...relevantQuestionLinkCondition,
         });
 
         const solutionCount = await QuestionLink.countDocuments({
           questionId,
           linkedItemType: "solution",
+          linkedItemId: { $nin: opinionIdsNotShown },
           ...relevantQuestionLinkCondition,
         });
 
@@ -202,7 +211,7 @@ export const getTopPageData = async (req: Request, res: Response) => {
           themeId: question.themeId,
         }).then((userIds) => userIds.filter((userId) => userId).length);
 
-        const questionObject = question.toObject();
+        const questionObject = omitQuestionMaterials(question.toObject());
 
         return {
           ...questionObject,

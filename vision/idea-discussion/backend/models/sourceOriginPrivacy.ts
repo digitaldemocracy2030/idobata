@@ -1,31 +1,48 @@
 /**
- * 抽出元IDの非公開化
+ * 課題・解決策の内部用の項目の非公開化
  *
- * 目的: 課題・解決策を外部（API レスポンス・ソケット送信）へ出すときに、抽出元のスレッドID
- *       （sourceOriginId）を取り除く規則を1か所で定義する。
- * 理由: sourceOriginId が公開されると、同じ参加者の発言をまとめて文体から書き手を推定したり、
- *       スレッドIDを手がかりに会話へアクセスを試みたりできてしまう。
+ * 目的: 課題・解決策を外部（API レスポンス・ソケット送信）へ出すときに、参加者に見せない項目を取り除く規則を
+ *       1か所で定義する。
+ * 理由: - sourceOriginId（抽出元のスレッドID）が公開されると、同じ参加者の発言をまとめて文体から書き手を推定したり、
+ *         スレッドIDを手がかりに会話へアクセスを試みたりできてしまう
+ *       - visibility・hiding は、管理者が非公開にした記録（日時・管理者を含む。Issue #512）。
+ *         元に戻した意見や、書き手本人に返す意見から、記録が見えないようにする
+ *       - originOpinion は、非公開にした意見の ID を指していることがある（Issue #512）。画面では使っていない
  * 注意: サーバー内部（抽出処理・エクスポート）はドキュメントのプロパティを直接読むため影響しない。
- *       .lean() で取得したプレーンオブジェクトは toJSON を通らないため、omitSourceOriginId を直接使うこと。
+ *       .lean() で取得したプレーンオブジェクトは toJSON を通らないため、omitInternalOpinionFields を直接使うこと。
  */
 
+/** 取り除く項目 */
+interface InternalOpinionFields {
+  sourceOriginId?: unknown;
+  visibility?: unknown;
+  hiding?: unknown;
+  originOpinion?: unknown;
+}
+
 /**
- * オブジェクトから sourceOriginId を取り除いたコピーを返す
+ * オブジェクトから内部用の項目を取り除いたコピーを返す
  *
  * @param item 課題・解決策のプレーンオブジェクト
- * @returns sourceOriginId を含まないコピー（元のオブジェクトは変更しない）
+ * @returns 内部用の項目を含まないコピー（元のオブジェクトは変更しない）
  */
-export const omitSourceOriginId = <T extends { sourceOriginId?: unknown }>(
+export const omitInternalOpinionFields = <T extends InternalOpinionFields>(
   item: T
-): Omit<T, "sourceOriginId"> => {
-  const { sourceOriginId: _sourceOriginId, ...rest } = item;
+): Omit<T, keyof InternalOpinionFields> => {
+  const {
+    sourceOriginId: _sourceOriginId,
+    visibility: _visibility,
+    hiding: _hiding,
+    originOpinion: _originOpinion,
+    ...rest
+  } = item;
   return rest;
 };
 
 /**
- * スキーマの toJSON オプション。JSON 化の結果から sourceOriginId を取り除く
+ * スキーマの toJSON オプション。JSON 化の結果から内部用の項目を取り除く
  */
-export const hideSourceOriginIdInJson = {
-  transform: (_doc: unknown, ret: { sourceOriginId?: unknown }) =>
-    omitSourceOriginId(ret),
+export const hideInternalOpinionFieldsInJson = {
+  transform: (_doc: unknown, ret: InternalOpinionFields) =>
+    omitInternalOpinionFields(ret),
 };

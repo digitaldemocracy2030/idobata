@@ -31,6 +31,19 @@ const reportExampleSchema = new mongoose.Schema<IReportExample>(
         },
       },
     ],
+    // 材料にした課題・解決策（Issue #512）。記録を加える前に作ったレポートでは空
+    sourceProblemIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Problem",
+      },
+    ],
+    sourceSolutionIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Solution",
+      },
+    ],
     version: {
       type: Number,
       required: true,

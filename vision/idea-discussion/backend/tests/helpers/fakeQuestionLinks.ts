@@ -3,7 +3,7 @@
  *
  * 目的: QuestionLink のクエリの条件（filter）を、MongoDB と同じ規則でメモリ上の紐付けに当てはめる。
  *       コードがクエリに閾値の条件を付けたかどうかではなく、「どの紐付けが返るか」で検証できるようにする。
- * 対応する条件: 値の一致（ObjectId は文字列にして比べる）、$in、$gte。
+ * 対応する条件: 値の一致（ObjectId は文字列にして比べる）、$in、$nin、$gte。
  *       $gte は MongoDB と同じく、値が数値でない（undefined・null）紐付けには一致しない。
  * 注意: 未対応の演算子を見つけたら例外を投げる（黙って一致扱いにすると、テストが誤って通るため）。
  */
@@ -20,6 +20,7 @@ export interface FakeQuestionLink {
 /** 演算子つきの条件 */
 interface OperatorCondition {
   $in?: unknown[];
+  $nin?: unknown[];
   $gte?: number;
 }
 
@@ -37,6 +38,11 @@ const matchesCondition = (actual: unknown, condition: unknown): boolean => {
     switch (operator) {
       case "$in":
         if (!(operand as unknown[]).map(String).includes(String(actual))) {
+          return false;
+        }
+        break;
+      case "$nin":
+        if ((operand as unknown[]).map(String).includes(String(actual))) {
           return false;
         }
         break;

@@ -9,12 +9,14 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { DEFAULT_CHAT_SYSTEM_PROMPT } from "../constants/defaultPrompts.js";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { PIPELINE_STAGES } from "../constants/pipelineStages.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import {
   activeQuestionCondition,
   isActiveQuestion,
   isQuestionRedacted,
+  omitQuestionMaterials,
   toParticipantRedaction,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
@@ -33,6 +35,10 @@ import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
 import { describeThemeModels } from "../services/modelSettingsService.js";
+import {
+  countHiddenOpinions,
+  findOpinionIdsNotShown,
+} from "../services/opinionVisibilityService.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { deleteThemeWithRelatedData } from "../services/themeDeletionService.js";
 import type { ThemeDocumentSourceGuideStatus } from "../types/index.js";
@@ -57,9 +63,14 @@ const isDuplicateKeyError = (error: unknown): boolean =>
  *
  * 目的: テーマ詳細で、重要論点に拾われなかった意見の要約を参加者・管理者に届ける。
  * 注意: 材料にした課題の ID（problemIds）は、画面で使わないため返さない。
+ *       非公開にした意見（Issue #512）を材料にしたグループは、要約に元の文が残りうるため、作り直すまで返さない。
+ * @param opinionIdsNotShown - 参加者に見せない意見の ID
  * @returns 最新の版の作成日時と要約の一覧。まだ生成されていなければ null
  */
-const findLatestOtherOpinions = async (themeId: string) => {
+const findLatestOtherOpinions = async (
+  themeId: string,
+  opinionIdsNotShown: ReadonlySet<string>
+) => {
   const latest = await OtherOpinions.findOne({ themeId })
     .sort({ version: -1 })
     .lean();
@@ -69,7 +80,12 @@ const findLatestOtherOpinions = async (themeId: string) => {
   return {
     createdAt: latest.createdAt,
     // グループの ID は、参加者が要約を起点に対話を始めるときに送るため返す（issue #177）。材料の課題の ID は返さない
-    groups: latest.groups.map(({ _id, summary }) => ({ _id, summary })),
+    groups: latest.groups
+      .filter(
+        ({ problemIds }) =>
+          !problemIds.some((id) => opinionIdsNotShown.has(String(id)))
+      )
+      .map(({ _id, summary }) => ({ _id, summary })),
   };
 };
 
@@ -140,6 +156,8 @@ const toParticipantTheme = (theme: { toJSON: () => object }): object => {
   const {
     pipelineConfig: _pipelineConfig,
     customPrompt: _customPrompt,
+    // クラスタ分けの結果には、非公開にした意見（Issue #512）の ID も入っている。参加者の画面では使っていない
+    clusteringResults: _clusteringResults,
     ...rest
   } = theme.toJSON() as Record<string, unknown>;
   return rest;
@@ -471,14 +489,22 @@ export const getThemeDetail = async (req: Request, res: Response) => {
     // .lean() のプレーンオブジェクトはモデルの toJSON を通らないため、toPublicOpinion で抽出元のスレッドIDを取り除く
     const ownThreadIds = await loadOwnThreadIds(req.query.userId, themeId);
 
+    // 非公開にした意見（Issue #512）は、一覧・件数・並び順のどれにも含めず、件数と理由の区分だけを別に返す
+    // （管理者が参加者の画面を見る場合も同じ）
+    const opinionIdsNotShown = await findOpinionIdsNotShown([themeId]);
+
     // 課題（問題点）を取得：新しい順で返す
     const issues = (
-      await Problem.find({ themeId }).sort({ createdAt: -1 }).lean()
+      await Problem.find({ themeId, ...shownOpinionCondition })
+        .sort({ createdAt: -1 })
+        .lean()
     ).map((problem) => toPublicOpinion(problem, ownThreadIds));
 
     // 解決策を取得：新しい順で返す
     const solutions = (
-      await Solution.find({ themeId }).sort({ createdAt: -1 }).lean()
+      await Solution.find({ themeId, ...shownOpinionCondition })
+        .sort({ createdAt: -1 })
+        .lean()
     ).map((solution) => toPublicOpinion(solution, ownThreadIds));
 
     // 各キークエスチョンに関連する課題と解決策の数を計算
@@ -490,6 +516,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
         const issueCount = await QuestionLink.countDocuments({
           questionId,
           linkedItemType: "problem",
+          linkedItemId: { $nin: opinionIdsNotShown },
           ...relevantQuestionLinkCondition,
         });
 
@@ -497,6 +524,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
         const solutionCount = await QuestionLink.countDocuments({
           questionId,
           linkedItemType: "solution",
+          linkedItemId: { $nin: opinionIdsNotShown },
           ...relevantQuestionLinkCondition,
         });
 
@@ -506,7 +534,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
         });
 
         return {
-          ...question.toObject(),
+          ...omitQuestionMaterials(question.toObject()),
           issueCount,
           solutionCount,
           voteCount,
@@ -520,7 +548,10 @@ export const getThemeDetail = async (req: Request, res: Response) => {
         b.issueCount + b.solutionCount - (a.issueCount + a.solutionCount)
     );
 
-    const otherOpinions = await findLatestOtherOpinions(themeId);
+    const otherOpinions = await findLatestOtherOpinions(
+      themeId,
+      new Set(opinionIdsNotShown.map(String))
+    );
 
     // 最適化されたレスポンスを返す
     res.status(200).json({
@@ -530,6 +561,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
       issues,
       solutions,
       otherOpinions,
+      hiddenOpinions: await countHiddenOpinions(themeId),
     });
   } catch (error) {
     console.error("Error fetching theme detail:", error);

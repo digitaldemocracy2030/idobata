@@ -103,6 +103,16 @@ export async function emitExtractionUpdate(
 }
 
 /**
+ * テーマのページを開いている参加者に、見せる意見が変わったことを知らせる（Issue #512）
+ *
+ * 注意: 非公開にした意見の文や ID は送らない。受け取った画面が、テーマや論点の API を読み直す。
+ * @param themeId - テーマ ID
+ */
+export function emitOpinionsChanged(themeId: string): void {
+  getIo().to(`theme:${themeId}`).emit("opinions-changed", { themeId });
+}
+
+/**
  * スレッドのルームの購読要求を確かめ、購読してよいスレッド ID を返す
  *
  * @param payload - クライアントが subscribe-thread で送った値（未検証）。{ threadId, userId } を期待する

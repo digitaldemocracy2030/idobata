@@ -11,6 +11,7 @@
  *   - 結果は上書きせず、版を重ねて保存する
  * 注意: プロンプトはパイプライン設定（Theme.pipelineConfig）で上書きできない。
  */
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { isRelevantQuestionLink } from "../constants/questionLinkRelevance.js";
 import { isActiveQuestion } from "../constants/questionStatuses.js";
 import OtherOpinions from "../models/OtherOpinions.js";
@@ -101,7 +102,8 @@ const findUncoveredProblems = async (themeId: string) => {
       .map((link) => String(link.linkedItemId))
   );
 
-  const problems = await Problem.find({ themeId })
+  // 非公開にした意見（Issue #512）は材料にしない
+  const problems = await Problem.find({ themeId, ...shownOpinionCondition })
     .select("statement sourceType sourceOriginId")
     .lean();
   return problems.filter((p) => !coveredProblemIds.has(String(p._id)));

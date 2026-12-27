@@ -64,6 +64,7 @@ import themeDraftRoutes from "./routes/themeDraftRoutes.js";
 import themeEmbeddingRoutes from "./routes/themeEmbeddingRoutes.js";
 import themeGenerateQuestionsRoutes from "./routes/themeGenerateQuestionsRoutes.js";
 import themeImportRoutes from "./routes/themeImportRoutes.js";
+import themeOpinionRoutes from "./routes/themeOpinionRoutes.js";
 import themeOtherOpinionsRoutes from "./routes/themeOtherOpinionsRoutes.js";
 import themeProblemRoutes from "./routes/themeProblemRoutes.js";
 // Import theme-based routes
@@ -84,6 +85,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/themes/:themeId/questions", themeQuestionRoutes);
 app.use("/api/themes/:themeId/problems", themeProblemRoutes);
 app.use("/api/themes/:themeId/solutions", themeSolutionRoutes);
+app.use("/api/themes/:themeId/opinions", themeOpinionRoutes);
 app.use(
   "/api/themes/:themeId/generate-questions",
   themeGenerateQuestionsRoutes

@@ -332,6 +332,9 @@ async function processExtraction(job: {
       const existingProblemIds = thread.extractedProblemIds || [];
       const existingSolutionIds = thread.extractedSolutionIds || [];
 
+      // 非公開にした意見（Issue #512）も、ここでは除かない。抽出は会話の全体を毎回読み直すため、
+      // 「抽出済み」として見せないと、同じ文が新しい公開の意見としてもう一度抽出されてしまう。
+      // LLM が更新しても公開の状態は変わらず、参加者への通知も linkItemToQuestions が送らない
       const [existingProblems, existingSolutions] = await Promise.all([
         Problem.find({ _id: { $in: existingProblemIds } }),
         Solution.find({ _id: { $in: existingSolutionIds } }),

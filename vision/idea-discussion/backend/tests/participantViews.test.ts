@@ -11,6 +11,12 @@
 import type { Request, Response } from "express";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+// 非公開の意見（Issue #512）は無いものとする
+vi.mock(
+  "../services/opinionVisibilityService.js",
+  () => import("./helpers/noHiddenOpinions.js")
+);
+
 const ids = vi.hoisted(() => ({
   openThemeId: "650000000000000000000002", // 地域の防災のテーマ
   visibleQuestionId: "650000000000000000000101", // 評価への納得感の論点
@@ -229,7 +235,7 @@ describe("テーマ詳細（GET /themes/:themeId/detail）", () => {
     mockLatestOtherOpinions(null);
   };
 
-  test("課題・解決策・すべての論点を返し、hiddenQuestionCount を含めないこと", async () => {
+  test("課題・解決策・すべての論点を返し、hiddenQuestionCount と材料の記録を含めないこと", async () => {
     setUpThemeDetail(themes.open);
     const { req, res, json } = createReqRes({ themeId: ids.openThemeId });
 
@@ -240,7 +246,9 @@ describe("テーマ詳細（GET /themes/:themeId/detail）", () => {
     expect(body.issues).toEqual([{ ...problemDoc, isMine: false }]);
     expect(body.solutions).toEqual([{ ...solutionDoc, isMine: false }]);
     expect(body.keyQuestions).toHaveLength(2);
-    expect(body.keyQuestions[0]).toHaveProperty("clusteringResults");
+    // 材料の記録には、非公開にした意見（Issue #512）の ID も入っているため返さない
+    expect(body.keyQuestions[0]).not.toHaveProperty("clusteringResults");
+    expect(body.keyQuestions[0]).not.toHaveProperty("sourceProblemIds");
     expect(body).not.toHaveProperty("hiddenQuestionCount");
   });
 });
@@ -332,7 +340,7 @@ describe("重要論点の一覧（GET /themes/:themeId/questions）", () => {
     ]);
   };
 
-  test("すべての論点をクラスタリング結果つきで返すこと", async () => {
+  test("すべての論点を返し、材料の課題の ID とクラスタリングの結果は返さないこと（Issue #512）", async () => {
     mockThemeFindById(themes.open);
     setUpQuestions(ids.openThemeId);
     const { req, res, json } = createReqRes({ themeId: ids.openThemeId });
@@ -344,7 +352,8 @@ describe("重要論点の一覧（GET /themes/:themeId/questions）", () => {
 
     const body = json.mock.calls[0][0];
     expect(body).toHaveLength(2);
-    expect(body[0]).toHaveProperty("clusteringResults");
+    expect(body[0]).not.toHaveProperty("clusteringResults");
+    expect(body[0]).not.toHaveProperty("sourceProblemIds");
   });
 });
 

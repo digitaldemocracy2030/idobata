@@ -13,6 +13,11 @@
 
 import type { Types } from "mongoose";
 import pLimit from "p-limit";
+import {
+  type OpinionVisibility,
+  isOpinionShownToParticipants,
+  shownOpinionCondition,
+} from "../constants/opinionVisibility.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
@@ -122,7 +127,22 @@ interface LinkableItem {
   sourceType?: string;
   /** 抽出元の ID（sourceType が "chat" ならスレッド ID） */
   sourceOriginId?: unknown;
+  /** 公開の状態（Issue #512） */
+  visibility?: OpinionVisibility;
 }
+
+/** 項目がいま参加者に見せるものかを、DB で確かめ直す（Issue #512） */
+const isItemStillShown = async (
+  itemId: Types.ObjectId,
+  itemType: "problem" | "solution"
+): Promise<boolean> => {
+  const condition = { _id: itemId, ...shownOpinionCondition };
+  const shown =
+    itemType === "problem"
+      ? await Problem.exists(condition)
+      : await Solution.exists(condition);
+  return shown !== null;
+};
 
 /**
  * LLM 呼び出しと QuestionLink 保存のみを行う内部ヘルパー。
@@ -225,6 +245,14 @@ async function linkItemToQuestions(
       return;
     }
 
+    // 非公開にした意見（Issue #512）は、AI に渡さず、参加者にも知らせない。元に戻したときに結び付ける
+    if (!isOpinionShownToParticipants(item)) {
+      console.log(
+        `[LinkingWorker] ${itemType} ${itemId} is not shown to participants. Skipping linking.`
+      );
+      return;
+    }
+
     if (!item.statement) {
       console.warn(
         `[LinkingWorker] Statement is empty for ${itemType} ID: ${itemId}. Skipping linking.`
@@ -271,6 +299,11 @@ async function linkItemToQuestions(
       console.log(
         `[LinkingWorker] Finished linking for ${itemType} ID: ${itemId}`
       );
+    }
+
+    // 結び付けの途中で非公開になった意見（Issue #512）の文を、テーマのルームに送らない
+    if (!(await isItemStillShown(item._id, itemType))) {
+      return;
     }
 
     // チャットから抽出した項目は、抽出元のスレッドにも更新を通知する。
@@ -327,6 +360,14 @@ async function linkSpecificQuestionToItem(
 
     if (!item) {
       console.error(`[LinkingWorker] ${itemType} not found with ID: ${itemId}`);
+      return;
+    }
+
+    // 非公開にした意見（Issue #512）は、AI に渡さず、参加者にも知らせない。元に戻したときに結び付ける
+    if (!isOpinionShownToParticipants(item)) {
+      console.log(
+        `[LinkingWorker] ${itemType} ${itemId} is not shown to participants. Skipping linking.`
+      );
       return;
     }
 
@@ -410,8 +451,10 @@ async function linkQuestionToAllItems(questionId: string): Promise<void> {
       await resolveStageConfig(themeId.toString(), "linking");
 
     // 取得済みの problems/solutions を再利用（N+1 回避）
-    const problems = await Problem.find({ themeId });
-    const solutions = await Solution.find({ themeId });
+    // 非公開にした意見（Issue #512）は結び付けない。元に戻したときに結び付ける
+    const condition = { themeId, ...shownOpinionCondition };
+    const problems = await Problem.find(condition);
+    const solutions = await Solution.find(condition);
 
     totalTasks = problems.length + solutions.length;
     console.log(
