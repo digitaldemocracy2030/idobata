@@ -146,7 +146,9 @@ const isItemStillShown = async (
 
 /**
  * LLM 呼び出しと QuestionLink 保存のみを行う内部ヘルパー。
- * DB アクセスは行わず、呼び出し元で取得済みのオブジェクトを受け取る。
+ * 論点と項目は、呼び出し元で取得済みのオブジェクトを受け取る。
+ * 注意: 件数が多いと順番を待つ間が長いため、その間に非公開になった意見（Issue #512）を AI に渡さないよう、
+ *       項目の公開の状態だけは直前に DB で確かめ直す。
  */
 async function _executeLinking(
   question: { _id: Types.ObjectId; questionText: string },
@@ -171,6 +173,9 @@ Analyze the relationship and provide the JSON output.`,
   ];
 
   try {
+    if (!(await isItemStillShown(item._id, itemType))) {
+      return;
+    }
     const judgement = parseLinkingJudgement(
       await callLLM(promptMessages, true, linkingModel, {
         purpose: "linking",

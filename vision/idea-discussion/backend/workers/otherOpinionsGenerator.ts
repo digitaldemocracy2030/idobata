@@ -154,14 +154,16 @@ export const generateOtherOpinions = async (
     );
   }
 
-  // 材料にない ID を捨て、前のグループに入った意見は数えない
+  // 材料にない ID を捨て、前のグループに入った意見しかないグループは保存しない。
+  // 前のグループに入った意見も、要約の材料になっているため problemIds に残す。
+  // 残さないと、その意見を非公開にしても（Issue #512）、この要約が参加者に見え続ける
   const materialIds = new Set(opinions.map((o) => o.id));
   const usedIds = new Set<string>();
   const acceptedGroups = groups.flatMap((group) => {
-    const memberIds = [...new Set(group.memberIds)].filter(
-      (id) => materialIds.has(id) && !usedIds.has(id)
+    const memberIds = [...new Set(group.memberIds)].filter((id) =>
+      materialIds.has(id)
     );
-    if (memberIds.length === 0) {
+    if (memberIds.every((id) => usedIds.has(id))) {
       return [];
     }
     for (const id of memberIds) {

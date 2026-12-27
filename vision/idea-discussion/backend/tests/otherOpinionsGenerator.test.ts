@@ -306,7 +306,7 @@ describe("generateOtherOpinions の保存", () => {
     ]);
   });
 
-  test("材料にない ID と、前のグループに入った課題を除き、課題が残らないグループは保存しないこと", async () => {
+  test("材料にない ID を除き、前のグループに入った課題しかないグループは保存しないこと", async () => {
     setUpTheme();
     vi.mocked(callLLM).mockResolvedValue({
       groups: [
@@ -321,7 +321,7 @@ describe("generateOtherOpinions の保存", () => {
           ],
         },
         {
-          // 前提: システムの課題だけが残る
+          // 前提: 残業の課題は前のグループにも入っている。要約の材料なので、記録には残す（Issue #512）
           summary: "業務システムに関する意見です。",
           memberIds: [problems.overtime._id, problems.systems._id],
         },
@@ -337,7 +337,7 @@ describe("generateOtherOpinions の保存", () => {
       },
       {
         summary: "業務システムに関する意見です。",
-        problemIds: [problems.systems._id],
+        problemIds: [problems.overtime._id, problems.systems._id],
       },
     ]);
   });

@@ -83,9 +83,10 @@ const respondToOpinionOperation = async (
     return res.status(401).json({ message: "Not authorized" });
   }
 
-  // ObjectId の16進数は大文字でも同じ意見を指すため、DB の値と同じ小文字にそろえる（材料の ID との照合に使う）
+  // ObjectId の16進数は大文字でも同じものを指すため、DB の値と同じ小文字にそろえる
+  // （テーマの ID は通知するルームの名前に、意見の ID は材料の ID との照合に使う）
   const target = {
-    themeId,
+    themeId: themeId.toLowerCase(),
     type,
     opinionId: opinionId.toLowerCase(),
     adminId: new mongoose.Types.ObjectId(String(adminId)),

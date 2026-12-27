@@ -642,6 +642,18 @@ describe("非公開の意見が参加者に届かないこと", () => {
     ]);
   });
 
+  it("テーマの ID を大文字で指定しても、テーマのルームへ知らせる", async () => {
+    const res = await (await api(app))
+      .post(
+        `/api/themes/${themeId.toUpperCase()}/opinions/problem/${secretIds.problem}/hide`
+      )
+      .set("Authorization", auth)
+      .send({ reason: "other" });
+
+    expect(res.status).toBe(200);
+    expect(emitted.map(({ room }) => room)).toEqual([`theme:${themeId}`]);
+  });
+
   it("通知に失敗しても、非公開にする操作は成功する", async () => {
     initSocketService(null as unknown as Server);
 
@@ -841,6 +853,25 @@ describe("AI への入力に含まれないこと", () => {
     expect(llmInput()).not.toContain(SECRET);
   });
 
+  it("AI が1件の意見を「その他の意見」の2つのグループに入れても、非公開にするとどちらの要約も見せない", async () => {
+    const benchId = await createOpinion("problem", "ベンチが足りない。");
+    llmResponses.other_opinions = () => ({
+      groups: [
+        { summary: `${SECRET}の要約`, memberIds: [uncoveredProblemId] },
+        {
+          summary: `ベンチと${SECRET}の要約`,
+          memberIds: [benchId, uncoveredProblemId],
+        },
+      ],
+    });
+    await generateOtherOpinions(themeId);
+    expect((await readThemeDetail()).otherOpinions.groups).toHaveLength(2);
+
+    await hide("problem", uncoveredProblemId);
+
+    expect((await readThemeDetail()).otherOpinions.groups).toEqual([]);
+  });
+
   it("生成している間に非公開になったら、できあがったものを参加者に見せない", async () => {
     const hideWhileGenerating = (response: unknown) => async () => {
       await Problem.updateOne(
@@ -963,6 +994,42 @@ describe("重要論点への結び付け", () => {
     expect(emitted).toEqual([]);
   });
 
+  it("結び付けの順番を待つ間に非公開になった意見を、AI に渡さない", async () => {
+    // 前提: 同時に結び付ける件数の上限より多い意見の後ろに、非公開にする意見が並ぶ
+    for (let i = 0; i < 30; i++) {
+      await createOpinion("problem", `公開の課題${i}。`);
+    }
+    const waitingId = await createOpinion("problem", `${SECRET}（順番待ち）。`);
+    llmResponses.linking = async () => {
+      await Problem.updateOne({ _id: waitingId }, { visibility: "hidden" });
+      return { is_relevant: false };
+    };
+
+    await linkQuestionToAllItems(questionId);
+
+    expect(llmInput("linking")).toContain("公開の課題29。");
+    expect(llmInput("linking")).not.toContain("順番待ち");
+  });
+
+  it("論点を1つずつ調べる間に非公開になった意見を、残りの論点では AI に渡さない", async () => {
+    await SharpQuestion.create({
+      themeId,
+      questionText: "2つ目の論点は？",
+      status: "published",
+    });
+    llmResponses.linking = async () => {
+      await Problem.updateOne(
+        { _id: secretIds.problem },
+        { visibility: "hidden" }
+      );
+      return { is_relevant: false };
+    };
+
+    await linkItemToQuestions(secretIds.problem, "problem");
+
+    expect(callLLM).toHaveBeenCalledTimes(1);
+  });
+
   it("元に戻すと、非公開の間に作った論点にも結び付ける", async () => {
     await hide("problem", secretIds.problem);
     const added = await SharpQuestion.create({
@@ -1051,6 +1118,41 @@ describe("意見の抽出", () => {
 
     expect(llmInput("extraction_chat")).toContain(
       `ID: ${secretIds.problem}, Statement: ${SECRET}`
+    );
+  });
+
+  it("自分の意見を直した後に別の意見へ反応しても、直した非公開の意見を「抽出済み」として見せる", async () => {
+    const reactedId = await createOpinion("problem", "ベンチが足りない。");
+    const thread = await ChatThread.create({
+      userId: AUTHOR,
+      themeId,
+      questionId,
+      messages: [
+        {
+          role: "user",
+          content: "この意見を直す・足す",
+          origin: {
+            type: "solution",
+            id: secretIds.solution,
+            reaction: "amend",
+          },
+        },
+        {
+          role: "user",
+          content: "私もそう思う",
+          origin: { type: "problem", id: reactedId, reaction: "agree" },
+        },
+      ],
+    });
+    await hideAll();
+    llmResponses.extraction_chat = () => ({ additions: [], updates: [] });
+
+    await processExtraction({
+      data: { sourceType: "chat", sourceOriginId: String(thread._id) },
+    });
+
+    expect(llmInput("extraction_chat")).toContain(
+      `ID: ${secretIds.solution}, Statement: ${SECRET}`
     );
   });
 });
