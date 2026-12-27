@@ -10,6 +10,7 @@
 前提: 埋め込みは外部 API を呼ばず、3つの塊からなる架空の点に差し替える。
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, patch
 
 import numpy as np
@@ -362,3 +363,18 @@ class TestClusterQuestionsEndpoint:
 
         assert response.status_code == 200
         assert all(c["assignedIds"] == [] for c in response.json()["clusters"])
+
+
+class TestConcurrentClustering:
+    def test_same_result_as_sequential(self):
+        """2つのテーマの論点を同時に作っても、1つずつ分けたときと同じ結果になる"""
+        inputs = [
+            np.random.default_rng(n).normal(size=(n, 64)) for n in (12, 35, 13, 34)
+        ] * 3
+
+        def run(embeddings: np.ndarray):
+            return cluster_for_questions(embeddings, n_clusters=3, seed=0)
+
+        expected = [run(embeddings) for embeddings in inputs]
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            assert list(executor.map(run, inputs)) == expected
