@@ -158,7 +158,7 @@ describe("processExtraction: 設定したプロンプトの利用", () => {
       expect(prompt).toContain(
         "<description>店の棚について聞きます</description>"
       );
-      expect(prompt).toContain("テーマと関係のない雑談や相談");
+      expect(prompt).toContain("テーマとのつながりが見つからない雑談");
     });
 
     test("テーマを読めなかったときは、テーマのルールを加えずに抽出する", async () => {
