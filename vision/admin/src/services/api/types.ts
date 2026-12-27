@@ -412,6 +412,15 @@ export interface ClusteringResult {
   message?: string; // Optional message from backend
 }
 
+/** 論点まとめの最新の結果の要約 */
+export interface DebateAnalysisSummary {
+  /** 対立軸・合意点・対立点が1つも無いか */
+  isEmpty: boolean;
+  /** まとめの材料にした意見（課題と解決策）の数 */
+  opinionCount: number;
+  createdAt: string;
+}
+
 export interface Question {
   _id: string;
   themeId: string;

@@ -8,6 +8,7 @@ import type {
   ClusteringResult,
   CreateUserPayload,
   CreditStatus,
+  DebateAnalysisSummary,
   DraftPublicationMode,
   DraftQuestionsDiscardResponse,
   DraftQuestionsPublicationResponse,
@@ -373,6 +374,20 @@ export class ApiClient {
       `/themes/${themeId}/questions/like-counts`
     );
     return result.map((response) => response.likeCounts);
+  }
+
+  /**
+   * テーマの重要論点ごとの、最新の論点まとめの要約を取得する（管理者用）
+   *
+   * @returns 論点 ID → 要約。論点まとめをまだ作っていない論点は含まない
+   */
+  async getDebateAnalysisSummaries(
+    themeId: string
+  ): Promise<ApiResult<Record<string, DebateAnalysisSummary>>> {
+    const result = await this.request<{
+      summaries: Record<string, DebateAnalysisSummary>;
+    }>(`/themes/${themeId}/questions/debate-analysis-summaries`);
+    return result.map((response) => response.summaries);
   }
 
   /**

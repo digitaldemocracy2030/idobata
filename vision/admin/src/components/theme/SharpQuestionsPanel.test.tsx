@@ -9,6 +9,10 @@
  *   論点ごとの生成ボタン（issue #227）: 押したボタンの論点について生成することを検証する。
  *       - 「イラストまとめ」は、選択中の行に関係なく、押した行の論点について生成すること
  *       - 行の中のボタンは、キーボード（Enter）でも押せること
+ *   論点まとめの結果: 会を開く人が、空のまとめに管理画面で気づけることを検証する。
+ *       - 論点ごとに、空・作成済み・まだ無いことと、材料にした意見の数・作った日時を表示すること
+ *       - 空のまとめがあるときだけ、理由と次にすることを説明すること
+ *       - 結果だけを再読み込みできること。読み込みに失敗したら「まだありません」と誤解させないこと
  *   論点の状態の表示（issue #272）: 論点ごとに「下書き」「公開中」「取り下げ済み」を表示することを検証する。
  *       - 下書き・取り下げた論点では、イラストまとめ・論点まとめ・市民意見レポートを生成できないこと
  *       - 論点の状態に合う操作のボタンだけを、行ごとに出すこと（Issue #593）
@@ -66,6 +70,7 @@ vi.mock("../../services/api/apiClient", () => ({
     getQuestionsByTheme: vi.fn(),
     getThemeModelSettings: vi.fn(),
     getQuestionLikeCounts: vi.fn(),
+    getDebateAnalysisSummaries: vi.fn(),
     getQuestionClusterMap: vi.fn(),
     generateQuestions: vi.fn(),
     generateVisualReport: vi.fn(),
@@ -177,6 +182,7 @@ beforeEach(() => {
   vi.mocked(apiClient.getQuestionsByTheme).mockResolvedValue(
     ok([workStyleQuestion, evaluationQuestion])
   );
+  vi.mocked(apiClient.getDebateAnalysisSummaries).mockResolvedValue(ok({}));
   // 散布図の記録は無い（LLM 方式で作った論点だけ）。散布図のセクションの中身は QuestionClusterMapSection.test.tsx で検証する
   vi.mocked(apiClient.getQuestionClusterMap).mockResolvedValue(ok(null));
 });
@@ -405,6 +411,87 @@ describe("SharpQuestionsPanel の論点ごとの生成ボタン", () => {
         })
       ).toBeDisabled();
     }
+  });
+});
+
+describe("SharpQuestionsPanel の論点まとめの結果", () => {
+  const emptySummary = {
+    isEmpty: true,
+    opinionCount: 3,
+    createdAt: "2026-12-27T17:50:00.000Z",
+  };
+
+  beforeEach(() => {
+    vi.mocked(apiClient.getQuestionLikeCounts).mockResolvedValue(ok({}));
+  });
+
+  test("空のまとめには、意見の数と作った日時を添えて「空」と出し、理由を説明する", async () => {
+    vi.mocked(apiClient.getDebateAnalysisSummaries).mockResolvedValue(
+      ok({ [evaluationQuestion._id]: emptySummary })
+    );
+    renderPanel();
+
+    const row = await findQuestionRow("評価への納得感");
+    expect(
+      await within(row).findByText("空（合意点・対立点なし）")
+    ).toBeInTheDocument();
+    // 日時は日本時間で出す
+    expect(
+      within(row).getByText("意見 3 件・12月28日 02:50")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/意見が少ないうちは空になりやすい/)
+    ).toBeInTheDocument();
+    // まとめをまだ作っていない論点は、空とは分けて出す
+    expect(
+      within(await findQuestionRow("在宅と出社の両立")).getByText(
+        "まだありません"
+      )
+    ).toBeInTheDocument();
+  });
+
+  test("中身のあるまとめは「作成済み」と出し、空の説明は出さない", async () => {
+    vi.mocked(apiClient.getDebateAnalysisSummaries).mockResolvedValue(
+      ok({ [evaluationQuestion._id]: { ...emptySummary, isEmpty: false } })
+    );
+    renderPanel();
+
+    const row = await findQuestionRow("評価への納得感");
+    expect(await within(row).findByText("作成済み")).toBeInTheDocument();
+    expect(screen.queryByText(/空になりやすい/)).not.toBeInTheDocument();
+  });
+
+  test("再読み込みを押すと、論点一覧は読み直さずに、新しい結果を出す", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const row = await findQuestionRow("評価への納得感");
+    expect(await within(row).findByText("まだありません")).toBeInTheDocument();
+
+    vi.mocked(apiClient.getDebateAnalysisSummaries).mockResolvedValue(
+      ok({ [evaluationQuestion._id]: emptySummary })
+    );
+    vi.mocked(apiClient.getQuestionsByTheme).mockClear();
+    await user.click(
+      screen.getByRole("button", { name: "論点まとめの結果を再読み込み" })
+    );
+
+    expect(
+      await within(row).findByText("空（合意点・対立点なし）")
+    ).toBeInTheDocument();
+    expect(apiClient.getQuestionsByTheme).not.toHaveBeenCalled();
+  });
+
+  test("読み込みに失敗したら、エラーを出し、「まだありません」とは出さない", async () => {
+    vi.mocked(apiClient.getDebateAnalysisSummaries).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "サーバーエラー", 500))
+    );
+    renderPanel();
+
+    expect(
+      await screen.findByText("論点まとめの結果の読み込みに失敗しました。")
+    ).toBeInTheDocument();
+    await findQuestionRow("評価への納得感");
+    expect(screen.queryByText("まだありません")).not.toBeInTheDocument();
   });
 });
 

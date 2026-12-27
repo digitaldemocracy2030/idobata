@@ -13,6 +13,8 @@
  * - 公開中の論点は、理由を書いて1件ずつ取り下げられる
  * - 取り下げた論点は、理由を書いて文だけを伏せられ、元に戻せる（Issue #596）。この一覧には、伏せた文も出す
  * - 下書き・取り下げた論点では、イラストまとめ・論点まとめ・市民意見レポートを生成できない
+ * - 論点まとめは、最新の結果が空か・材料にした意見の数・作った日時を一覧に出す。意見が少ないと空になりやすく、
+ *   参加者の画面を開くまで気づけないため。生成は裏で進むので、「論点まとめの結果を再読み込み」で取り直す
  * - 生成方法（LLM 方式・クラスタリング方式）を生成ボタンのそばで選び、テーマに保存する（issue #296）。
  *   保存が終わるまでは生成ボタンを押させない（前の方式で作り直さないため）
  * - クラスタリング方式で作ったときの意見の散布図を表示する（issue #301）。散布図は下書きを公開するかを
@@ -25,6 +27,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { FC } from "react";
 import { apiClient } from "../../services/api/apiClient";
 import type {
+  DebateAnalysisSummary,
   DraftPublicationMode,
   Question,
   QuestionGenerationMethod,
@@ -246,6 +249,32 @@ const formatRecordDate = (recordedAt: string): string =>
     timeZone: "Asia/Tokyo",
   });
 
+/** 論点まとめの最新の結果（まだ無い・空・作成済み）と、材料にした意見の数・作った日時 */
+const DebateSummaryText: FC<{ summary?: DebateAnalysisSummary }> = ({
+  summary,
+}) => {
+  if (!summary) {
+    return <p className="mt-2 text-xs text-muted-foreground">まだありません</p>;
+  }
+  const createdAt = new Date(summary.createdAt).toLocaleString("ja-JP", {
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Tokyo",
+  });
+  return (
+    <div className="mt-2 text-xs text-muted-foreground">
+      <p className={summary.isEmpty ? "font-bold text-foreground" : undefined}>
+        {summary.isEmpty ? "空（合意点・対立点なし）" : "作成済み"}
+      </p>
+      <p>
+        意見 {summary.opinionCount} 件・{createdAt}
+      </p>
+    </div>
+  );
+};
+
 const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
   themeId,
   questionGenerationMethod,
@@ -285,6 +314,18 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     null
   );
   const [likeCountsError, setLikeCountsError] = useState<string | null>(null);
+  // 重要論点ごとの、最新の論点まとめの要約。未取得・取得失敗のときは null
+  const [debateSummaries, setDebateSummaries] = useState<Record<
+    string,
+    DebateAnalysisSummary
+  > | null>(null);
+  const [debateSummariesError, setDebateSummariesError] = useState<
+    string | null
+  >(null);
+  const [isLoadingDebateSummaries, setIsLoadingDebateSummaries] =
+    useState(false);
+  // 最新の論点まとめの要約の読み込みの番号。古い読み込みの応答で、新しい結果を上書きしないために使う
+  const latestDebateSummariesRequestRef = useRef(0);
   // 一覧を「気になる」の多い順に並べるか（Issue #275）。既定は API が返す順
   const [isSortedByLikes, setIsSortedByLikes] = useState(false);
   // 最新の読み込み（論点一覧と「気になる」の数）の番号。古い読み込みの応答で、新しい結果を上書きしないために使う
@@ -330,6 +371,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     setQuestionsError(null);
     // 論点一覧の読み込みを始めた時点で、それより前の読み込み（論点一覧・「気になる」の数）を無効にする
     const requestId = ++latestLoadRequestRef.current;
+    void fetchDebateSummaries(themeId);
 
     const result = await apiClient.getQuestionsByTheme(themeId);
     if (requestId !== latestLoadRequestRef.current) {
@@ -371,6 +413,34 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     }
     setLikeCounts(result.value);
   };
+
+  /**
+   * 重要論点ごとの、最新の論点まとめの要約を読み込む
+   *
+   * 注意: 失敗したときは要約を表示しない（作っていないと誤解させないため）。論点一覧の表示は妨げない。
+   */
+  const fetchDebateSummaries = async (themeId: string) => {
+    const requestId = ++latestDebateSummariesRequestRef.current;
+    setIsLoadingDebateSummaries(true);
+    const result = await apiClient.getDebateAnalysisSummaries(themeId);
+    if (requestId !== latestDebateSummariesRequestRef.current) {
+      return;
+    }
+    setIsLoadingDebateSummaries(false);
+    setDebateSummariesError(null);
+    if (result.isErr()) {
+      console.error("Failed to fetch debate analysis summaries:", result.error);
+      setDebateSummaries(null);
+      setDebateSummariesError("論点まとめの結果の読み込みに失敗しました。");
+      return;
+    }
+    setDebateSummaries(result.value);
+  };
+
+  /** 一覧の論点に、空の論点まとめがあるか */
+  const hasEmptyDebateSummary = questions.some(
+    (question) => debateSummaries?.[question._id]?.isEmpty
+  );
 
   /** 実際に「気になる」の多い順で並べているか。数が無いときは、選んでいても既定の順にする */
   const isLikesOrderApplied = isSortedByLikes && likeCounts !== null;
@@ -563,7 +633,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
 
     if (result.isErr()) {
       console.error("Failed to generate debate analysis:", result.error);
-      setQuestionsError("議論分析の生成に失敗しました。");
+      setQuestionsError("論点まとめの生成に失敗しました。");
       setIsGeneratingDebateAnalysis((prev) => ({
         ...prev,
         [questionId]: false,
@@ -572,7 +642,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
     }
 
     setSuccessMessage(
-      "議論分析の生成を開始しました。生成には数分かかる場合があります。"
+      "論点まとめの生成を開始しました。数分かかる場合があります。しばらくしてから「論点まとめの結果を再読み込み」で確かめてください。論点に結び付いた意見が無いときは作られません。"
     );
     setIsGeneratingDebateAnalysis((prev) => ({
       ...prev,
@@ -968,6 +1038,29 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
             {likeCountsError}
           </p>
         )}
+        {debateSummariesError && (
+          <p className="mb-4 text-sm text-destructive" role="alert">
+            {debateSummariesError}
+          </p>
+        )}
+        {hasEmptyDebateSummary && (
+          <p className="mb-4 p-3 bg-muted rounded text-sm text-foreground">
+            論点まとめが「空」の論点があります。AI
+            は意見を読みましたが、同じことを述べた意見や、食い違う意見が見つかりませんでした。意見が少ないうちは空になりやすいので、意見が増えてから「更新する」で作り直してください。参加者の画面には「合意点や対立点は見つかっていません」と出ます。
+          </p>
+        )}
+        {questions.length > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mb-4"
+            onClick={() => fetchDebateSummaries(themeId)}
+            disabled={isLoadingDebateSummaries}
+          >
+            論点まとめの結果を再読み込み
+          </Button>
+        )}
         {questions.length > 0 && (
           <label className="block mb-4 text-sm">
             並べ替え
@@ -1238,6 +1331,11 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
                           "更新する"
                         )}
                       </button>
+                      {debateSummaries && (
+                        <DebateSummaryText
+                          summary={debateSummaries[question._id]}
+                        />
+                      )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm">
                       <button

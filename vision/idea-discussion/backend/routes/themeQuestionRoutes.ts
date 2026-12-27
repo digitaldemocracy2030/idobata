@@ -3,6 +3,7 @@ import {
   discardDraftQuestions,
   discardQuestion,
   getQuestionClusterMap,
+  getQuestionDebateAnalysisSummaries,
   getQuestionDetails,
   getQuestionLikeCounts,
   getQuestionsByTheme,
@@ -39,6 +40,14 @@ router.get("/", optionalProtect, hideUnpublishedTheme, getQuestionsByTheme);
 
 // 論点ごとの「気になる」の数は、管理者だけが取得できる（issue #178）
 router.get("/like-counts", protect, admin, getQuestionLikeCounts);
+
+// 論点まとめが空になったかなどの要約は、管理者だけが取得できる
+router.get(
+  "/debate-analysis-summaries",
+  protect,
+  admin,
+  getQuestionDebateAnalysisSummaries
+);
 
 // クラスタリング方式で論点を作ったときの意見の散布図は、管理者だけが取得できる（issue #301）
 router.get("/cluster-map", protect, admin, getQuestionClusterMap);
