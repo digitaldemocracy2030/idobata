@@ -139,6 +139,41 @@ describe("processExtraction: 設定したプロンプトの利用", () => {
       expect(prompt).toContain('"updates"');
     });
 
+    test("テーマの題名と説明が、指針の設定に関わらず渡る", async () => {
+      vi.mocked(resolveStageConfig).mockResolvedValue({
+        model: "テスト用モデル",
+        prompt: 設定した指針,
+        theme: {
+          title: "高い棚の使いにくさ",
+          description: "店の棚について聞きます",
+        },
+      });
+
+      await processExtraction({
+        data: { sourceType: "chat", sourceOriginId: スレッドID },
+      } as never);
+
+      const prompt = getSentPrompt();
+      expect(prompt).toContain("<title>高い棚の使いにくさ</title>");
+      expect(prompt).toContain(
+        "<description>店の棚について聞きます</description>"
+      );
+      expect(prompt).toContain("テーマとのつながりが見つからない雑談");
+    });
+
+    test("テーマを読めなかったときは、テーマのルールを加えずに抽出する", async () => {
+      vi.mocked(resolveStageConfig).mockResolvedValue({
+        model: "テスト用モデル",
+        prompt: 設定した指針,
+      });
+
+      await processExtraction({
+        data: { sourceType: "chat", sourceOriginId: スレッドID },
+      } as never);
+
+      expect(getSentPrompt()).not.toContain("<discussion_theme>");
+    });
+
     test("AI の発言にだけある内容を参加者の意見として書かないルールが、指針の設定に関わらず渡る（issue #209）", async () => {
       vi.mocked(resolveStageConfig).mockResolvedValue({
         model: "テスト用モデル",
