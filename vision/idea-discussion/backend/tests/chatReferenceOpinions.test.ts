@@ -50,7 +50,10 @@ vi.mock("../services/pipelineConfigService.js", () => ({
 vi.mock("../workers/extractionWorker.js", () => ({
   processExtraction: vi.fn().mockResolvedValue(undefined),
 }));
-import { QUESTION_CHAT_INSTRUCTION } from "../constants/defaultPrompts.js";
+import {
+  QUESTION_CHAT_INSTRUCTION,
+  QUESTION_OPINIONS_INSTRUCTION,
+} from "../constants/defaultPrompts.js";
 import { handleNewMessageByTheme } from "../controllers/chatController.js";
 import ChatThread from "../models/ChatThread.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -215,6 +218,23 @@ describe("重要論点の文脈のチャットで AI に渡す指示", () => {
     });
 
     expect(prompt).toContain(QUESTION_CHAT_INSTRUCTION);
+  });
+
+  test("意見の一覧の後に、一覧に無い対立を答えない指示を渡すこと", async () => {
+    mockTheme();
+    mockQuestion(firstQuestion);
+
+    const prompt = await sendMessage({
+      context: "question",
+      questionId: ids.firstQuestionId,
+    });
+
+    // 指示は「上の課題と解決策」と指しているので、一覧より後になければならない
+    const lastList = prompt.lastIndexOf("この重要論点に関連性の高い解決策");
+    expect(lastList).toBeGreaterThan(-1);
+    expect(prompt.indexOf(QUESTION_OPINIONS_INSTRUCTION)).toBeGreaterThan(
+      lastList
+    );
   });
 
   test("テーマ全体の文脈のチャットでは、論点について意見を聞く指示を渡さないこと", async () => {
