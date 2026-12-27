@@ -218,6 +218,7 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
       debateData,
       reportExample,
       visualReport: visualReport ? visualReport.overallAnalysis : null,
+      visualReportCreatedAt: visualReport?.createdAt ?? null,
       participantCount,
       dialogueCount,
     });

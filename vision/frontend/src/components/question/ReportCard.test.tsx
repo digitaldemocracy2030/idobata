@@ -6,6 +6,7 @@
  *       - レポートが未生成（空の状態）のときは、ボタンを押せないこと
  *       - 論点まとめ・意見まとめは、Markdown でコピー・保存でき、コピーの結果を知らせること（issue #217）
  *       - 印刷用CSSがカードを見分けられるよう、印刷対象と空の状態を属性で示すこと
+ *       - 見出しの下に、レポートを作った日時を日本時間で出すこと（issue #215）
  * 前提: printReport はモックする（jsdom には印刷がないため）。
  */
 import { act } from "react";
@@ -148,6 +149,53 @@ describe("生成されたレポートのカード", () => {
     });
 
     expect(findDownloadButton().disabled).toBe(true);
+  });
+
+  describe.each([
+    ["論点まとめ", "debate", ReportCard],
+    ["イラスト要約", "illustration", IllustrationReportCard],
+  ] as const)("%s を作った日時", (title, printSection, Card) => {
+    const renderCard = (createdAt?: string | null, isEmpty = false) => {
+      act(() => {
+        root.render(
+          <Card
+            title={title}
+            downloadButtonText="PDFダウンロード"
+            printSection={printSection}
+            printSubject="会議の時間"
+            markdown={undefined}
+            createdAt={createdAt}
+            isEmpty={isEmpty}
+          >
+            本文
+          </Card>
+        );
+      });
+      return container.querySelector("time");
+    };
+
+    it.each([
+      ["2026-12-25T05:30:00.000Z", "2026年12月25日 14:30 に作成"],
+      // 日本時間では翌日の午前0時台
+      ["2026-12-31T15:05:00.000Z", "2027年1月1日 00:05 に作成"],
+    ])("%s を日本時間で出すこと", (createdAt, expected) => {
+      const time = renderCard(createdAt);
+
+      expect(time?.textContent).toBe(expected);
+      expect(time?.getAttribute("datetime")).toBe(createdAt);
+    });
+
+    it("作ったが中身が空のときも、日時を出すこと", () => {
+      expect(renderCard("2026-12-25T05:30:00.000Z", true)).not.toBeNull();
+    });
+
+    it.each([undefined, null, "", "日時ではない文字列"])(
+      "日時が %j なら、日時を出さずにカードを出すこと",
+      (createdAt) => {
+        expect(renderCard(createdAt)).toBeNull();
+        expect(container.querySelector("h3")?.textContent).toBe(title);
+      }
+    );
   });
 
   describe("Markdown のコピーと保存", () => {

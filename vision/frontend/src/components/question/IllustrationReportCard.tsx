@@ -2,6 +2,7 @@ import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
 import { type PrintSection, printReport } from "../../lib/printReport";
 import { DownloadButton } from "../ui";
+import ReportCreatedAt from "./ReportCreatedAt";
 
 interface IllustrationReportCardProps {
   title: string;
@@ -10,6 +11,8 @@ interface IllustrationReportCardProps {
   printSection: PrintSection;
   /** レポートの設問（重要論点の見出しなど）。印刷したPDFの既定のファイル名に使う */
   printSubject: string;
+  /** レポートを作った日時（ISO 8601 形式）。レポートが無いときは渡さない */
+  createdAt?: string | null;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -22,6 +25,7 @@ const IllustrationReportCard = ({
   downloadButtonText,
   printSection,
   printSubject,
+  createdAt,
   children,
   className = "",
   isEmpty = false,
@@ -46,7 +50,12 @@ const IllustrationReportCard = ({
         className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6"
         data-print-hide
       >
-        <h3 className="text-xl md:text-2xl font-bold text-gray-800">{title}</h3>
+        <div>
+          <h3 className="text-xl md:text-2xl font-bold text-gray-800">
+            {title}
+          </h3>
+          <ReportCreatedAt createdAt={createdAt} />
+        </div>
         <DownloadButton
           onClick={() => printReport(printSection, printSubject)}
           disabled={isEmpty}

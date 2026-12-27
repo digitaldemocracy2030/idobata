@@ -495,6 +495,8 @@ const QuestionDetail = () => {
                   ? undefined
                   : buildDebateMarkdown(reportSource, debateData)
               }
+              // 作ったが何も見つからなかったときも、作った日時は出す
+              createdAt={debateData?.createdAt}
               isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
               {...foundNoDebateTexts}
@@ -517,6 +519,11 @@ const QuestionDetail = () => {
                       questionDetail.reportExample
                     )
               }
+              createdAt={
+                isOpinionEmpty
+                  ? undefined
+                  : questionDetail.reportExample.createdAt
+              }
               isEmpty={isOpinionEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたレポートが表示されるようになります。"
               {...redactedReportTexts}
@@ -538,6 +545,7 @@ const QuestionDetail = () => {
               downloadButtonText="PDFダウンロード"
               printSection="illustration"
               printSubject={questionTitle}
+              createdAt={questionDetail.visualReportCreatedAt}
               isEmpty={isIllustrationEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたイラストが表示されるようになります。"
               {...redactedReportTexts}

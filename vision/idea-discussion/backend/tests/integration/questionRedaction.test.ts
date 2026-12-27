@@ -60,6 +60,8 @@ const USER_ID = "uuid-営業部の佐藤さんの端末";
 const SECRET = "山田太郎さんの病歴";
 const OPINION = "日陰が少ないと感じる";
 const WITHDRAWAL_REASON = "内容を見直すため";
+/** 3種類のレポートを作った日時。ほかの日時と重ならない値にして、応答に含まれるかを調べる */
+const REPORT_CREATED_AT = "2026-12-25T05:30:00.000Z";
 const REDACTION_REASON = "個人を特定できる内容が含まれていたため";
 
 let auth: string;
@@ -110,18 +112,21 @@ const createQuestionWithOutputs = async () => {
     agreementPoints: [`${SECRET}（合意点）`],
     disagreementPoints: [],
     version: 1,
+    createdAt: REPORT_CREATED_AT,
   });
   await QuestionVisualReport.create({
     questionId: question._id,
     questionText: question.questionText,
     overallAnalysis: `<p>${SECRET}（イラストまとめ）</p>`,
     version: 1,
+    createdAt: REPORT_CREATED_AT,
   });
   await ReportExample.create({
     questionId: question._id,
     introduction: `${SECRET}（市民意見レポート）`,
     issues: [],
     version: 1,
+    createdAt: REPORT_CREATED_AT,
   });
   await ChatThread.create({
     _id: ownThreadId,
@@ -260,6 +265,37 @@ describe("伏せた文が参加者に届かないこと", () => {
       debateData: null,
       reportExample: null,
       visualReport: null,
+      visualReportCreatedAt: null,
+    });
+  });
+
+  it("レポートを作った日時は、取り下げただけなら3種類とも返し、伏せると、どの API の応答にも含まれない（issue #215）", async () => {
+    await withdraw();
+    const path = participantPaths().questionDetails;
+    const page = (await (await api(app)).get(path)).body;
+    expect(page.debateData.createdAt).toBe(REPORT_CREATED_AT);
+    expect(page.reportExample.createdAt).toBe(REPORT_CREATED_AT);
+    expect(page.visualReport).toContain("（イラストまとめ）");
+    expect(page.visualReportCreatedAt).toBe(REPORT_CREATED_AT);
+
+    await redact();
+
+    const leaking = (await readAsParticipant())
+      .filter(([, res]) => res.text.includes(REPORT_CREATED_AT))
+      .map(([name]) => name);
+    expect(leaking).toEqual([]);
+  });
+
+  it("イラスト要約が無ければ、作った日時は null を返す（issue #215）", async () => {
+    await QuestionVisualReport.deleteMany({});
+
+    const page = (
+      await (await api(app)).get(participantPaths().questionDetails)
+    ).body;
+
+    expect(page).toMatchObject({
+      visualReport: null,
+      visualReportCreatedAt: null,
     });
   });
 

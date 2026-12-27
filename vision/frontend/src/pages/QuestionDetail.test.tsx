@@ -84,9 +84,11 @@ vi.mock("../lib/printReport", () => ({ printReport: mocks.printReport }));
 vi.mock("../components/question/DebatePointsContent", () => ({
   default: () => null,
 }));
-// レポートのカードは、レポートが無いときの見出しだけを描画する
+// レポートのカードは、レポートが無いときの見出しと、受け取った作成日時だけを描画する
 vi.mock("../components/question/IllustrationReportCard", () => ({
-  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
+  default: (props: { emptyTitle?: string; createdAt?: string | null }) => (
+    <h4 data-created-at={props.createdAt}>{props.emptyTitle}</h4>
+  ),
 }));
 vi.mock("../components/question/IllustrationSummaryContent", () => ({
   default: () => null,
@@ -95,7 +97,9 @@ vi.mock("../components/question/OpinionSummaryContent", () => ({
   default: () => null,
 }));
 vi.mock("../components/question/ReportCard", () => ({
-  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
+  default: (props: { emptyTitle?: string; createdAt?: string | null }) => (
+    <h4 data-created-at={props.createdAt}>{props.emptyTitle}</h4>
+  ),
 }));
 // 見出し部分は、受け取った重要論点の文への反応（onReact）を押せるボタンだけを描画する
 vi.mock("../components/question/ThemePromptSection", () => ({
@@ -592,6 +596,59 @@ describe("QuestionDetail の「すべてダウンロード」", () => {
     renderAndFindDownloadAllButton();
 
     expect(container.textContent).not.toContain("見つかっていません");
+  });
+
+  /** 論点まとめ・意見まとめ・イラスト要約のカードが受け取った、作った日時 */
+  const reportCreatedAts = () =>
+    [...container.querySelectorAll("h4")].map((card) =>
+      card.getAttribute("data-created-at")
+    );
+
+  it("3種類のレポートのカードに、それぞれを作った日時を渡すこと（issue #215）", () => {
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      // 作ったが、合意点も対立点も見つからなかった論点まとめ
+      debateData: {
+        axes: [],
+        agreementPoints: [],
+        disagreementPoints: [],
+        createdAt: "2026-12-23T05:30:00.000Z",
+      },
+      reportExample: {
+        introduction: "",
+        issues: [{ title: "会議の長さ", description: "長い" }],
+        createdAt: "2026-12-24T05:30:00.000Z",
+      },
+      visualReport: "<html></html>",
+      visualReportCreatedAt: "2026-12-25T05:30:00.000Z",
+    };
+
+    renderAndFindDownloadAllButton();
+
+    expect(reportCreatedAts()).toEqual([
+      "2026-12-23T05:30:00.000Z",
+      "2026-12-24T05:30:00.000Z",
+      "2026-12-25T05:30:00.000Z",
+    ]);
+  });
+
+  it("「まだ生成されていません」と出すカードには、作った日時を渡さないこと（issue #215）", () => {
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: null,
+      // 中身が空の意見まとめは、生成されていないときと同じ表示にする
+      reportExample: {
+        introduction: "",
+        issues: [],
+        createdAt: "2026-12-24T05:30:00.000Z",
+      },
+      visualReport: null,
+      visualReportCreatedAt: null,
+    };
+
+    renderAndFindDownloadAllButton();
+
+    expect(reportCreatedAts()).toEqual([null, null, null]);
   });
 
   it("印刷した資料の冒頭に載せる見出しに、テーマ名と設問を書くこと", () => {

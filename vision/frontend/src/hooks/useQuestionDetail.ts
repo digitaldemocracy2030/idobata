@@ -40,6 +40,7 @@ export interface QuestionDetailResponse {
     }[];
     agreementPoints: string[];
     disagreementPoints: string[];
+    createdAt?: string;
   };
   relatedProblems: RelatedProblem[];
   relatedSolutions: RelatedSolution[];
@@ -49,8 +50,11 @@ export interface QuestionDetailResponse {
       title: string;
       description: string;
     }[];
+    createdAt?: string;
   };
   visualReport: string;
+  /** イラスト要約を作った日時。無いとき・論点の文を伏せたときは null */
+  visualReportCreatedAt?: string | null;
   participantCount?: number;
   dialogueCount?: number;
 }
