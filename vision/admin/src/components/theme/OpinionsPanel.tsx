@@ -147,6 +147,11 @@ const StaleOutputsNotice: FC<StaleOutputs & { onClose: () => void }> = ({
           </Link>
         )}
       </p>
+      {staleOutputs.length > 0 && (
+        <p className="mb-2">
+          公開中の意見が1件も結び付いていない論点では、作り直せません。意見を元に戻すか、別の意見が結び付いてから作り直すまで、見えないままです。
+        </p>
+      )}
       <p className="mb-2">
         この案内は、ページを離れると消えます。作り直したら閉じてください。
       </p>

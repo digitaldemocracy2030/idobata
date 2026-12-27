@@ -67,6 +67,8 @@ class SocketClient {
   private disconnectCallbacks: DisconnectCallback[] = [];
   private connectCallbacks: ConnectCallback[] = [];
   private isConnected = false;
+  /** 接続が切れたことがあり、その間の通知を受け取れていないか */
+  private hasMissedEvents = false;
   private currentThemeId: string | null = null;
   private currentThreadId: string | null = null;
   /** 直近の接続で渡したトークン（ログインせずに接続した場合は null） */
@@ -136,6 +138,13 @@ class SocketClient {
         console.log(`Subscribed to thread on connect: ${this.currentThreadId}`);
       }
 
+      // 切れていた間の opinions-changed は届き直さない。非公開になった意見を開いた画面に残さないよう、
+      // つなぎ直したら、購読中のテーマの意見が変わったものとして取り直してもらう（Issue #512）
+      if (this.hasMissedEvents && this.currentThemeId) {
+        this.notifyOpinionsChanged({ themeId: this.currentThemeId });
+      }
+      this.hasMissedEvents = false;
+
       for (const callback of this.connectCallbacks) {
         callback();
       }
@@ -144,6 +153,7 @@ class SocketClient {
     this.socket.on("disconnect", () => {
       console.log("Socket disconnected");
       this.isConnected = false;
+      this.hasMissedEvents = true;
       for (const callback of this.disconnectCallbacks) {
         callback();
       }
@@ -169,10 +179,15 @@ class SocketClient {
     });
 
     this.socket.on("opinions-changed", (event: OpinionsChangedEvent) => {
-      for (const callback of this.opinionsChangedCallbacks) {
-        callback(event);
-      }
+      this.notifyOpinionsChanged(event);
     });
+  }
+
+  /** 意見の公開状態が変わったことを、購読している画面に伝える（Issue #512） */
+  private notifyOpinionsChanged(event: OpinionsChangedEvent): void {
+    for (const callback of this.opinionsChangedCallbacks) {
+      callback(event);
+    }
   }
 
   /**

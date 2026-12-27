@@ -306,6 +306,7 @@ describe("意見を非公開にする", () => {
       "「どうすれば夜道を安心して歩けるか？」の論点まとめ・市民意見レポート",
       "「その他の意見」の要約",
     ]);
+    expect(notice.getByText(/作り直せません/)).toBeInTheDocument();
     expect(
       notice.getByRole("link", { name: "「重要論点」タブで作り直す" })
     ).toHaveAttribute("href", expect.stringMatching(/\?tab=questions$/));

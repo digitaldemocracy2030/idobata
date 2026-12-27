@@ -35,7 +35,9 @@ vi.mock("../components/theme/ThemePipelinePanel", () => ({
   default: () => <p>AIパイプラインパネルの内容</p>,
 }));
 vi.mock("../components/theme/SharpQuestionsPanel", () => ({
-  default: () => <p>重要論点パネルの内容</p>,
+  default: ({ opinionsVersion }: { opinionsVersion: number }) => (
+    <p data-version={opinionsVersion}>重要論点パネルの内容</p>
+  ),
 }));
 vi.mock("../components/theme/ThemeDocumentsPanel", () => ({
   default: () => <p>参考資料パネルの内容</p>,
@@ -48,7 +50,9 @@ vi.mock("../components/theme/OpinionsPanel", () => ({
   ),
 }));
 vi.mock("../components/theme/OtherOpinionsPanel", () => ({
-  default: () => <p>その他の意見パネルの内容</p>,
+  default: ({ opinionsVersion }: { opinionsVersion: number }) => (
+    <p data-version={opinionsVersion}>その他の意見パネルの内容</p>
+  ),
 }));
 vi.mock("../components/theme/OpinionReactionsPanel", () => ({
   default: ({ opinionsVersion }: { opinionsVersion: number }) => (
@@ -133,12 +137,20 @@ describe("テーマ編集ページのタブ", () => {
     expect(screen.getByLabelText("現在のクエリ")).toHaveTextContent(
       "?tab=all-opinions"
     );
-    const reactions = screen.getByText("意見への反応パネルの内容");
-    expect(reactions).toHaveAttribute("data-version", "0");
+    const otherPanels = [
+      "重要論点パネルの内容",
+      "その他の意見パネルの内容",
+      "意見への反応パネルの内容",
+    ].map((text) => screen.getByText(text));
+    for (const panel of otherPanels) {
+      expect(panel).toHaveAttribute("data-version", "0");
+    }
 
     await user.click(screen.getByRole("button", { name: "意見パネルの内容" }));
 
-    expect(reactions).toHaveAttribute("data-version", "1");
+    for (const panel of otherPanels) {
+      expect(panel).toHaveAttribute("data-version", "1");
+    }
   });
 
   test("重要論点タブを選ぶと、その内容を表示し、URL にタブを残す", async () => {
