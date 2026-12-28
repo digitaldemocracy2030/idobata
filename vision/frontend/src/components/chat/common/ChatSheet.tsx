@@ -8,6 +8,7 @@ import { Button } from "../../ui/button";
 import {
   ChatSheet as BaseChatSheet,
   ChatSheetContent,
+  ChatSheetTitle,
 } from "../../ui/chat/chat-sheet";
 import { useChat } from "./ChatProvider";
 import { ChatStarters } from "./ChatStarters";
@@ -207,6 +208,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
       <ChatSheetContent
         className="p-0 h-auto rounded-t-xl overflow-hidden bg-gradient-to-br from-[#E1EAFB] to-[#E5F5F7] flex flex-col"
         style={{ height: `${height}px` }}
+        aria-describedby={undefined}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           if (!disabled) inputRef.current?.focus();
@@ -217,9 +219,9 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
           <div className="flex items-center justify-center">
             <Bot className="w-6 h-6 text-blue-500" />
           </div>
-          <h2 className="text-base font-semibold text-gray-800">
+          <ChatSheetTitle className="text-base font-semibold text-gray-800">
             AIチャット対話
-          </h2>
+          </ChatSheetTitle>
         </div>
 
         {/* Chat Messages Area - Scrollable middle section */}

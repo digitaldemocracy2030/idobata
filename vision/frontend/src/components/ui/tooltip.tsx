@@ -123,7 +123,6 @@ const Tooltip = ({
           }
         }}
         type="button"
-        aria-label="Show tooltip"
         aria-expanded={isVisible}
         aria-describedby={isVisible ? "tooltip-content" : undefined}
         className={cn(

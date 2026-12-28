@@ -11,7 +11,13 @@ import { Link, useLocation } from "react-router-dom";
 import { useSiteConfig } from "../../contexts/SiteConfigContext";
 import SiteLogoutButton from "../auth/SiteLogoutButton";
 import { Button } from "../ui/button";
-import { Sheet, SheetClose, SheetContent, SheetTrigger } from "../ui/sheet";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "../ui/sheet";
 // ヘッダーの高さ定数
 export const HEADER_HEIGHT = 80; // px
 
@@ -103,6 +109,7 @@ const Header: React.FC = () => {
               <Button
                 variant="ghost"
                 className="w-8 h-8 p-0 hover:bg-transparent"
+                aria-label="メニューを開く"
               >
                 <Menu className="w-8 h-8 stroke-2 text-[#2D80FF]" />
               </Button>
@@ -111,13 +118,16 @@ const Header: React.FC = () => {
               side="right"
               className="w-[262.5px] p-0 bg-white"
               style={{ width: "262.5px" }}
+              aria-describedby={undefined}
             >
+              <SheetTitle className="sr-only">メニュー</SheetTitle>
               {/* ✕ボタン */}
               <div className="flex justify-end p-6 pb-0">
                 <SheetClose asChild>
                   <Button
                     variant="ghost"
                     className="w-10 h-10 p-0 hover:bg-transparent"
+                    aria-label="メニューを閉じる"
                   >
                     <X className="w-8 h-8 stroke-2 text-[#2D80FF]" />
                   </Button>
