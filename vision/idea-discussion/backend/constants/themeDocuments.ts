@@ -21,6 +21,40 @@ export const THEME_DOCUMENT_SOURCE_GUIDE_STATUSES = [
   "stale",
 ] as const;
 
+/** ソースガイドの生成の状態 */
+type ThemeDocumentSourceGuideStatus =
+  (typeof THEME_DOCUMENT_SOURCE_GUIDE_STATUSES)[number];
+
+/**
+ * ソースガイドが生成中のまま止まったとみなすまでの時間（ミリ秒）
+ *
+ * 生成は API のプロセスの中で走る（services/themeDocumentSourceGuide.ts）。途中でサーバーが止まると、
+ * 資料は生成中のまま残り、生成は再開されない。
+ * 注意: 実際の生成にかかる時間より十分長くする。この時間を過ぎてもまだ動いている生成があった場合でも、
+ *       再生成は資料の版（sourceGuideRevision）を進めるので、古い生成の結果は保存されない。
+ */
+export const SOURCE_GUIDE_GENERATING_TTL_MS = 15 * 60 * 1000;
+
+/**
+ * 資料のソースガイドの、今の状態を返す
+ *
+ * 生成中のまま SOURCE_GUIDE_GENERATING_TTL_MS を過ぎた資料は、生成の失敗（failed）として返す。
+ * 管理者が、失敗した資料と同じように、再生成や一括作成でやり直せるようにするため。
+ * 注意: updatedAt を、生成を始めた時刻として使う。生成中の資料を書き換えるのは、生成の結果の保存と、
+ *       変更履歴の保存に失敗したときの取り消しだけで、取り消しでずれても、やり直せるようになる時刻が
+ *       前後するだけで済む（やり直しは資料の版を進めるので、結果が 2 重に保存されることは無い）。
+ */
+export const currentSourceGuideStatus = (doc: {
+  sourceGuideStatus?: ThemeDocumentSourceGuideStatus | null;
+  updatedAt?: Date | string | null;
+}): ThemeDocumentSourceGuideStatus => {
+  const status = doc.sourceGuideStatus ?? "none";
+  if (status !== "generating") return status;
+  if (!doc.updatedAt) return status;
+  const elapsedMs = Date.now() - new Date(doc.updatedAt).getTime();
+  return elapsedMs > SOURCE_GUIDE_GENERATING_TTL_MS ? "failed" : status;
+};
+
 /**
  * 意見募集中のテーマで記録する、参考資料の変更の種類
  *

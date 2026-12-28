@@ -13,6 +13,9 @@
  *       - 費用の目安（estimateSourceGuideGeneration）は、日本語の1文字を1トークンと置いて数える
  * 注意: 生成には数秒〜数分かかるため、API は scheduleSourceGuideGeneration で起動して応答を待たない。
  *       失敗は資料の sourceGuideStatus（failed）とログで知らせる。
+ *       生成は同じプロセスの中で走る。途中でサーバーが止まると、資料は生成中（generating）のまま残り、
+ *       生成は再開されない。SOURCE_GUIDE_GENERATING_TTL_MS を過ぎた生成中は、失敗として扱う
+ *       （constants/themeDocuments.ts の currentSourceGuideStatus）。
  */
 import {
   SOURCE_GUIDE_INSTRUCTION,
@@ -295,7 +298,8 @@ export const scheduleSourceGuideGeneration = (
 ): void => {
   setTimeout(() => {
     generateSourceGuide(target).catch((error) => {
-      // 失敗の記録（failed への更新）自体に失敗した場合。資料は generating のまま残るため、管理者が再生成する
+      // 失敗の記録（failed への更新）自体に失敗した場合。資料は generating のまま残る。
+      // SOURCE_GUIDE_GENERATING_TTL_MS を過ぎると失敗として扱うので、管理者が再生成できる
       console.error(
         "[SourceGuide] 生成の失敗を記録できませんでした: themeId=%s documentId=%s",
         target.themeId,

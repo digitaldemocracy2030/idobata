@@ -20,6 +20,7 @@ import {
   toParticipantRedaction,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
+import { currentSourceGuideStatus } from "../constants/themeDocuments.js";
 import {
   type ThemeStatus,
   isHiddenFromParticipants,
@@ -135,7 +136,7 @@ const describeSourceGuidesNotReady = async (
     sourceGuideStatus: { $ne: "ready" },
   })
     .sort({ createdAt: 1 })
-    .select("fileName sourceGuideStatus")
+    .select("fileName sourceGuideStatus updatedAt")
     .lean();
   if (notReady.length === 0) {
     return null;
@@ -143,7 +144,7 @@ const describeSourceGuidesNotReady = async (
   const list = notReady
     .map(
       (doc) =>
-        `${doc.fileName}（${SOURCE_GUIDE_STATUS_LABELS[doc.sourceGuideStatus ?? "none"]}）`
+        `${doc.fileName}（${SOURCE_GUIDE_STATUS_LABELS[currentSourceGuideStatus(doc)]}）`
     )
     .join("、");
   return `参考資料のソースガイドが作成されていないため、公開できません。参考資料の欄でソースガイドを作成してから公開してください: ${list}`;
