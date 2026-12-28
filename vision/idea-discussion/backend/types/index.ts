@@ -493,6 +493,12 @@ export interface IOtherOpinionGroup {
 export interface IOtherOpinions extends BaseDocument {
   themeId: Types.ObjectId;
   groups: IOtherOpinionGroup[];
+  /**
+   * 各グループの problemIds に、要約の材料をすべて記録したか（Issue #512）。
+   * 注意: v2.0.0 までの版には無い。2つのグループに入った意見を、前のグループにだけ記録しているため、
+   *       材料は services/otherOpinionSources.ts で読む
+   */
+  recordsAllSources?: boolean;
   version: number;
 }
 

@@ -12,6 +12,8 @@
  *
  * バージョン:
  *   - "1.0.0": 初期バージョン
+ *   - "1.1.0": 非公開の意見（Issue #512）を含むファイル。公開の状態を知らない v2.0.0 までの版に取り込むと、
+ *     非公開の意見が公開に戻るため、版を分けて取り込みを断らせる。含まないファイルは "1.0.0" のまま書き出す
  */
 
 import { type Result, err, ok } from "neverthrow";
@@ -40,7 +42,7 @@ import {
 import type { OpinionOriginType, OpinionReaction } from "./index.js";
 
 /** サポートされているエクスポートバージョン一覧 */
-export const SUPPORTED_EXPORT_VERSIONS = ["1.0.0"] as const;
+export const SUPPORTED_EXPORT_VERSIONS = ["1.0.0", "1.1.0"] as const;
 export type ExportVersion = (typeof SUPPORTED_EXPORT_VERSIONS)[number];
 
 // =====================
@@ -401,6 +403,8 @@ export interface ExportOtherOpinions {
   _exportId: string;
   _originalId: string;
   groups: ExportOtherOpinionsGroup[];
+  /** 要約の材料をすべて記録したか（Issue #512）。この項目より前に書き出したファイルには無い */
+  recordsAllSources?: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;

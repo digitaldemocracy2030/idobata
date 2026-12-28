@@ -13,7 +13,7 @@ import {
 import Theme from "../models/Theme.js";
 import {
   type OpinionType,
-  findStaleOutputs,
+  findHidingFollowUps,
   hideOpinion,
   isOpinionType,
   listOpinions,
@@ -120,7 +120,8 @@ const respondToOpinionOperation = async (
  * POST /api/themes/:themeId/opinions/:type/:opinionId/hide - 意見を1件だけ非公開にする
  *
  * 入力: ボディの reason（必須。理由の区分。参加者には件数とともに見せる）
- * 応答: 更新後の意見に、作り直しが要る生成物（staleOutputs・otherOpinionsStale）を添える
+ * 応答: 更新後の意見に、作り直しが要る生成物（staleOutputs・otherOpinionsStale）と、
+ *       この意見への反応から抽出した公開中の意見（derivedOpinions）を添える
  */
 export const hideOpinionByAdmin = async (req: Request, res: Response) => {
   const reason: unknown = req.body?.reason;
@@ -135,7 +136,8 @@ export const hideOpinionByAdmin = async (req: Request, res: Response) => {
     ({ themeId, type, opinionId, adminId }) =>
       hideOpinion(themeId, type, opinionId, reason, adminId),
     "この意見はすでに非公開です。一覧を読み直してください。",
-    ({ themeId, opinionId }) => findStaleOutputs(themeId, opinionId)
+    ({ themeId, type, opinionId }) =>
+      findHidingFollowUps(themeId, type, opinionId)
   );
 };
 

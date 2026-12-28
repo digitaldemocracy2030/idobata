@@ -150,6 +150,9 @@ const OpinionVisibilityDialog: FC<OpinionVisibilityDialogProps> = ({
                 <ul className="list-disc space-y-1 pl-5">
                   <li>書いた本人のチャット</li>
                   <li>ほかの参加者のチャットで、AI がすでに引用した文</li>
+                  <li>
+                    この意見に「私もそう思う」などと反応した参加者の意見。あれば、非公開にした後に一覧を出します
+                  </li>
                   <li>保存・印刷した画面や、エクスポートしたファイル</li>
                   <li>
                     重要論点の文。隠したい内容が論点の文そのものに入っているときは、「重要論点」タブで取り下げてから「文を伏せる」を使ってください
