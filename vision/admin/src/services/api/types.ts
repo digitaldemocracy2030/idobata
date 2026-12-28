@@ -108,6 +108,45 @@ export interface OtherOpinions {
   groups: { summary: string }[];
 }
 
+/** 意見の公開の状態（hidden は、管理者が非公開にした。Issue #512） */
+export type OpinionVisibility = "public" | "hidden";
+
+/** 意見を非公開にする理由の区分（Issue #512）。参加者には、区分ごとの件数だけを見せる */
+export type OpinionHidingReason =
+  | "personal_info"
+  | "defamation"
+  | "author_request"
+  | "other";
+
+/** 管理者が見る、テーマの意見（課題・解決策）（Issue #512） */
+export interface Opinion {
+  _id: string;
+  type: "problem" | "solution";
+  statement: string;
+  /** 意見の作成日時（ISO 8601 文字列） */
+  createdAt: string;
+  visibility: OpinionVisibility;
+  /** いま非公開の意見だけが持つ */
+  hiding?: { reason: OpinionHidingReason; hiddenAt: string };
+}
+
+/** 非公開にした意見を材料にしていて、作り直すまで参加者に見えない生成物（Issue #512） */
+export interface StaleOutputs {
+  /** 公開中の論点ごと。debate: 論点まとめ / report: 市民意見レポート / visual: イラストまとめ */
+  staleOutputs: {
+    questionId: string;
+    questionText: string;
+    debate: boolean;
+    report: boolean;
+    visual: boolean;
+  }[];
+  /** 「その他の意見」の作り直しが要るか */
+  otherOpinionsStale: boolean;
+}
+
+/** 意見を非公開にする API の応答（Issue #512） */
+export type HiddenOpinionResult = Opinion & StaleOutputs;
+
 /** 参加者の反応が付いた意見と、その件数（Issue #275） */
 export interface OpinionReactionSummary {
   /** 意見の種類（otherOpinion は「その他の意見」の要約） */
@@ -120,6 +159,8 @@ export interface OpinionReactionSummary {
   agreeCount: number;
   /** 「自分の場合は少し違う」の件数。数え方は agreeCount と同じ */
   differCount: number;
+  /** 公開の状態（Issue #512）。「その他の意見」の要約は持たない */
+  visibility?: OpinionVisibility;
 }
 
 /**
@@ -360,6 +401,8 @@ export interface VectorSearchResult {
   createdAt: string;
   updatedAt: string;
   similarity: number;
+  /** 公開の状態（Issue #512） */
+  visibility: OpinionVisibility;
 }
 
 export interface VectorSearchParams {
@@ -390,6 +433,7 @@ export interface ClusteredItem {
   id: string; // ID of the item (e.g., problem ID, solution ID)
   cluster: number; // The index of the cluster this item belongs to
   text?: string; // Optional text content of the item (may not be present depending on API)
+  visibility?: OpinionVisibility; // 公開の状態（Issue #512）
 }
 
 // Define the hierarchical node structure (matches backend enrichment)
@@ -399,6 +443,7 @@ export interface HierarchicalClusterNode {
   // For leaf nodes
   id?: string;
   text?: string;
+  visibility?: OpinionVisibility; // 公開の状態（Issue #512）
   // For internal nodes
   children?: HierarchicalClusterNode[];
   // Optional: distance if provided by backend
@@ -482,8 +527,14 @@ export interface QuestionClusterMap {
   /** 論点にする下限（意見の件数） */
   threshold: { kind: "opinions"; min: number };
   clusters: ClusterMapCluster[];
-  /** text は課題文の最初の1文。削除された課題では null */
-  points: { x: number; y: number; label: number; text: string | null }[];
+  /** text は課題文の最初の1文、visibility は課題の公開の状態（Issue #512）。どちらも、削除された課題では null */
+  points: {
+    x: number;
+    y: number;
+    label: number;
+    text: string | null;
+    visibility: OpinionVisibility | null;
+  }[];
 }
 
 /** 重要論点の取り下げの記録（issue #272） */

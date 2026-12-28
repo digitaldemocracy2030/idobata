@@ -105,6 +105,24 @@ export const toParticipantRedaction = (
 });
 
 /**
+ * 論点から、参加者に返さない材料の記録（材料の課題の ID・クラスタ分けの結果）を取り除いたコピーを返す
+ *
+ * 目的: 管理者が非公開にした意見の ID を参加者に見せない（Issue #512）。どちらも参加者の画面では使っていない。
+ */
+export const omitQuestionMaterials = <
+  T extends { sourceProblemIds?: unknown; clusteringResults?: unknown },
+>(
+  question: T
+): Omit<T, "sourceProblemIds" | "clusteringResults"> => {
+  const {
+    sourceProblemIds: _sourceProblemIds,
+    clusteringResults: _clusteringResults,
+    ...rest
+  } = question;
+  return rest;
+};
+
+/**
  * 論点の状態を、状態を持たない既存の論点も含めて確定する
  *
  * 目的: エクスポート・インポートでファイルに書く・読む状態を、必ずいずれかに決める。

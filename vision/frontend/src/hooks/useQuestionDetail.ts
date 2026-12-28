@@ -4,6 +4,7 @@
  * 目的: 重要論点（SharpQuestion）の詳細と、紐付いた課題・解決策を取得する。
  *       課題・解決策と重要論点の紐付けが終わった通知（Socket.IO の extraction-update）を受けたら、
  *       ページを更新しなくても新しい紐付けが見えるように、詳細を取り直す。
+ *       管理者が意見を非公開にした・公開に戻した通知（opinions-changed。Issue #512）でも、同じく取り直す。
  *       取得には端末の参加者の ID を付け、参加者自身の意見に isMine を付けてもらう（自分の意見には「私もそう思う」等の代わりに「この意見を直す・足す」を出すため。issue #177, #186）。
  * 注意: 取り直しの間は isLoading を true にしない。読み込み中の表示に切り替わると、
  *       開いているチャットが消えてしまうため。
@@ -13,6 +14,10 @@
  *       （先に始めた取得の古い応答が、後から返って新しい詳細を上書きしないようにするため）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  OPINIONS_CHANGED_REFETCH_DELAY_MS,
+  coalesceCalls,
+} from "../lib/coalesceCalls";
 import { apiClient } from "../services/api/apiClient";
 import { socketClient } from "../services/socket/socketClient";
 import type {
@@ -51,6 +56,11 @@ export interface QuestionDetailResponse {
     }[];
   };
   visualReport: string;
+  /**
+   * 非公開にした意見をもとに作られているため、作り直すまで API が返さない資料（Issue #512）。
+   * true の資料は、対応する項目（debateData・reportExample・visualReport）が null になる
+   */
+  withheldOutputs?: { debate: boolean; report: boolean; visual: boolean };
   participantCount?: number;
   dialogueCount?: number;
 }
@@ -120,7 +130,7 @@ export function useQuestionDetail(themeId: string, questionId: string) {
     void loadDetail("initial");
   }, [loadDetail]);
 
-  // 紐付けの完了通知を受けたら、詳細を取り直す
+  // 紐付けの完了通知か、意見の公開状態が変わった通知を受けたら、詳細を取り直す
   useEffect(() => {
     if (!themeId) return;
 
@@ -128,8 +138,19 @@ export function useQuestionDetail(themeId: string, questionId: string) {
     const unsubscribeExtractionUpdate = socketClient.onExtractionUpdate(() => {
       void loadDetail("quiet");
     });
+    const refetch = coalesceCalls(
+      () => void loadDetail("quiet"),
+      OPINIONS_CHANGED_REFETCH_DELAY_MS
+    );
+    const unsubscribeOpinionsChanged = socketClient.onOpinionsChanged(
+      (event) => {
+        if (event.themeId === themeId) refetch.call();
+      }
+    );
 
     return () => {
+      refetch.cancel();
+      unsubscribeOpinionsChanged();
       unsubscribeExtractionUpdate();
       socketClient.unsubscribeFromTheme(themeId);
     };

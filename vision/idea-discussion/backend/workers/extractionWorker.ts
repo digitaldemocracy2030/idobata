@@ -17,6 +17,7 @@ import {
   IMPORT_EXTRACTION_GROUNDING_RULE,
   buildExtractionThemeScopeRule,
 } from "../constants/defaultPrompts.js";
+import { notShownOpinionCondition } from "../constants/opinionVisibility.js";
 import ChatThread from "../models/ChatThread.js";
 import ImportedItem from "../models/ImportedItem.js";
 import Problem from "../models/Problem.js";
@@ -332,10 +333,33 @@ async function processExtraction(job: {
       const existingProblemIds = thread.extractedProblemIds || [];
       const existingSolutionIds = thread.extractedSolutionIds || [];
 
+      // 非公開にした意見（Issue #512）も、ここでは除かない。抽出は会話の全体を毎回読み直すため、
+      // 「抽出済み」として見せないと、同じ文が新しい公開の意見としてもう一度抽出されてしまう。
+      // LLM が更新しても公開の状態は変わらず、参加者への通知も linkItemToQuestions が送らない
       const [existingProblems, existingSolutions] = await Promise.all([
         Problem.find({ _id: { $in: existingProblemIds } }),
         Solution.find({ _id: { $in: existingSolutionIds } }),
       ]);
+
+      // このスレッドで直した自分の意見のうち非公開のものは、別のスレッドから抽出したもので、いまの起点で
+      // なくなっていても、上と同じ理由で「抽出済み」に加える（Issue #512）
+      const amendedIds = thread.messages.flatMap(({ role, origin }) =>
+        role === "user" && origin?.reaction === "amend" ? [origin.id] : []
+      );
+      if (amendedIds.length > 0) {
+        const condition = {
+          _id: { $in: amendedIds },
+          ...notShownOpinionCondition,
+        };
+        const isNew = (item: { _id: Types.ObjectId }) =>
+          ![...existingProblemIds, ...existingSolutionIds].some(
+            (id) => String(id) === String(item._id)
+          );
+        existingProblems.push(...(await Problem.find(condition)).filter(isNew));
+        existingSolutions.push(
+          ...(await Solution.find(condition)).filter(isNew)
+        );
+      }
 
       const activeOrigin = findActiveOrigin(thread.messages);
       // 自分の意見を直す・足す対話では、起点の項目を更新できる既存項目に加える（issue #186）。

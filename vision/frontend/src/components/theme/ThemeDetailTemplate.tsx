@@ -8,6 +8,7 @@ import {
 import type { OpinionOrigin, OpinionReaction } from "../../lib/opinionReaction";
 import { apiClient } from "../../services/api/apiClient";
 import {
+  type HiddenOpinions,
   MessageType,
   type ReferenceCitation,
   type WithdrawnQuestion,
@@ -19,6 +20,7 @@ import SectionHeading from "../common/SectionHeading";
 import { PipelineTransparency } from "../transparency/PipelineTransparency";
 import { Alert, AlertDescription } from "../ui/alert";
 import CommentCard from "./CommentCard";
+import HiddenOpinionsNote from "./HiddenOpinionsNote";
 import KeyQuestionCard from "./KeyQuestionCard";
 import OtherOpinionsSection, {
   type OtherOpinionGroup,
@@ -59,6 +61,8 @@ interface ThemeDetailTemplateProps {
   }[];
   /** 管理者が取り下げた重要論点（issue #272）。0件のときはセクションを表示しない */
   withdrawnQuestions?: WithdrawnQuestion[];
+  /** 管理者が非公開にした意見の件数（Issue #512）。0件のときは表示しない */
+  hiddenOpinions?: HiddenOpinions;
   disabled?: boolean;
   showClosedBanner?: boolean;
   /** チャットに、会話の始め方の案内を出してよいか（issue #204） */
@@ -80,6 +84,7 @@ const ThemeDetailTemplate = forwardRef<
       theme,
       otherOpinionGroups = [],
       withdrawnQuestions = [],
+      hiddenOpinions,
       keyQuestions,
       issues,
       solutions,
@@ -269,6 +274,7 @@ const ThemeDetailTemplate = forwardRef<
 
           <div className="mb-12">
             <SectionHeading title="寄せられた意見" />
+            <HiddenOpinionsNote hiddenOpinions={hiddenOpinions} />
 
             <div className="flex border-b border-border mb-4">
               <button

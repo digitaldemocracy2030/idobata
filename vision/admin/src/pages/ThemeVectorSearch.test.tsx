@@ -4,6 +4,7 @@
  * 目的: 作成済みの埋め込みのうち、今の設定で使えるモデルだけを選べることを検証する。
  *       - 既定は、今使われるモデルにする（最初に作ったモデルにしない）
  *       - 使えるものが無ければ、作り直しが必要なことを知らせる
+ *       - 検索結果のうち、非公開にした意見に印を付ける（Issue #512）
  * 前提: apiClient はモックする。
  */
 import { render, screen } from "@testing-library/react";
@@ -91,6 +92,32 @@ describe("ThemeVectorSearch", () => {
     expect(vi.mocked(apiClient.searchTheme).mock.calls[0][1].model).toBe(
       CURRENT_MODEL
     );
+  });
+
+  test("検索結果のうち、非公開にした意見に印を付ける", async () => {
+    const user = userEvent.setup();
+    mockEmbedding({});
+    const result = {
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      similarity: 0.9,
+    };
+    vi.mocked(apiClient.searchTheme).mockResolvedValue(
+      ok([
+        { ...result, id: "p1", text: "木陰が少ない", visibility: "public" },
+        { ...result, id: "p2", text: "隣の人の名前", visibility: "hidden" },
+      ])
+    );
+    renderPage();
+    await screen.findByLabelText("使用するEmbeddingモデル");
+
+    await user.type(screen.getByLabelText(/検索テキスト/), "日陰");
+    await user.click(screen.getByRole("button", { name: "検索" }));
+
+    expect(await screen.findByText("隣の人の名前")).toHaveTextContent(
+      "非公開隣の人の名前"
+    );
+    expect(screen.getByText("木陰が少ない")).not.toHaveTextContent("非公開");
   });
 
   test("今の設定で使えない埋め込みは、選択肢に出さない", async () => {

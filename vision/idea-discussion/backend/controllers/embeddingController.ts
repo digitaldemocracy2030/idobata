@@ -3,9 +3,16 @@
  *
  * 目的: テーマ・質問に紐づく課題・解決策の埋め込みベクトル生成、
  *       ベクトル類似検索、クラスタリングAPIを提供する。
+ * 注意: 非公開にした意見（Issue #512）の文は、埋め込みを作るために AI へ送らない。元に戻した後の生成で作られる。
+ *       検索とクラスタリングの結果には、非公開にする前に埋め込みを作った意見も含め、公開の状態を添える（管理者用のため）。
  */
 
 import type { Request, Response } from "express";
+import {
+  type OpinionVisibility,
+  resolveOpinionVisibility,
+  shownOpinionCondition,
+} from "../constants/opinionVisibility.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
@@ -49,7 +56,7 @@ const generateThemeEmbeddings = async (req: Request, res: Response) => {
   }
 
   try {
-    const query = { themeId };
+    const query = { themeId, ...shownOpinionCondition };
     if (itemType) {
       if (itemType !== "problem" && itemType !== "solution") {
         return res.status(400).json({
@@ -244,6 +251,7 @@ const generateQuestionEmbeddings = async (req: Request, res: Response) => {
       const problems = await Problem.find({
         _id: { $in: problemIds },
         embeddingGeneratedCollections: { $ne: questionScopeMarker },
+        ...shownOpinionCondition,
       }).lean();
 
       items = items.concat(
@@ -267,6 +275,7 @@ const generateQuestionEmbeddings = async (req: Request, res: Response) => {
       const solutions = await Solution.find({
         _id: { $in: solutionIds },
         embeddingGeneratedCollections: { $ne: questionScopeMarker },
+        ...shownOpinionCondition,
       }).lean();
 
       items = items.concat(
@@ -387,6 +396,7 @@ const searchTheme = async (req: Request, res: Response) => {
       statement: string;
       createdAt: unknown;
       updatedAt: unknown;
+      visibility?: OpinionVisibility;
     }> = [];
 
     if (itemType === "problem") {
@@ -406,6 +416,7 @@ const searchTheme = async (req: Request, res: Response) => {
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
           similarity: result.similarity,
+          visibility: resolveOpinionVisibility(item.visibility),
         };
       })
       .filter(Boolean);
@@ -485,6 +496,7 @@ const searchQuestion = async (req: Request, res: Response) => {
       statement: string;
       createdAt: unknown;
       updatedAt: unknown;
+      visibility?: OpinionVisibility;
     }> = [];
 
     if (itemType === "problem") {
@@ -504,6 +516,7 @@ const searchQuestion = async (req: Request, res: Response) => {
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
           similarity: result.similarity,
+          visibility: resolveOpinionVisibility(item.visibility),
         };
       })
       .filter(Boolean);
@@ -529,18 +542,28 @@ interface ClusterNode {
   children?: ClusterNode[];
 }
 
+/** クラスタリングの結果に添える、意見の文と公開の状態（Issue #512） */
+interface ClusteredItem {
+  text: string;
+  visibility: OpinionVisibility;
+}
+
+/** 意見が見つからないとき（削除済みなど）に添える値 */
+const MISSING_CLUSTERED_ITEM: ClusteredItem = {
+  text: "（テキスト情報取得エラー）",
+  visibility: "public",
+};
+
 // Helper function to recursively fetch text for leaf nodes in the tree
 async function enrichTreeWithText(
   node: ClusterNode,
   itemType: string,
-  itemMap: Map<string, string>
+  itemMap: Map<string, ClusteredItem>
 ): Promise<object> {
   if (node.is_leaf) {
-    const text =
-      itemMap.get(node.item_id ?? "") || "（テキスト情報取得エラー）";
     return {
       id: node.item_id,
-      text: text,
+      ...(itemMap.get(node.item_id ?? "") ?? MISSING_CLUSTERED_ITEM),
       is_leaf: true,
       count: node.count,
     };
@@ -683,8 +706,12 @@ const clusterTheme = async (req: Request, res: Response) => {
     idsToFetch = [...new Set(idsToFetch)];
 
     // Fetch item details for all unique IDs found
-    let items: Array<{ _id: unknown; statement: string }> = [];
-    const itemMap = new Map<string, string>();
+    let items: Array<{
+      _id: unknown;
+      statement: string;
+      visibility?: OpinionVisibility;
+    }> = [];
+    const itemMap = new Map<string, ClusteredItem>();
     if (idsToFetch.length > 0) {
       console.log(
         `Fetching details for ${idsToFetch.length} items (type: ${itemType})`
@@ -695,7 +722,10 @@ const clusterTheme = async (req: Request, res: Response) => {
         items = await Solution.find({ _id: { $in: idsToFetch } }).lean();
       }
       for (const item of items) {
-        itemMap.set(String(item._id), item.statement);
+        itemMap.set(String(item._id), {
+          text: item.statement,
+          visibility: resolveOpinionVisibility(item.visibility),
+        });
       }
       console.log(`Fetched details for ${itemMap.size} items.`);
     } else {
@@ -717,7 +747,7 @@ const clusterTheme = async (req: Request, res: Response) => {
         responsePayload = clusterResult.clusters.map(
           (item: { id: string }) => ({
             ...item,
-            text: itemMap.get(item.id) || "（テキスト情報取得エラー）",
+            ...(itemMap.get(item.id) ?? MISSING_CLUSTERED_ITEM),
           })
         );
       } else {

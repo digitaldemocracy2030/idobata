@@ -238,6 +238,7 @@ describe("意見に付いた反応の集計", () => {
         createdAt: expect.any(String),
         agreeCount: 1,
         differCount: 0,
+        visibility: "public",
       },
     ]);
     const body = JSON.stringify(opinions);

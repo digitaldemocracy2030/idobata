@@ -37,6 +37,7 @@ import themeDraftRoutes from "../routes/themeDraftRoutes.js";
 import themeEmbeddingRoutes from "../routes/themeEmbeddingRoutes.js";
 import themeGenerateQuestionsRoutes from "../routes/themeGenerateQuestionsRoutes.js";
 import themeImportRoutes from "../routes/themeImportRoutes.js";
+import themeOpinionRoutes from "../routes/themeOpinionRoutes.js";
 import themeOtherOpinionsRoutes from "../routes/themeOtherOpinionsRoutes.js";
 import themeProblemRoutes from "../routes/themeProblemRoutes.js";
 import themeQuestionRoutes from "../routes/themeQuestionRoutes.js";
@@ -55,6 +56,7 @@ const MOUNTED_ROUTERS: ReadonlyArray<readonly [string, Router]> = [
   ["/api/themes/:themeId/questions", themeQuestionRoutes],
   ["/api/themes/:themeId/problems", themeProblemRoutes],
   ["/api/themes/:themeId/solutions", themeSolutionRoutes],
+  ["/api/themes/:themeId/opinions", themeOpinionRoutes],
   ["/api/themes/:themeId/generate-questions", themeGenerateQuestionsRoutes],
   ["/api/themes/:themeId/generate-other-opinions", themeOtherOpinionsRoutes],
   ["/api/themes/:themeId/import", themeImportRoutes],
@@ -85,6 +87,7 @@ const PUBLIC_WRITES = new Set<string>([
 const ADMIN_READS = new Set<string>([
   "GET /api/themes/:themeId/search",
   "GET /api/themes/:themeId/opinion-reactions",
+  "GET /api/themes/:themeId/opinions",
   "GET /api/questions/:questionId/search",
 ]);
 

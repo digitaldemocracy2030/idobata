@@ -72,7 +72,7 @@ const ThemeExportDialog: FC<ThemeExportDialogProps> = ({
         <DialogHeader>
           <DialogTitle>テーマをエクスポート</DialogTitle>
           <DialogDescription>
-            テーマデータをJSONファイルとしてダウンロードします。
+            テーマデータをJSONファイルとしてダウンロードします。非公開にした意見の文も含まれます。
           </DialogDescription>
         </DialogHeader>
 

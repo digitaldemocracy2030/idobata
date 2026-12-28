@@ -1,15 +1,15 @@
 /**
  * テーマ編集ページ（ThemeEdit）のタブ表示のテスト
  *
- * 目的: テーマ編集ページが、内容を「設定」「AIパイプライン」「重要論点」「その他の意見」
- *       「意見への反応」のタブに分けて表示することを検証する。
+ * 目的: テーマ編集ページが、内容を「設定」「AIパイプライン」「重要論点」「意見」
+ *       「その他の意見」「意見への反応」のタブに分けて表示することを検証する。
  *       - 最初は「設定」タブを表示し、他のタブの内容は表示しない
  *       - 参考資料はテーマの内容の一部として「設定」タブに表示する
  *       - タブを切り替えると、その内容を表示し、選んだタブを URL（?tab=）に残す
  *       - URL の ?tab= で、開いたときのタブを指定できる
  *       - タブを切り替えても、設定タブで入力中の内容は消えない
  *       - 分析ツールとチャットスレッド一覧へのリンクをヘッダーに置く
- * 前提: apiClient はモックする。AIパイプライン・重要論点・参考資料・その他の意見・意見への反応のパネルは、
+ * 前提: apiClient はモックする。AIパイプライン・重要論点・参考資料・意見・その他の意見・意見への反応のパネルは、
  *       それぞれのテストで検証するため、見出しだけを描く部品に置き換える。
  */
 import { render, screen } from "@testing-library/react";
@@ -35,16 +35,29 @@ vi.mock("../components/theme/ThemePipelinePanel", () => ({
   default: () => <p>AIパイプラインパネルの内容</p>,
 }));
 vi.mock("../components/theme/SharpQuestionsPanel", () => ({
-  default: () => <p>重要論点パネルの内容</p>,
+  default: ({ opinionsVersion }: { opinionsVersion: number }) => (
+    <p data-version={opinionsVersion}>重要論点パネルの内容</p>
+  ),
 }));
 vi.mock("../components/theme/ThemeDocumentsPanel", () => ({
   default: () => <p>参考資料パネルの内容</p>,
 }));
+vi.mock("../components/theme/OpinionsPanel", () => ({
+  default: ({ onVisibilityChanged }: { onVisibilityChanged: () => void }) => (
+    <button type="button" onClick={onVisibilityChanged}>
+      意見パネルの内容
+    </button>
+  ),
+}));
 vi.mock("../components/theme/OtherOpinionsPanel", () => ({
-  default: () => <p>その他の意見パネルの内容</p>,
+  default: ({ opinionsVersion }: { opinionsVersion: number }) => (
+    <p data-version={opinionsVersion}>その他の意見パネルの内容</p>
+  ),
 }));
 vi.mock("../components/theme/OpinionReactionsPanel", () => ({
-  default: () => <p>意見への反応パネルの内容</p>,
+  default: ({ opinionsVersion }: { opinionsVersion: number }) => (
+    <p data-version={opinionsVersion}>意見への反応パネルの内容</p>
+  ),
 }));
 
 const theme: Theme = {
@@ -99,6 +112,7 @@ describe("テーマ編集ページのタブ", () => {
     // 検証: 他のタブの内容は見えない
     expect(screen.getByText("AIパイプラインパネルの内容")).not.toBeVisible();
     expect(screen.getByText("重要論点パネルの内容")).not.toBeVisible();
+    expect(screen.getByText("意見パネルの内容")).not.toBeVisible();
     expect(screen.getByText("その他の意見パネルの内容")).not.toBeVisible();
     expect(screen.getByText("意見への反応パネルの内容")).not.toBeVisible();
   });
@@ -113,6 +127,30 @@ describe("テーマ編集ページのタブ", () => {
     expect(screen.getByLabelText("現在のクエリ")).toHaveTextContent(
       "?tab=reactions"
     );
+  });
+
+  test("意見タブで公開の状態を変えると、ほかのパネルに読み直しを伝える（Issue #512）", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("tab", { name: "意見" }));
+    expect(screen.getByLabelText("現在のクエリ")).toHaveTextContent(
+      "?tab=all-opinions"
+    );
+    const otherPanels = [
+      "重要論点パネルの内容",
+      "その他の意見パネルの内容",
+      "意見への反応パネルの内容",
+    ].map((text) => screen.getByText(text));
+    for (const panel of otherPanels) {
+      expect(panel).toHaveAttribute("data-version", "0");
+    }
+
+    await user.click(screen.getByRole("button", { name: "意見パネルの内容" }));
+
+    for (const panel of otherPanels) {
+      expect(panel).toHaveAttribute("data-version", "1");
+    }
   });
 
   test("重要論点タブを選ぶと、その内容を表示し、URL にタブを残す", async () => {

@@ -13,6 +13,7 @@
 
 import mongoose from "mongoose";
 import { OPINION_ORIGIN_INSTRUCTIONS } from "../constants/defaultPrompts.js";
+import { isOpinionShownToParticipants } from "../constants/opinionVisibility.js";
 import { isActiveQuestion } from "../constants/questionStatuses.js";
 import ChatThread from "../models/ChatThread.js";
 import OtherOpinions from "../models/OtherOpinions.js";
@@ -27,6 +28,7 @@ import {
   type OpinionOriginType,
   type OpinionReaction,
 } from "../types/index.js";
+import { includesOpinionNotShown } from "./opinionVisibilityService.js";
 
 /** 検証済みの起点（リクエストから読み取ったもの） */
 interface ParsedOpinionOrigin {
@@ -101,7 +103,12 @@ export const findOriginStatement = async (
         origin.type === "problem"
           ? await Problem.findById(origin.id).lean()
           : await Solution.findById(origin.id).lean();
-      if (!opinion || String(opinion.themeId) !== themeId) {
+      // 非公開にした意見（Issue #512）は、すでに始めた対話の続きでも、起点の文を AI に渡さない
+      if (
+        !opinion ||
+        String(opinion.themeId) !== themeId ||
+        !isOpinionShownToParticipants(opinion)
+      ) {
         return null;
       }
       return opinion.statement;
@@ -127,7 +134,11 @@ export const findOriginStatement = async (
       const group = version?.groups.find(
         (candidate) => String(candidate._id) === String(origin.id)
       );
-      return group?.summary ?? null;
+      // 要約に、非公開にした意見（Issue #512）の文やその言い換えが入っていることがある
+      if (!group || (await includesOpinionNotShown(group.problemIds))) {
+        return null;
+      }
+      return group.summary;
     }
     default: {
       const exhaustive: never = origin.type;

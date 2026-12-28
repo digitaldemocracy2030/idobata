@@ -10,6 +10,12 @@
  */
 import express from "express";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+
+// 非公開の意見（Issue #512）は無いものとする
+vi.mock(
+  "../services/opinionVisibilityService.js",
+  () => import("./helpers/noHiddenOpinions.js")
+);
 import { listenOnLoopback, request } from "./helpers/loopbackServer.js";
 
 const fixtures = vi.hoisted(() => ({

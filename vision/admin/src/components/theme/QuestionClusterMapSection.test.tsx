@@ -9,6 +9,7 @@
  *       - 一覧でまとまりを選ぶと、散布図でそのまとまりを強調し（ほかを薄くし）、札に表題を出し、
  *         そのまとまりの意見を並べる。もう一度選ぶと解除する
  *       - 点にカーソルを合わせると、まとまりの名前・表題と意見の文を出す
+ *       - 非公開にした意見には印を付ける（Issue #512）
  *       - 記録が無ければ、クラスタリング方式で作ると表示されることを案内する
  *       - 「下書きの確認」に置くときは、下書きのまとまりを含まない記録（前に公開した論点の記録）を出さない
  *       - 論点の一覧の下に置くときは、閉じた形で置く
@@ -80,13 +81,49 @@ const busTownMap: QuestionClusterMap = {
     },
   ],
   points: [
-    { x: 1, y: 2, label: 0, text: "バスの本数が少なく通院に困る。" },
-    { x: 1.5, y: 2.5, label: 0, text: "夕方の便がなく買い物に行けない。" },
-    { x: 1.2, y: 1.8, label: 0, text: "土日の便が少ない。" },
-    { x: -3, y: 0, label: 1, text: "運賃が高く通学の負担が重い。" },
-    { x: -2.5, y: 0.5, label: 1, text: "運賃の割引が分かりにくい。" },
-    { x: -2.8, y: -0.3, label: 1, text: "ICカードが使えない。" },
-    { x: 4, y: -2, label: 2, text: null },
+    {
+      x: 1,
+      y: 2,
+      label: 0,
+      text: "バスの本数が少なく通院に困る。",
+      visibility: "public",
+    },
+    {
+      x: 1.5,
+      y: 2.5,
+      label: 0,
+      text: "夕方の便がなく買い物に行けない。",
+      visibility: "public",
+    },
+    {
+      x: 1.2,
+      y: 1.8,
+      label: 0,
+      text: "土日の便が少ない。",
+      visibility: "public",
+    },
+    {
+      x: -3,
+      y: 0,
+      label: 1,
+      text: "運賃が高く通学の負担が重い。",
+      visibility: "public",
+    },
+    {
+      x: -2.5,
+      y: 0.5,
+      label: 1,
+      text: "運賃の割引が分かりにくい。",
+      visibility: "public",
+    },
+    {
+      x: -2.8,
+      y: -0.3,
+      label: 1,
+      text: "ICカードが使えない。",
+      visibility: "public",
+    },
+    { x: 4, y: -2, label: 2, text: null, visibility: null },
   ],
 };
 
@@ -352,6 +389,42 @@ describe("QuestionClusterMapSection", () => {
     fireEvent.mouseEnter(deletedOpinion);
 
     expect(screen.getByRole("tooltip")).toHaveTextContent("削除された意見");
+  });
+
+  test("非公開にした意見には、点の説明と意見の一覧の両方で印を付ける（Issue #512）", async () => {
+    vi.mocked(apiClient.getQuestionClusterMap).mockResolvedValue(
+      ok({
+        ...busTownMap,
+        points: busTownMap.points.map((point) =>
+          point.text === "土日の便が少ない。"
+            ? { ...point, visibility: "hidden" }
+            : point
+        ),
+      })
+    );
+    const user = userEvent.setup();
+    const { container } = renderSection();
+
+    await user.click((await findClusterButtons())[0]);
+    const members = within(
+      screen.getByRole("list", { name: "論点1 通院に使えるバスの便の意見" })
+    )
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(members).toEqual([
+      "バスの本数が少なく通院に困る。",
+      "夕方の便がなく買い物に行けない。",
+      "非公開土日の便が少ない。",
+    ]);
+
+    // 選んだまとまりの点は最後に、記録の順で描く
+    const [firstPoint, , hiddenPoint] = opinionPoints(container).slice(-3);
+    fireEvent.mouseEnter(hiddenPoint);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "非公開土日の便が少ない。"
+    );
+    fireEvent.mouseEnter(firstPoint);
+    expect(screen.getByRole("tooltip")).not.toHaveTextContent("非公開");
   });
 
   test("記録が無ければ、クラスタリング方式で作ると表示されることを案内する", async () => {

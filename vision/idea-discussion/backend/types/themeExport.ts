@@ -16,6 +16,12 @@
 
 import { type Result, err, ok } from "neverthrow";
 import {
+  OPINION_VISIBILITIES,
+  type OpinionHidingReason,
+  type OpinionVisibility,
+  isOpinionHidingReason,
+} from "../constants/opinionVisibility.js";
+import {
   QUESTION_GENERATION_METHODS,
   type QuestionGenerationMethod,
   isQuestionGenerationMethod,
@@ -137,6 +143,14 @@ export interface ExportImportedItem {
   errorMessage?: string | null;
 }
 
+/** エクスポートされた、意見を非公開にした記録（管理者は、インポート先で再現できないため含めない） */
+interface ExportOpinionHiding {
+  reason: OpinionHidingReason;
+  hiddenAt: string;
+  /** 元に戻した日時。いまも非公開なら null */
+  restoredAt: string | null;
+}
+
 /** エクスポートされた課題（embeddingGeneratedCollections は除外） */
 export interface ExportProblem {
   _exportId: string;
@@ -150,6 +164,10 @@ export interface ExportProblem {
   version: number;
   /** 起点を付けて始めた対話から抽出した場合だけ持つ（issue #177） */
   originOpinion?: ExportOpinionOriginRef;
+  /** 公開の状態（Issue #512）。この項目より前に書き出したファイルには無い。無い場合は公開として扱う */
+  visibility?: OpinionVisibility;
+  /** 管理者が非公開にした記録（Issue #512）。非公開にしたことのある意見だけが持つ */
+  hiding?: ExportOpinionHiding;
   createdAt: string;
   updatedAt: string;
 }
@@ -167,6 +185,10 @@ export interface ExportSolution {
   version: number;
   /** 起点を付けて始めた対話から抽出した場合だけ持つ（issue #177） */
   originOpinion?: ExportOpinionOriginRef;
+  /** 公開の状態（Issue #512）。この項目より前に書き出したファイルには無い。無い場合は公開として扱う */
+  visibility?: OpinionVisibility;
+  /** 管理者が非公開にした記録（Issue #512）。非公開にしたことのある意見だけが持つ */
+  hiding?: ExportOpinionHiding;
   createdAt: string;
   updatedAt: string;
 }
@@ -341,6 +363,9 @@ export interface ExportReportExample {
   questionId: string;
   introduction: string;
   issues: ExportReportIssue[];
+  /** 材料にした Problem・Solution の _exportId 配列（Issue #512）。この項目より前に書き出したファイルには無い */
+  sourceProblemIds?: string[];
+  sourceSolutionIds?: string[];
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -573,7 +598,7 @@ const parseExportThemeDocuments = (
  * 検証内容:
  *   1. version フィールドの存在とサポート対象バージョンチェック
  *   2. theme フィールドと必須フィールドの存在チェック
- *   3. 重要論点の状態と取り下げの記録の形のチェック（issue #272）
+ *   3. 重要論点の状態と取り下げの記録の形のチェック（issue #272）、意見の公開の状態のチェック（Issue #512）
  *   4. 全コレクションの _exportId 参照整合性チェック
  */
 export function validateExportData(
@@ -699,6 +724,17 @@ export function validateExportData(
     return err(questionStatusError);
   }
 
+  // 意見の公開の状態（Issue #512）が壊れたファイルは、非公開の意見が参加者に見えるおそれがあるため取り込まない
+  for (const field of ["problems", "solutions"] as const) {
+    const opinionVisibilityError = findInvalidOpinionVisibility(
+      field,
+      obj[field] as unknown[]
+    );
+    if (opinionVisibilityError !== null) {
+      return err(opinionVisibilityError);
+    }
+  }
+
   // likes・otherOpinions が省略されている場合は空配列に正規化する（元オブジェクトを変更しないようコピーする）
   const raw = data as ThemeExportData;
   const exportData: ThemeExportData = {
@@ -723,6 +759,55 @@ export function validateExportData(
   }
 
   return ok(exportData);
+}
+
+/**
+ * 課題・解決策の公開の状態と、非公開にした記録の形を検証する（Issue #512）
+ *
+ * @param field - 検証する項目の名前（エラーの文に使う）
+ * @param opinions - 課題または解決策の配列
+ * @returns 不正な意見があればその内容を示すエラー、無ければ null
+ * 注意: 状態の無い意見は、状態を加える前に書き出した意見として受け付ける（公開として取り込む）。
+ *       記録と状態の食い違い（非公開なのに記録が無い、戻した日時が無いのに公開など）も不正とする。
+ */
+function findInvalidOpinionVisibility(
+  field: "problems" | "solutions",
+  opinions: unknown[]
+): ExportValidationError | null {
+  for (const [index, opinion] of opinions.entries()) {
+    if (typeof opinion !== "object" || opinion === null) {
+      return new ExportValidationError(
+        `${field}[${index}] がオブジェクトではありません`
+      );
+    }
+    const { visibility, hiding } = opinion as Record<string, unknown>;
+    if (
+      visibility !== undefined &&
+      !OPINION_VISIBILITIES.some((known) => known === visibility)
+    ) {
+      return new ExportValidationError(
+        `${field}[${index}] の公開の状態が不正です`
+      );
+    }
+    const isHidden = visibility === "hidden";
+    if (hiding === undefined && !isHidden) continue;
+    const { reason, hiddenAt, restoredAt } = (hiding ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const isRestored = restoredAt !== undefined && restoredAt !== null;
+    if (
+      !isOpinionHidingReason(reason) ||
+      !isDateString(hiddenAt) ||
+      (isRestored && !isDateString(restoredAt)) ||
+      isHidden === isRestored
+    ) {
+      return new ExportValidationError(
+        `${field}[${index}] の、非公開にした記録が不正です`
+      );
+    }
+  }
+  return null;
 }
 
 /** 文を伏せた記録（Issue #596）が、理由と日時を正しく持つかを判定する */
@@ -823,6 +908,7 @@ function findInvalidQuestionStatus(
  *   - questionLink.questionId -> sharpQuestions
  *   - questionLink.linkedItemId -> problems | solutions
  *   - reportExample.questionId -> sharpQuestions
+ *   - reportExample.sourceProblemIds -> problems / reportExample.sourceSolutionIds -> solutions（Issue #512）
  *   - like.targetId -> sharpQuestions | problems | solutions
  *   - otherOpinions[].groups[].problemIds -> problems
  *   - chatThread.messages[].referenceCitations[].documentId -> themeDocuments（issue #273）
@@ -1172,6 +1258,22 @@ function validateReferences(
       `reportExample(${re._exportId}).questionId`
     );
     if (r.isErr()) return r;
+    for (const pid of re.sourceProblemIds ?? []) {
+      const r2 = checkRef(
+        pid,
+        problemIds,
+        `reportExample(${re._exportId}).sourceProblemIds`
+      );
+      if (r2.isErr()) return r2;
+    }
+    for (const sid of re.sourceSolutionIds ?? []) {
+      const r2 = checkRef(
+        sid,
+        solutionIds,
+        `reportExample(${re._exportId}).sourceSolutionIds`
+      );
+      if (r2.isErr()) return r2;
+    }
   }
 
   // 「その他の意見」の参照チェック（材料にした課題）

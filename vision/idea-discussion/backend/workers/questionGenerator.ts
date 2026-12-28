@@ -25,6 +25,7 @@
  *       戻り値は保存した論点（同じ文ですでにあった論点を含む）の ID の一覧で、作り直しで残す論点を決めるのに使う。
  */
 
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { DEFAULT_QUESTION_GENERATION_METHOD } from "../constants/questionGenerationMethods.js";
 import Problem from "../models/Problem.js";
 import QuestionClusterMap from "../models/QuestionClusterMap.js";
@@ -205,7 +206,11 @@ async function generateQuestionsFromAllProblems(
   themeId: string
 ): Promise<string[]> {
   // 1. Fetch all problem statements for this theme
-  const problems = await Problem.find({ themeId }, "statement").lean();
+  // 非公開にした意見（Issue #512）は材料にしない
+  const problems = await Problem.find(
+    { themeId, ...shownOpinionCondition },
+    "statement"
+  ).lean();
   if (!problems || problems.length === 0) {
     throw new QuestionGenerationError(
       "課題がまだ無いため、重要論点を作れません。参加者の意見が集まってから生成してください"
@@ -295,12 +300,13 @@ async function generateQuestionsFromClusters(
 ): Promise<string[]> {
   const threshold = CANDIDATE_THRESHOLD;
 
+  // 非公開にした意見（Issue #512）は、クラスタ分けにも、立場の判定・代表の意見にも使わない
   const problems = await Problem.find(
-    { themeId },
+    { themeId, ...shownOpinionCondition },
     "statement sourceType sourceOriginId"
   ).lean();
   const solutions = await Solution.find(
-    { themeId },
+    { themeId, ...shownOpinionCondition },
     "statement sourceType sourceOriginId"
   ).lean();
 
