@@ -124,6 +124,46 @@ export async function getDebateAnalysis(questionId: string) {
   }).sort({ version: -1 });
 }
 
+/** 論点まとめの最新の結果の要約（管理画面で、空のまとめに気づけるようにするため） */
+export interface DebateAnalysisSummary {
+  /** 対立軸・合意点・対立点が1つも無いか */
+  isEmpty: boolean;
+  /** まとめの材料にした意見（課題と解決策）の数 */
+  opinionCount: number;
+  createdAt: Date;
+}
+
+/**
+ * 論点ごとに、最新の論点まとめの要約を返す
+ * @param questionIds - 重要論点の ID
+ * @returns 論点 ID → 要約。論点まとめをまだ作っていない論点は含まない
+ */
+export async function getDebateAnalysisSummaries(
+  questionIds: mongoose.Types.ObjectId[]
+): Promise<Record<string, DebateAnalysisSummary>> {
+  // 版の古い順に並べ、同じ論点では後の（新しい）版で上書きする
+  const analyses = await DebateAnalysis.find({
+    questionId: { $in: questionIds },
+  })
+    .sort({ version: 1 })
+    .lean();
+  return Object.fromEntries(
+    analyses.map((analysis) => [
+      String(analysis.questionId),
+      {
+        isEmpty:
+          !analysis.axes?.length &&
+          !analysis.agreementPoints?.length &&
+          !analysis.disagreementPoints?.length,
+        opinionCount:
+          (analysis.sourceProblemIds?.length ?? 0) +
+          (analysis.sourceSolutionIds?.length ?? 0),
+        createdAt: analysis.createdAt,
+      },
+    ])
+  );
+}
+
 /**
  * 指定した質問IDの議論分析を生成してDBに保存する
  * @param questionId - 重要論点の ID

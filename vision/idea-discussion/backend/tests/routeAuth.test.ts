@@ -87,6 +87,7 @@ const PUBLIC_WRITES = new Set<string>([
 const ADMIN_READS = new Set<string>([
   "GET /api/themes/:themeId/search",
   "GET /api/themes/:themeId/opinion-reactions",
+  "GET /api/themes/:themeId/questions/debate-analysis-summaries",
   "GET /api/themes/:themeId/opinions",
   "GET /api/questions/:questionId/search",
 ]);

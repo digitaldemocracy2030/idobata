@@ -24,7 +24,10 @@ import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
-import { getDebateAnalysis } from "../services/debateAnalysisGenerator.js";
+import {
+  getDebateAnalysis,
+  getDebateAnalysisSummaries,
+} from "../services/debateAnalysisGenerator.js";
 import {
   getReportExample,
   withholdOutput,
@@ -434,6 +437,43 @@ export const getQuestionsByTheme = async (req: Request, res: Response) => {
     console.error("Error fetching questions for theme %s:", themeId, error);
     res.status(500).json({
       message: "Error fetching theme questions",
+      error: (error as Error).message,
+    });
+  }
+};
+
+/**
+ * GET /api/themes/:themeId/questions/debate-analysis-summaries - 論点ごとの、最新の論点まとめの要約を返す（管理者用）
+ *
+ * 目的: 会を開く人が、論点まとめが空になったことに、参加者の画面を開かなくても気づけるようにする。
+ * 内容: { summaries: { [questionId]: { isEmpty, opinionCount, createdAt } } } を返す。まだ作っていない論点は含まない。
+ */
+export const getQuestionDebateAnalysisSummaries = async (
+  req: Request,
+  res: Response
+) => {
+  const { themeId } = req.params;
+
+  if (!mongoose.Types.ObjectId.isValid(themeId)) {
+    return res.status(400).json({ message: "Invalid theme ID format" });
+  }
+
+  try {
+    const questions = await SharpQuestion.find({ themeId })
+      .select("_id")
+      .lean();
+    const summaries = await getDebateAnalysisSummaries(
+      questions.map((question) => question._id)
+    );
+    return res.status(200).json({ summaries });
+  } catch (error) {
+    console.error(
+      "Error fetching debate analysis summaries for theme %s:",
+      themeId,
+      error
+    );
+    return res.status(500).json({
+      message: "Error fetching debate analysis summaries",
       error: (error as Error).message,
     });
   }
