@@ -6,11 +6,14 @@
  *   1. 非公開の意見の文と ID は、ほかの参加者への応答・通知にも、AI への入力（抽出を除く）にも出ない
  *   2. 非公開にしてすぐ元に戻すと、参加者への応答は前と同じになる
  *   3. 元に戻す操作をしない限り、非公開の意見は公開に戻らない
+ *   4. 非公開にすると、その意見への反応から抽出した公開中の意見を、過不足なく管理者に知らせる
  * 仕組み: 意見ごとに違う印（印001 など）を文に入れて探す。偽の AI は、渡された文をそのまままとめに書き写す
  *         （まとめに非公開の文が残っていれば、必ず見つかるようにするため）。
  * 対象の外: 重要論点の文と、AI がチャットですでに引用した文（docs/hosting-a-session.md の「隠せないもの」）。
  *           偽の AI は、この 2 つには意見を書き写さない。
- * 注意: 落ちたときは、fast-check が縮めた操作の並びと seed を出す。fc.assert は Promise を返すので必ず待つ。
+ * 注意: 並びは seed で固定している（毎回変えると、無関係な PR が落ちうるため）。このあたりの処理を変えたら、
+ *       PBT_RUNS（並びの数）を増やし、PBT_SEED を変えて、別の並びも手元で試す。
+ *       落ちたときは、fast-check が縮めた操作の並びを出す。fc.assert は Promise を返すので必ず待つ。
  */
 import type { Express } from "express";
 import * as fc from "fast-check";
@@ -105,6 +108,12 @@ type Operation =
   | { kind: "hide" | "restore" | "hideAndRestore"; target: number }
   | { kind: "react"; target: number; toOther: boolean }
   | {
+      kind: "reactAndTalk";
+      target: number;
+      toOther: boolean;
+      type: OpinionType;
+    }
+  | {
       kind: "generate";
       output: Output;
       question: number;
@@ -124,9 +133,13 @@ interface ModelOpinion {
   /** 書き手の番号。取り込んだ意見は、書き手の会話が無いので null */
   author: number | null;
   revision: number;
+  /** ほかの意見への反応から抽出した意見なら、もとの意見の印 */
+  derivedFrom?: string;
 }
 
-const AUTHORS = ["uuid-佐藤", "uuid-高橋"];
+/** 反応してから話す人の番号。3 人目は、ほかの人の意見への反応から始める */
+const RESPONDER = 2;
+const AUTHORS = ["uuid-佐藤", "uuid-高橋", "uuid-田中"];
 const READER = "uuid-読むだけの鈴木";
 
 let auth: string;
@@ -146,6 +159,7 @@ const seen = {
   withheld: 0,
   interrupted: 0,
   compared: 0,
+  derived: 0,
 };
 
 const hiddenOpinions = () => opinions.filter(({ hidden }) => hidden);
@@ -170,6 +184,23 @@ const operate = async (action: "hide" | "restore", opinion: ModelOpinion) => {
   const changes = opinion.hidden !== (action === "hide");
   expect(res.status).toBe(changes ? 200 : 409);
   opinion.hidden = action === "hide";
+  if (action === "hide" && changes) checkDerived(opinion, res.body);
+};
+
+/** 非公開にした応答に、その意見への反応から抽出した公開中の意見が、過不足なく載っているか */
+const checkDerived = (
+  { marker }: ModelOpinion,
+  { derivedOpinions }: { derivedOpinions: { _id: string }[] }
+) => {
+  const expected = opinions
+    .filter(({ hidden, derivedFrom }) => !hidden && derivedFrom === marker)
+    .map(({ id }) => id);
+  // 抽出の途中に割り込んだときは、まだ opinions に無い意見が載ることがある
+  const known = derivedOpinions
+    .map(({ _id }) => _id)
+    .filter((id) => opinions.some((opinion) => opinion.id === id));
+  expect(known.sort()).toEqual(expected.sort());
+  if (expected.length > 0) seen.derived += 1;
 };
 
 /** 裏で始まった結び付けが終わるまで待つ */
@@ -266,28 +297,55 @@ const findOpinion = async (type: OpinionType, statement: string) =>
     ? await Problem.findOne({ themeId, statement }).orFail()
     : await Solution.findOne({ themeId, statement }).orFail();
 
+/** 新しい意見を 1 件、会話から抽出する */
+const add = async (type: OpinionType, author: number, derivedFrom?: string) => {
+  markerCount += 1;
+  const opinion: ModelOpinion = {
+    marker: `印${String(markerCount).padStart(3, "0")}`,
+    type,
+    id: "",
+    hidden: false,
+    author,
+    revision: 1,
+    derivedFrom,
+  };
+  const statement = statementOf(opinion);
+  await extract(author, { additions: [{ type, statement }], updates: [] });
+  opinion.id = String((await findOpinion(type, statement))._id);
+  opinions.push(opinion);
+};
+
+/** 意見か、それを材料にした「その他の意見」の要約に「私もそう思う」と反応する。反応する先が無ければ false */
+const react = async (
+  opinion: ModelOpinion,
+  toOther: boolean,
+  userId: string
+): Promise<boolean> => {
+  let origin = { type: opinion.type as string, id: opinion.id };
+  if (toOther) {
+    const version = await OtherOpinions.findOne({ themeId })
+      .sort({ version: -1 })
+      .lean();
+    const group = version?.groups.find(({ problemIds }) =>
+      problemIds.some((id) => String(id) === opinion.id)
+    );
+    if (!group) return false;
+    origin = { type: "otherOpinion", id: String(group._id) };
+  }
+  const status = await send({
+    userId,
+    origin: { ...origin, reaction: "agree" },
+  });
+  expect(status).toBe(opinion.hidden ? 404 : 200);
+  return !opinion.hidden;
+};
+
 const run = async (operation: Operation): Promise<void> => {
   interruption = "interruption" in operation ? operation.interruption : null;
   switch (operation.kind) {
-    case "add": {
-      markerCount += 1;
-      const opinion: ModelOpinion = {
-        marker: `印${String(markerCount).padStart(3, "0")}`,
-        type: operation.type,
-        id: "",
-        hidden: false,
-        author: operation.author,
-        revision: 1,
-      };
-      const statement = statementOf(opinion);
-      await extract(operation.author, {
-        additions: [{ type: opinion.type, statement }],
-        updates: [],
-      });
-      opinion.id = String((await findOpinion(opinion.type, statement))._id);
-      opinions.push(opinion);
+    case "add":
+      await add(operation.type, operation.author);
       return;
-    }
     case "edit": {
       const opinion = pick(opinions, operation.target);
       if (opinion.author === null) return;
@@ -316,22 +374,15 @@ const run = async (operation: Operation): Promise<void> => {
       seen.compared += 1;
       return;
     }
-    case "react": {
+    case "react":
+      await react(pick(opinions, operation.target), operation.toOther, READER);
+      return;
+    case "reactAndTalk": {
       const opinion = pick(opinions, operation.target);
-      let origin = { type: opinion.type as string, id: opinion.id };
-      if (operation.toOther) {
-        // その意見を材料にした「その他の意見」の要約に反応する
-        const version = await OtherOpinions.findOne({ themeId })
-          .sort({ version: -1 })
-          .lean();
-        const group = version?.groups.find(({ problemIds }) =>
-          problemIds.some((id) => String(id) === opinion.id)
-        );
-        if (!group) return;
-        origin = { type: "otherOpinion", id: String(group._id) };
+      const { toOther, type } = operation;
+      if (await react(opinion, toOther, AUTHORS[RESPONDER])) {
+        await add(type, RESPONDER, opinion.marker);
       }
-      const status = await send({ origin: { ...origin, reaction: "agree" } });
-      expect(status).toBe(opinion.hidden ? 404 : 200);
       return;
     }
     case "generate": {
@@ -449,6 +500,7 @@ const runFinale = async () => {
       (opinion) => !opinion.hidden && (!toOther || !isLinked(opinion))
     );
     if (target < 0) continue;
+    await run({ kind: "reactAndTalk", target, toOther, type: "solution" });
     await run({ kind: "react", target, toOther });
     await run({ kind: "hide", target });
     await run({ kind: "chat" });
@@ -471,6 +523,17 @@ const runFinale = async () => {
       hidden ? [404, 404] : [201, 200]
     );
   }
+};
+
+/** 反応から抽出した意見があるテーマを書き出して取り込んでも、もとの意見との対応が残ることを確かめる */
+const runImportFinale = async () => {
+  const target = opinions.findIndex(({ hidden }) => !hidden);
+  if (target < 0) return;
+  for (const type of ["problem", "solution"] as const) {
+    await run({ kind: "reactAndTalk", target, toOther: false, type });
+  }
+  await run({ kind: "exportAndImport" });
+  await run({ kind: "hide", target });
 };
 
 /** 意見に関わる、参加者向けの読み取りの API をすべて読む */
@@ -618,6 +681,15 @@ const operationArb: fc.Arbitrary<Operation> = fc.oneof(
     }),
   },
   {
+    weight: 2,
+    arbitrary: fc.record({
+      kind: fc.constant("reactAndTalk"),
+      target: index,
+      toOther: fc.boolean(),
+      type: fc.constantFrom("problem", "solution"),
+    }),
+  },
+  {
     weight: 5,
     arbitrary: fc.record({
       kind: fc.constant("generate"),
@@ -739,11 +811,13 @@ describe("意見の非公開の性質", () => {
           }
           await runFinale();
           await checkInvariants();
+          await runImportFinale();
+          await checkInvariants();
         }
       ),
       {
         numRuns: Number(process.env.PBT_RUNS ?? 10),
-        ...(process.env.PBT_SEED ? { seed: Number(process.env.PBT_SEED) } : {}),
+        seed: Number(process.env.PBT_SEED ?? 512),
       }
     );
     if (process.env.PBT_STATS)
