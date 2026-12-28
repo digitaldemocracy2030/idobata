@@ -6,6 +6,8 @@
 
 The name comes from *idobata kaigi* (井戸端会議), a chat among neighbors around the well. It is developed in Japan by [Digital Democracy 2030](https://dd2030.org/en/).
 
+For use cases and help finding the right application for your purpose, see the [Idobata page on dd2030.org](https://dd2030.org/en/idobata/).
+
 > This page is a short introduction, not a full translation of the [Japanese README](./README.md). The documents it links to are in Japanese unless noted.
 
 ## How it works
