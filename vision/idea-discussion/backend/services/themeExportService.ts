@@ -644,6 +644,7 @@ export async function buildExportData(
               problemIds: toExportIdArray(group.problemIds),
             };
           }),
+          ...(oo.recordsAllSources ? { recordsAllSources: true } : {}),
           version: oo.version,
           createdAt: oo.createdAt.toISOString(),
           updatedAt: oo.updatedAt.toISOString(),
@@ -675,7 +676,11 @@ export async function buildExportData(
     );
 
     const exportData: ThemeExportData = {
-      version: "1.0.0",
+      version: [...exportProblems, ...exportSolutions].some(
+        ({ visibility }) => visibility === "hidden"
+      )
+        ? "1.1.0"
+        : "1.0.0",
       exportedAt: new Date().toISOString(),
       theme: {
         title: theme.title,

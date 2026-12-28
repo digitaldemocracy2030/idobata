@@ -29,6 +29,7 @@ import {
   type OpinionReaction,
 } from "../types/index.js";
 import { includesOpinionNotShown } from "./opinionVisibilityService.js";
+import { findGroupSourceIds } from "./otherOpinionSources.js";
 
 /** 検証済みの起点（リクエストから読み取ったもの） */
 interface ParsedOpinionOrigin {
@@ -135,7 +136,11 @@ export const findOriginStatement = async (
         (candidate) => String(candidate._id) === String(origin.id)
       );
       // 要約に、非公開にした意見（Issue #512）の文やその言い換えが入っていることがある
-      if (!group || (await includesOpinionNotShown(group.problemIds))) {
+      if (
+        !version ||
+        !group ||
+        (await includesOpinionNotShown(findGroupSourceIds(version, group)))
+      ) {
         return null;
       }
       return group.summary;

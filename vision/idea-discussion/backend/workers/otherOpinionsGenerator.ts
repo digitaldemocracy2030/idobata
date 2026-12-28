@@ -178,6 +178,7 @@ export const generateOtherOpinions = async (
   const otherOpinions = new OtherOpinions({
     themeId,
     groups: acceptedGroups,
+    recordsAllSources: true,
     version: latest ? latest.version + 1 : 1,
   });
   await otherOpinions.save();

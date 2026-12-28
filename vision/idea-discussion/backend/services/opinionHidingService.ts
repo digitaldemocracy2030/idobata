@@ -9,7 +9,7 @@
  *     書き換わった文が結び付きに反映されていないことがある
  * 注意: 条件付きの1回の更新で状態を変えるため、同時に操作しても、記録は1つだけ残る。
  */
-import type { Types } from "mongoose";
+import { Types } from "mongoose";
 import type {
   OpinionHidingReason,
   OpinionVisibility,
@@ -24,6 +24,7 @@ import Solution from "../models/Solution.js";
 import type { IProblem, ISolution } from "../types/index.js";
 import { linkItemToQuestions } from "../workers/linkingWorker.js";
 import { findOutputsMadeFromOpinion } from "./opinionOutputs.js";
+import { findGroupSourceIds } from "./otherOpinionSources.js";
 import { emitOpinionsChanged } from "./socketService.js";
 
 /** 意見の種類の一覧 */
@@ -86,6 +87,16 @@ const toAdminOpinion = (
   ...toAdminVisibility(opinion),
 });
 
+/** 課題と解決策を合わせて、管理者に返す形にし、新しい順に並べる */
+const toNewestFirst = (
+  problems: Parameters<typeof toAdminOpinion>[1][],
+  solutions: Parameters<typeof toAdminOpinion>[1][]
+): AdminOpinion[] =>
+  [
+    ...problems.map((problem) => toAdminOpinion("problem", problem)),
+    ...solutions.map((solution) => toAdminOpinion("solution", solution)),
+  ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+
 /** テーマのすべての意見を、非公開のものも含めて新しい順に返す（管理者用） */
 export const listOpinions = async (
   themeId: string
@@ -94,10 +105,7 @@ export const listOpinions = async (
     Problem.find({ themeId }).lean(),
     Solution.find({ themeId }).lean(),
   ]);
-  return [
-    ...problems.map((problem) => toAdminOpinion("problem", problem)),
-    ...solutions.map((solution) => toAdminOpinion("solution", solution)),
-  ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return toNewestFirst(problems, solutions);
 };
 
 /**
@@ -194,20 +202,73 @@ export const restoreOpinion = async (
   return result;
 };
 
-/** 非公開にした意見を材料にした生成物のうち、作り直しが要るものを調べる */
-export const findStaleOutputs = async (
+/**
+ * 指定した意見に反応して始めた対話から抽出した、公開中の意見を、新しい順に返す
+ *
+ * 目的: 「私もそう思う」と反応した参加者が同じ内容を話すと、別の公開の意見になる。もとの意見を非公開にしても
+ *       こちらは残るため、管理者に確かめてもらう。違う内容を話していることも多いので、自動では非公開にしない。
+ * 仕様: その意見を材料にした「その他の意見」の要約（以前の版も含む）に反応した場合も含める。
+ */
+const findDerivedOpinions = async (
   themeId: string,
+  type: OpinionType,
+  opinionId: string
+): Promise<AdminOpinion[]> => {
+  const versions =
+    type === "problem"
+      ? await OtherOpinions.find({
+          themeId,
+          "groups.problemIds": opinionId,
+        }).lean()
+      : [];
+  const groupIds = versions.flatMap((version) =>
+    version.groups
+      .filter((group) =>
+        findGroupSourceIds(version, group).some(
+          (id) => String(id) === opinionId
+        )
+      )
+      .map(({ _id }) => _id)
+  );
+  const condition = {
+    themeId,
+    ...shownOpinionCondition,
+    $or: [
+      {
+        "originOpinion.type": type,
+        "originOpinion.id": new Types.ObjectId(opinionId),
+      },
+      {
+        "originOpinion.type": "otherOpinion" as const,
+        "originOpinion.id": { $in: groupIds },
+      },
+    ],
+  };
+  const [problems, solutions] = await Promise.all([
+    Problem.find(condition).lean(),
+    Solution.find(condition).lean(),
+  ]);
+  return toNewestFirst(problems, solutions);
+};
+
+/** 意見を非公開にしても内容が残りうるもの（作り直しが要る生成物と、反応から抽出した意見）を調べる */
+export const findHidingFollowUps = async (
+  themeId: string,
+  type: OpinionType,
   opinionId: string
 ): Promise<{
   staleOutputs: Awaited<ReturnType<typeof findOutputsMadeFromOpinion>>;
   otherOpinionsStale: boolean;
+  derivedOpinions: AdminOpinion[];
 }> => {
-  const [staleOutputs, otherOpinions] = await Promise.all([
+  const [staleOutputs, otherOpinions, derivedOpinions] = await Promise.all([
     findOutputsMadeFromOpinion(themeId, opinionId),
     OtherOpinions.findOne({ themeId }).sort({ version: -1 }).lean(),
+    findDerivedOpinions(themeId, type, opinionId),
   ]);
   return {
     staleOutputs,
+    derivedOpinions,
     otherOpinionsStale:
       otherOpinions?.groups.some((group) =>
         group.problemIds.some((id) => String(id) === opinionId)

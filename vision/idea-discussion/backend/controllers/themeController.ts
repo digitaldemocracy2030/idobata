@@ -39,6 +39,7 @@ import {
   countHiddenOpinions,
   findOpinionIdsNotShown,
 } from "../services/opinionVisibilityService.js";
+import { findGroupSourceIds } from "../services/otherOpinionSources.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { deleteThemeWithRelatedData } from "../services/themeDeletionService.js";
 import type { ThemeDocumentSourceGuideStatus } from "../types/index.js";
@@ -82,8 +83,10 @@ const findLatestOtherOpinions = async (
     // グループの ID は、参加者が要約を起点に対話を始めるときに送るため返す（issue #177）。材料の課題の ID は返さない
     groups: latest.groups
       .filter(
-        ({ problemIds }) =>
-          !problemIds.some((id) => opinionIdsNotShown.has(String(id)))
+        (group) =>
+          !findGroupSourceIds(latest, group).some((id) =>
+            opinionIdsNotShown.has(String(id))
+          )
       )
       .map(({ _id, summary }) => ({ _id, summary })),
   };

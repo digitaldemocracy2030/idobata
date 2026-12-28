@@ -145,7 +145,11 @@ export interface StaleOutputs {
 }
 
 /** 意見を非公開にする API の応答（Issue #512） */
-export type HiddenOpinionResult = Opinion & StaleOutputs;
+export type HiddenOpinionResult = Opinion &
+  StaleOutputs & {
+    /** この意見への反応から始めた対話で抽出した、公開中の意見。同じ内容が残っていることがある */
+    derivedOpinions: Opinion[];
+  };
 
 /** 参加者の反応が付いた意見と、その件数（Issue #275） */
 export interface OpinionReactionSummary {

@@ -332,6 +332,7 @@ const createOpinionsAndOutputs = async () => {
       },
       { summary: "ベンチへの要望", problemIds: [] },
     ],
+    recordsAllSources: true,
     version: 1,
   });
   await ChatThread.create({
@@ -1286,6 +1287,7 @@ describe("管理者の操作", () => {
         },
       ],
       otherOpinionsStale: false,
+      derivedOpinions: [],
     });
     expect((await hide("problem", uncoveredProblemId)).body).toMatchObject({
       staleOutputs: [],

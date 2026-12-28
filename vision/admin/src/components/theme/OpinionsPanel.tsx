@@ -7,6 +7,7 @@
  *   - 非公開の意見も、文と理由の区分・日付とともに並べる。並びは API が返す新しい順
  *   - 文での検索と、種類・公開の状態での絞り込みは、読み込んだ一覧に対して画面の中で行う。50件ずつに分けて出す
  *   - 非公開にしたら、作り直しが要る生成物を案内する。続けて非公開にした分もまとめて出し、元に戻した意見の分は除く
+ *   - 非公開にした意見への反応から抽出した、公開中の意見も並べ、そこから続けて非公開にできるようにする
  * 注意: 作り直しの案内は、この画面を開いている間だけ残る。作り直したかどうかは調べない。
  */
 import { useCallback, useEffect, useState } from "react";
@@ -162,6 +163,49 @@ const StaleOutputsNotice: FC<StaleOutputs & { onClose: () => void }> = ({
   );
 };
 
+/** 非公開にした意見への反応から抽出した、公開中の意見の案内。無ければ何も出さない */
+const DerivedOpinionsNotice: FC<{
+  opinions: Opinion[];
+  onSelect: (opinion: Opinion) => void;
+  onClose: () => void;
+}> = ({ opinions, onSelect, onClose }) => {
+  if (opinions.length === 0) {
+    return null;
+  }
+  return (
+    <section
+      aria-label="内容を確かめてほしい意見"
+      className="mb-4 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+    >
+      <h3 className="mb-1 font-semibold">内容を確かめてほしい意見</h3>
+      <p>
+        次の意見は、非公開にした意見に「私もそう思う」などと反応した参加者の会話から抜き出したもので、参加者に見えています。同じ内容が残っていないか確かめてください。
+      </p>
+      <ul className="my-2 space-y-2">
+        {opinions.map((opinion) => (
+          <li key={opinion._id} className="flex items-start gap-2">
+            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+              {opinion.statement}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`確かめてほしい意見「${opinion.statement}」を非公開にする`}
+              onClick={() => onSelect(opinion)}
+            >
+              非公開にする
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        確かめたので閉じる
+      </Button>
+    </section>
+  );
+};
+
 const OpinionsPanel: FC<OpinionsPanelProps> = ({
   themeId,
   onVisibilityChanged,
@@ -175,6 +219,10 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
   // この画面で非公開にした意見ごとの、作り直しが要る生成物
   const [staleByOpinion, setStaleByOpinion] = useState<
     Record<string, StaleOutputs>
+  >({});
+  // この画面で非公開にした意見ごとの、反応から抽出した意見
+  const [derivedByOpinion, setDerivedByOpinion] = useState<
+    Record<string, Opinion[]>
   >({});
 
   /** テーマのすべての意見を読み込む */
@@ -206,9 +254,12 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
       prev.kind === "loaded"
         ? {
             kind: "loaded",
-            opinions: prev.opinions.map((opinion) =>
-              opinion._id === updated._id ? updated : opinion
-            ),
+            // 一覧を読み込んだ後に抽出された意見を、案内から操作したときは、先頭に足す
+            opinions: prev.opinions.some(({ _id }) => _id === updated._id)
+              ? prev.opinions.map((opinion) =>
+                  opinion._id === updated._id ? updated : opinion
+                )
+              : [updated, ...prev.opinions],
           }
         : prev
     );
@@ -220,8 +271,13 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
   const handleHidden = ({
     staleOutputs,
     otherOpinionsStale,
+    derivedOpinions,
     ...opinion
   }: HiddenOpinionResult) => {
+    setDerivedByOpinion((prev) => ({
+      ...prev,
+      [opinion._id]: derivedOpinions,
+    }));
     setStaleByOpinion((prev) => ({
       ...prev,
       [opinion._id]: { staleOutputs, otherOpinionsStale },
@@ -237,19 +293,31 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
 
   const handleRestored = (opinion: Opinion) => {
     setStaleByOpinion(({ [opinion._id]: _restored, ...rest }) => rest);
+    setDerivedByOpinion(({ [opinion._id]: _restored, ...rest }) => rest);
     applyChange(opinion, "意見を元に戻しました。");
   };
 
   const opinions = loadState.kind === "loaded" ? loadState.opinions : [];
+  // 案内を出した後に非公開にした意見は除く
+  const hiddenIds = new Set(
+    opinions
+      .filter((opinion) => opinion.visibility === "hidden")
+      .map((opinion) => opinion._id)
+  );
+  const derivedOpinions = [
+    ...new Map(
+      Object.values(derivedByOpinion)
+        .flat()
+        .map((opinion) => [opinion._id, opinion])
+    ).values(),
+  ].filter((opinion) => !hiddenIds.has(opinion._id));
   const filtered = filterOpinions(opinions, filter);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   // 操作や読み直しで件数が減ったときに、無いページを開いたままにしない
   const page = Math.min(requestedPage, pageCount);
   const pageStart = (page - 1) * PAGE_SIZE;
   const shown = filtered.slice(pageStart, pageStart + PAGE_SIZE);
-  const hiddenCount = opinions.filter(
-    (opinion) => opinion.visibility === "hidden"
-  ).length;
+  const hiddenCount = hiddenIds.size;
 
   return (
     <div>
@@ -319,6 +387,11 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
       <StaleOutputsNotice
         {...mergeStaleOutputs(Object.values(staleByOpinion))}
         onClose={() => setStaleByOpinion({})}
+      />
+      <DerivedOpinionsNotice
+        opinions={derivedOpinions}
+        onSelect={setTarget}
+        onClose={() => setDerivedByOpinion({})}
       />
 
       {loadState.kind === "loading" && (

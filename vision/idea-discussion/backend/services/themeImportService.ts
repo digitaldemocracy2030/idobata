@@ -657,6 +657,7 @@ export async function importThemeData(
             summary: group.summary,
             problemIds: resolveIdArray(group.problemIds),
           })),
+          ...(oo.recordsAllSources === true ? { recordsAllSources: true } : {}),
           version: oo.version,
           createdAt: new Date(oo.createdAt),
           updatedAt: new Date(oo.updatedAt),
