@@ -389,7 +389,8 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
         onClose={() => setStaleByOpinion({})}
       />
       <DerivedOpinionsNotice
-        opinions={derivedOpinions}
+        // 一覧が無い間は、どの意見を非公開にしたかを確かめられないので、案内を出さない
+        opinions={loadState.kind === "loaded" ? derivedOpinions : []}
         onSelect={setTarget}
         onClose={() => setDerivedByOpinion({})}
       />
