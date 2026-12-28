@@ -2,6 +2,7 @@ import { Minus, Plus } from "lucide-react";
 import { ReactNode, useState } from "react";
 import { type PrintSection, printReport } from "../../lib/printReport";
 import { DownloadButton } from "../ui";
+import ReportCreatedAt from "./ReportCreatedAt";
 import ReportMarkdownButtons from "./ReportMarkdownButtons";
 
 interface ReportCardProps {
@@ -13,6 +14,8 @@ interface ReportCardProps {
   printSubject: string;
   /** レポートの Markdown。コピーと保存に使う。未生成のときは undefined */
   markdown: string | undefined;
+  /** レポートを作った日時（ISO 8601 形式）。レポートが無いときは渡さない */
+  createdAt?: string | null;
   children: ReactNode;
   className?: string;
   isEmpty?: boolean;
@@ -26,6 +29,7 @@ const ReportCard = ({
   printSection,
   printSubject,
   markdown,
+  createdAt,
   children,
   className = "",
   isEmpty = false,
@@ -45,9 +49,13 @@ const ReportCard = ({
       data-print-empty={isEmpty || undefined}
     >
       <div className="flex flex-col lg:flex-row lg:justify-between lg:items-center gap-4 mb-6">
-        <h3 className="shrink-0 text-xl md:text-2xl font-bold text-gray-800">
-          {title}
-        </h3>
+        {/* grow は、横並びになる幅の用紙でも、印刷の見出しの下線を用紙の幅いっぱいに引くため */}
+        <div className="shrink-0 grow">
+          <h3 className="text-xl md:text-2xl font-bold text-gray-800">
+            {title}
+          </h3>
+          <ReportCreatedAt createdAt={createdAt} />
+        </div>
         <div
           data-print-hide
           className="flex flex-wrap items-center lg:justify-end gap-2"

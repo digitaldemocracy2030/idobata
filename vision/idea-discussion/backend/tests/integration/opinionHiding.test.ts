@@ -518,6 +518,7 @@ describe("非公開の意見が参加者に届かないこと", () => {
     expect(await readQuestionDetails()).toMatchObject({
       participantCount: 2,
       dialogueCount: 4,
+      visualReportCreatedAt: expect.any(String),
       withheldOutputs: { debate: false, report: false, visual: false },
     });
 
@@ -531,6 +532,7 @@ describe("非公開の意見が参加者に届かないこと", () => {
       debateData: null,
       reportExample: null,
       visualReport: null,
+      visualReportCreatedAt: null,
       withheldOutputs: { debate: true, report: true, visual: true },
     });
     expect((await read(participantPaths().visualReport)).status).toBe(404);

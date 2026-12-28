@@ -45,6 +45,7 @@ export interface QuestionDetailResponse {
     }[];
     agreementPoints: string[];
     disagreementPoints: string[];
+    createdAt?: string;
   };
   relatedProblems: RelatedProblem[];
   relatedSolutions: RelatedSolution[];
@@ -54,8 +55,11 @@ export interface QuestionDetailResponse {
       title: string;
       description: string;
     }[];
+    createdAt?: string;
   };
   visualReport: string;
+  /** イラスト要約を作った日時。無いとき・論点の文を伏せたときは null */
+  visualReportCreatedAt?: string | null;
   /**
    * 非公開にした意見をもとに作られているため、作り直すまで API が返さない資料（Issue #512）。
    * true の資料は、対応する項目（debateData・reportExample・visualReport）が null になる

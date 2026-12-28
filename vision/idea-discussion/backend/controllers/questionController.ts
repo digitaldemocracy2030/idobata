@@ -225,6 +225,7 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
       debateData: debate.output,
       reportExample: report.output,
       visualReport: visual.output ? visual.output.overallAnalysis : null,
+      visualReportCreatedAt: visual.output?.createdAt ?? null,
       withheldOutputs: {
         debate: debate.withheld,
         report: report.withheld,
