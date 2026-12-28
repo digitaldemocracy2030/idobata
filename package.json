@@ -19,6 +19,7 @@
     "test": "npm run test -ws",
     "typecheck": "npm run typecheck -ws && tsc -p e2e",
     "e2e": "e2e/run.sh",
+    "e2e:upgrade": "e2e/upgrade/run.sh",
     "lint": "biome check .",
     "format": "biome check --write .",
     "knip": "knip",

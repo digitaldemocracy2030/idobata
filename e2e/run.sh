@@ -22,5 +22,7 @@ trap finish EXIT
 
 # 前の回のデータが残っていると結果が変わるので、いつも空のデータベースから始める
 dc down --volumes >/dev/null 2>&1 || true
+# python-service の起動を速くするためのキャッシュ。データは入らないので、片付けずに使い回す
+docker volume create idobata-e2e-numba-cache >/dev/null
 dc up --build --detach --wait --quiet-pull
 npx playwright test --config e2e "$@"

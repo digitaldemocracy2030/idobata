@@ -36,7 +36,12 @@ services:
     profiles: !reset []
     restart: "no"
     env_file: !reset []
-    environment: *env
+    environment:
+      <<: *env
+      # umap を初めて読み込むときのコンパイル（1 分ほど）の結果を、テストの環境の間で使い回す
+      NUMBA_CACHE_DIR: /numba-cache
+    volumes:
+      - numba_cache:/numba-cache
     healthcheck:
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000))"]
       interval: 2s
@@ -52,3 +57,8 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/v1/models"]
       interval: 2s
       retries: 60
+
+volumes:
+  numba_cache:
+    external: true # run.sh が作る
+    name: idobata-e2e-numba-cache

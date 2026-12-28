@@ -131,6 +131,38 @@ const byMarker = [
   },
 ];
 
+/**
+ * 更新テストのデータを作るとき（e2e/upgrade/make-data.sh）だけ使う、前の版のプロンプトへの答え。
+ * 前の版は、答えの形が今と違う。いつもの E2E では使わず、今の版の誤りを隠さないようにする
+ */
+const byOldMarker = [
+  {
+    // v1.0 の、論点と意見の結び付け（json_schema を使わない）
+    marker: "Analyze the relationship and provide the JSON output.",
+    answer: (all, last) => bySchema.linking_judgement(all, last),
+  },
+  {
+    // v2.0.0 までの論点まとめ。意見の番号（出典）が無く、合意点と対立点はただの文字列
+    marker: "## 入力テキスト",
+    answer: () => ({
+      axes: [
+        {
+          title: "E2E の対立軸",
+          options: [
+            { label: "増やす", description: "便を増やす" },
+            { label: "保つ", description: "今の便を保つ" },
+          ],
+        },
+      ],
+      agreementPoints: ["E2E の合意点"],
+      disagreementPoints: ["E2E の対立点"],
+    }),
+  },
+];
+const markers = process.env.OLD_PROMPTS
+  ? [...byOldMarker, ...byMarker]
+  : byMarker;
+
 const chatAnswer = (body) => {
   const messages = body.messages ?? [];
   const all = messages.map((m) => textOf(m.content)).join("\n");
@@ -142,7 +174,7 @@ const chatAnswer = (body) => {
   }
   const isJson = Boolean(body.response_format);
   // 参考資料は参加者との会話のプロンプトにも入るので、JSON を求める呼び出しに限る目印がある
-  const handler = byMarker.find(
+  const handler = markers.find(
     ({ marker, json }) => all.includes(marker) && (!json || isJson)
   );
   if (handler) return handler.answer(all, last);

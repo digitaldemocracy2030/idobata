@@ -24,3 +24,5 @@
 *.woff2 binary
 *.ttf binary
 *.eot binary
+*.gz binary
+*.tgz binary
