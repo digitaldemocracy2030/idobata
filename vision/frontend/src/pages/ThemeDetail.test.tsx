@@ -8,6 +8,7 @@
  *         （スレッドのルームは、スレッドの持ち主だけが購読できるため）
  *       - 「その他の意見」の要約を、グループの ID とともに表示部品へ渡す（要約を起点に対話を始めるため）
  *       - 管理者が取り下げた論点（issue #272）を、表示部品へそのまま渡す
+ *       - 管理者が意見を非公開にした通知（Issue #512）で詳細を取り直し、非公開になった意見を一覧から消す
  * 前提: テーマの取得・認証・チャットの管理・Socket.IO はモックする。
  *       表示部品は、受け取った課題・解決策を記録するだけの部品に置き換える。
  */
@@ -20,6 +21,10 @@ type Opinion = { id: string; text: string; isMine?: boolean };
 
 const mocks = vi.hoisted(() => ({
   newExtractionCallbacks: [] as Array<(event: unknown) => void>,
+  opinionsChangedCallbacks: [] as Array<(event: { themeId: string }) => void>,
+  refetch: vi.fn(),
+  /** 表示部品が最後に受け取った、非公開にした意見の件数 */
+  renderedHiddenOpinions: undefined as unknown,
   /** 表示部品が最後に受け取った課題 */
   renderedIssues: [] as Opinion[],
   /** 表示部品が最後に受け取った「その他の意見」のグループ */
@@ -72,7 +77,10 @@ const mocks = vi.hoisted(() => ({
 
 // 実際のフックと同じく、描画のたびに同じオブジェクトを返す（新しいオブジェクトを返すと、ページの effect が描画を繰り返す）
 vi.mock("../hooks/useThemeDetail", () => ({
-  useThemeDetail: () => mocks.themeDetailResult,
+  useThemeDetail: () => ({
+    ...mocks.themeDetailResult,
+    refetch: mocks.refetch,
+  }),
 }));
 vi.mock("../contexts/AuthContext", () => ({
   useAuth: () => ({ user: { id: "uuid-営業部の佐藤さんの端末" } }),
@@ -90,6 +98,10 @@ vi.mock("../services/socket/socketClient", () => ({
       mocks.newExtractionCallbacks.push(callback);
       return () => {};
     },
+    onOpinionsChanged: (callback: (event: { themeId: string }) => void) => {
+      mocks.opinionsChangedCallbacks.push(callback);
+      return () => {};
+    },
   },
 }));
 vi.mock("../components/theme/ThemeDetailTemplate", () => ({
@@ -97,15 +109,18 @@ vi.mock("../components/theme/ThemeDetailTemplate", () => ({
     issues: Opinion[];
     otherOpinionGroups?: unknown[];
     withdrawnQuestions?: unknown[];
+    hiddenOpinions?: unknown;
   }) => {
     mocks.renderedIssues = props.issues;
     mocks.renderedOtherOpinionGroups = props.otherOpinionGroups ?? [];
     mocks.renderedWithdrawnQuestions = props.withdrawnQuestions ?? [];
+    mocks.renderedHiddenOpinions = props.hiddenOpinions;
     return null;
   },
 }));
 
 import { MockProvider } from "../contexts/MockContext";
+import { OPINIONS_CHANGED_REFETCH_DELAY_MS } from "../lib/coalesceCalls";
 import ThemeDetail from "./ThemeDetail";
 
 /** Socket.IO の新しい抽出の通知を、ページの購読に届ける */
@@ -126,12 +141,8 @@ describe("ThemeDetail の寄せられた意見", () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  beforeEach(() => {
-    mocks.newExtractionCallbacks.length = 0;
-    mocks.renderedIssues = [];
-    container = document.createElement("div");
-    document.body.appendChild(container);
-    root = createRoot(container);
+  /** ページを描画する（2回目以降の呼び出しは、同じ root での再描画になる） */
+  const renderPage = () => {
     act(() => {
       root.render(
         <MemoryRouter initialEntries={["/themes/650000000000000000000001"]}>
@@ -143,6 +154,17 @@ describe("ThemeDetail の寄せられた意見", () => {
         </MemoryRouter>
       );
     });
+  };
+
+  beforeEach(() => {
+    mocks.newExtractionCallbacks.length = 0;
+    mocks.renderedIssues = [];
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    mocks.opinionsChangedCallbacks.length = 0;
+    mocks.refetch.mockReset();
+    renderPage();
   });
 
   afterEach(() => {
@@ -212,5 +234,94 @@ describe("ThemeDetail の寄せられた意見", () => {
         },
       },
     ]);
+  });
+
+  describe("管理者が意見を非公開にしたとき（Issue #512）", () => {
+    const originalResult = mocks.themeDetailResult;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      mocks.themeDetailResult = originalResult;
+    });
+
+    /** 意見の公開状態が変わった通知を、ページの購読に届ける */
+    const emitOpinionsChanged = (themeId: string) => {
+      act(() => {
+        for (const callback of mocks.opinionsChangedCallbacks) {
+          callback({ themeId });
+        }
+      });
+    };
+
+    /** 取り直した詳細が届いたことにする。1件目の課題は非公開になった */
+    const receiveRefetchedDetail = () => {
+      const { themeDetail } = originalResult;
+      mocks.themeDetailResult = {
+        ...originalResult,
+        themeDetail: {
+          ...themeDetail,
+          issues: themeDetail.issues.slice(1),
+          hiddenOpinions: {
+            total: 1,
+            byReason: {
+              personal_info: 1,
+              defamation: 0,
+              author_request: 0,
+              other: 0,
+            },
+          },
+        } as typeof themeDetail,
+      };
+      renderPage();
+    };
+
+    const newIssue = (id: string, statement: string) => ({
+      type: "problem",
+      data: { _id: id, statement },
+      room: "theme",
+    });
+
+    it("通知が続けて届いても、詳細を1回だけ取り直すこと。別のテーマの通知では取り直さないこと", () => {
+      emitOpinionsChanged("650000000000000000000009");
+      vi.advanceTimersByTime(OPINIONS_CHANGED_REFETCH_DELAY_MS);
+      expect(mocks.refetch).not.toHaveBeenCalled();
+
+      emitOpinionsChanged("650000000000000000000001");
+      emitOpinionsChanged("650000000000000000000001");
+      vi.advanceTimersByTime(OPINIONS_CHANGED_REFETCH_DELAY_MS);
+      expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("取り直した詳細に無い意見を一覧から消し、件数を渡すこと。Socket.IO で届いた意見も消すこと", () => {
+      emitNewExtraction(
+        newIssue("650000000000000000000204", "個包装のごみが多い。")
+      );
+      expect(renderedIssueFlags()).toHaveLength(3);
+
+      emitOpinionsChanged("650000000000000000000001");
+      receiveRefetchedDetail();
+
+      expect(renderedIssueFlags()).toEqual([
+        ["菓子類の価格が高いと、日常的な購買をためらってしまう。", false],
+      ]);
+      expect(mocks.renderedHiddenOpinions).toMatchObject({ total: 1 });
+    });
+
+    it("取り直しの最中に届いた新しい意見は、取り直した詳細に無くても残すこと", () => {
+      emitOpinionsChanged("650000000000000000000001");
+      emitNewExtraction(
+        newIssue("650000000000000000000205", "量り売りがあると嬉しい。")
+      );
+      receiveRefetchedDetail();
+
+      expect(renderedIssueFlags()).toEqual([
+        ["量り売りがあると嬉しい。", false],
+        ["菓子類の価格が高いと、日常的な購買をためらってしまう。", false],
+      ]);
+    });
   });
 });

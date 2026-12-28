@@ -1,7 +1,8 @@
 /**
  * テーマ編集ページ
  *
- * テーマの内容を「設定」「AIパイプライン」「重要論点」「その他の意見」「意見への反応」のタブに分けて表示する。
+ * テーマの内容を「設定」「AIパイプライン」「重要論点」「意見」「その他の意見」「意見への反応」の
+ * タブに分けて表示する。
  * 参考資料はテーマの内容の一部として「設定」タブに置く。
  * 選んだタブは URL のクエリ（?tab=）に残し、再読み込みやリンクの共有で同じタブを開けるようにする。
  * チャットスレッド一覧と分析ツール（埋め込み生成・ベクトル検索・クラスタリング）へのリンクはヘッダーに置く。
@@ -21,6 +22,7 @@ import {
 } from "react-router-dom";
 import { useProviderModels } from "../components/model/useProviderModels";
 import OpinionReactionsPanel from "../components/theme/OpinionReactionsPanel";
+import OpinionsPanel from "../components/theme/OpinionsPanel";
 import OtherOpinionsPanel from "../components/theme/OtherOpinionsPanel";
 import SharpQuestionsPanel from "../components/theme/SharpQuestionsPanel";
 import ThemeDocumentsPanel from "../components/theme/ThemeDocumentsPanel";
@@ -41,6 +43,7 @@ const THEME_EDIT_TABS = [
   { value: "settings", label: "設定" },
   { value: "pipeline", label: "AIパイプライン" },
   { value: "questions", label: "重要論点" },
+  { value: "all-opinions", label: "意見" },
   { value: "opinions", label: "その他の意見" },
   { value: "reactions", label: "意見への反応" },
 ] as const;
@@ -65,6 +68,8 @@ const ThemeEdit: FC = () => {
   const providerModels = useProviderModels();
   // AIパイプラインを保存した回数。重要論点と参考資料の、使われるモデルを読み直す合図にする（Issue #568）
   const [pipelineSaveCount, setPipelineSaveCount] = useState(0);
+  // 意見を非公開にした・元に戻した回数。意見を出すほかのパネルを読み直す合図にする（Issue #512）
+  const [opinionsVersion, setOpinionsVersion] = useState(0);
 
   const requestedTab = searchParams.get("tab");
   const activeTab = isThemeEditTab(requestedTab) ? requestedTab : DEFAULT_TAB;
@@ -200,6 +205,21 @@ const ThemeEdit: FC = () => {
             themeId={theme._id}
             questionGenerationMethod={theme.questionGenerationMethod}
             modelSettingsVersion={pipelineSaveCount}
+            opinionsVersion={opinionsVersion}
+          />
+        </TabsContent>
+
+        <TabsContent
+          value="all-opinions"
+          forceMount
+          hidden={activeTab !== "all-opinions"}
+          className="mt-6"
+        >
+          <OpinionsPanel
+            themeId={theme._id}
+            onVisibilityChanged={() =>
+              setOpinionsVersion((version) => version + 1)
+            }
           />
         </TabsContent>
 
@@ -209,7 +229,10 @@ const ThemeEdit: FC = () => {
           hidden={activeTab !== "opinions"}
           className="mt-6"
         >
-          <OtherOpinionsPanel themeId={theme._id} />
+          <OtherOpinionsPanel
+            themeId={theme._id}
+            opinionsVersion={opinionsVersion}
+          />
         </TabsContent>
 
         <TabsContent
@@ -218,7 +241,10 @@ const ThemeEdit: FC = () => {
           hidden={activeTab !== "reactions"}
           className="mt-6"
         >
-          <OpinionReactionsPanel themeId={theme._id} />
+          <OpinionReactionsPanel
+            themeId={theme._id}
+            opinionsVersion={opinionsVersion}
+          />
         </TabsContent>
       </Tabs>
     </div>

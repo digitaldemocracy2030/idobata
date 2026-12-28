@@ -7,6 +7,7 @@
  *       - 件数が正確な人数ではないことを伝えること
  *       - 反応が無いとき・読み込みに失敗したときは、その旨を表示すること
  *       - 再読み込みボタンで、最新の件数を表示し直すこと
+ *       - 非公開にした意見に印を付け、公開の状態が変わったら読み直すこと（Issue #512）
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
 import { render, screen, within } from "@testing-library/react";
@@ -103,6 +104,32 @@ describe("OpinionReactionsPanel", () => {
     expect(listedStatements()).toEqual([
       "街灯を増やす",
       "夜は駅前が暗い",
+      "駐輪場への要望",
+    ]);
+  });
+
+  test("非公開にした意見に印を付け、公開の状態が変わったら読み直すこと", async () => {
+    const { rerender } = render(
+      <OpinionReactionsPanel themeId={THEME_ID} opinionsVersion={0} />
+    );
+    await screen.findByRole("table");
+    expect(screen.queryByText("非公開")).not.toBeInTheDocument();
+
+    vi.mocked(apiClient.getOpinionReactions).mockResolvedValue(
+      ok(
+        opinions.map((opinion) =>
+          opinion.type === "problem"
+            ? { ...opinion, visibility: "hidden" as const }
+            : opinion
+        )
+      )
+    );
+    rerender(<OpinionReactionsPanel themeId={THEME_ID} opinionsVersion={1} />);
+
+    expect(await screen.findByText("非公開")).toBeInTheDocument();
+    expect(listedStatements()).toEqual([
+      "非公開夜は駅前が暗い",
+      "街灯を増やす",
       "駐輪場への要望",
     ]);
   });

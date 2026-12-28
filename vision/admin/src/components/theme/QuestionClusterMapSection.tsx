@@ -30,6 +30,7 @@ import type {
   Question,
   QuestionClusterMap,
 } from "../../services/api/types";
+import HiddenOpinionBadge from "./HiddenOpinionBadge";
 import QuestionClusterScatterPlot, {
   type ClusterLegendEntry,
   buildLegendEntries,
@@ -327,7 +328,10 @@ const SelectedClusterOpinions: FC<{
         {members.map((point, index) => (
           // 同じ文の意見がありうるため、まとまりの中の順番をキーにする（並びは記録の順で変わらない）
           // biome-ignore lint/suspicious/noArrayIndexKey: 意見は ID を持たず、並びは変わらない
-          <li key={index}>{point.text ?? "（削除された意見）"}</li>
+          <li key={index}>
+            <HiddenOpinionBadge visibility={point.visibility} />
+            {point.text ?? "（削除された意見）"}
+          </li>
         ))}
       </ul>
     </div>

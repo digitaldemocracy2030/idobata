@@ -28,8 +28,14 @@ export interface ExtractionUpdateEvent {
   room: ExtractionRoom;
 }
 
+/** 管理者が意見を非公開にした・公開に戻したことの通知（Issue #512）。意見の文や ID は含まない */
+interface OpinionsChangedEvent {
+  themeId: string;
+}
+
 type NewExtractionCallback = (event: NewExtractionEvent) => void;
 type ExtractionUpdateCallback = (event: ExtractionUpdateEvent) => void;
+type OpinionsChangedCallback = (event: OpinionsChangedEvent) => void;
 type DisconnectCallback = () => void;
 type ConnectCallback = () => void;
 
@@ -57,9 +63,12 @@ class SocketClient {
   private socket: Socket | null = null;
   private newExtractionCallbacks: NewExtractionCallback[] = [];
   private extractionUpdateCallbacks: ExtractionUpdateCallback[] = [];
+  private opinionsChangedCallbacks: OpinionsChangedCallback[] = [];
   private disconnectCallbacks: DisconnectCallback[] = [];
   private connectCallbacks: ConnectCallback[] = [];
   private isConnected = false;
+  /** 接続が切れたことがあり、その間の通知を受け取れていないか */
+  private hasMissedEvents = false;
   private currentThemeId: string | null = null;
   private currentThreadId: string | null = null;
   /** 直近の接続で渡したトークン（ログインせずに接続した場合は null） */
@@ -129,6 +138,13 @@ class SocketClient {
         console.log(`Subscribed to thread on connect: ${this.currentThreadId}`);
       }
 
+      // 切れていた間の opinions-changed は届き直さない。非公開になった意見を開いた画面に残さないよう、
+      // つなぎ直したら、購読中のテーマの意見が変わったものとして取り直してもらう（Issue #512）
+      if (this.hasMissedEvents && this.currentThemeId) {
+        this.notifyOpinionsChanged({ themeId: this.currentThemeId });
+      }
+      this.hasMissedEvents = false;
+
       for (const callback of this.connectCallbacks) {
         callback();
       }
@@ -137,6 +153,7 @@ class SocketClient {
     this.socket.on("disconnect", () => {
       console.log("Socket disconnected");
       this.isConnected = false;
+      this.hasMissedEvents = true;
       for (const callback of this.disconnectCallbacks) {
         callback();
       }
@@ -160,6 +177,17 @@ class SocketClient {
         callback(event);
       }
     });
+
+    this.socket.on("opinions-changed", (event: OpinionsChangedEvent) => {
+      this.notifyOpinionsChanged(event);
+    });
+  }
+
+  /** 意見の公開状態が変わったことを、購読している画面に伝える（Issue #512） */
+  private notifyOpinionsChanged(event: OpinionsChangedEvent): void {
+    for (const callback of this.opinionsChangedCallbacks) {
+      callback(event);
+    }
   }
 
   /**
@@ -296,6 +324,15 @@ class SocketClient {
     this.extractionUpdateCallbacks.push(callback);
     return () => {
       this.extractionUpdateCallbacks = this.extractionUpdateCallbacks.filter(
+        (cb) => cb !== callback
+      );
+    };
+  }
+
+  onOpinionsChanged(callback: OpinionsChangedCallback): () => void {
+    this.opinionsChangedCallbacks.push(callback);
+    return () => {
+      this.opinionsChangedCallbacks = this.opinionsChangedCallbacks.filter(
         (cb) => cb !== callback
       );
     };

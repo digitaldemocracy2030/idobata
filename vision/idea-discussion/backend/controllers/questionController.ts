@@ -7,12 +7,14 @@
 
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import {
   MAX_WITHDRAWAL_REASON_LENGTH,
   isActiveQuestion,
   isQuestionRedacted,
   isQuestionShownToParticipants,
+  omitQuestionMaterials,
   toParticipantRedaction,
   toParticipantWithdrawal,
 } from "../constants/questionStatuses.js";
@@ -20,10 +22,13 @@ import ChatThread from "../models/ChatThread.js";
 import Like from "../models/Like.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
-import ReportExample from "../models/ReportExample.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import { getDebateAnalysis } from "../services/debateAnalysisGenerator.js";
+import {
+  getReportExample,
+  withholdOutput,
+} from "../services/opinionOutputs.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { getLatestClusterMap } from "../services/questionClusterMapService.js";
 import {
@@ -51,7 +56,7 @@ import { generateVisualReport } from "../workers/visualReportGenerator.js";
  *       論点に項目を足したときに、伏せた文が漏れないようにするため。
  */
 const toParticipantQuestion = (question: ISharpQuestion) => {
-  const { redaction, withdrawal, ...rest } = question;
+  const { redaction, withdrawal, ...rest } = omitQuestionMaterials(question);
   const publicWithdrawal = withdrawal
     ? { withdrawal: toParticipantWithdrawal(withdrawal) }
     : {};
@@ -109,11 +114,14 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
     const solutionIds = solutionLinks.map((link) => link.linkedItemId);
 
     // Fetch related problems and solutions
+    // 非公開にした意見（Issue #512）は、一覧にも、下の対話参加人数・対話数にも含めない
     const relatedProblemsData = await Problem.find({
       _id: { $in: problemIds },
+      ...shownOpinionCondition,
     }).lean();
     const relatedSolutionsData = await Solution.find({
       _id: { $in: solutionIds },
+      ...shownOpinionCondition,
     }).lean();
 
     // リクエストした参加者自身の意見に isMine を付けるため、参加者のスレッドを集める（issue #177）
@@ -154,19 +162,16 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
 
     // 文を伏せた論点（Issue #596）では、論点から作ったものも返さない。元の文やその言い換えが入っていることがあるため
     const isRedacted = isQuestionRedacted(question);
-    const reportExample = isRedacted
-      ? null
-      : await ReportExample.findOne({
-          questionId: questionId,
-        })
-          .sort({ version: -1 })
-          .lean();
-
-    const visualReport = isRedacted
-      ? null
-      : await getQuestionVisualReport(questionId);
-
-    const debateData = isRedacted ? null : await getDebateAnalysis(questionId);
+    // 非公開にした意見（Issue #512）を材料にしたものは、作り直すまで返さず、返さないことを withheldOutputs で伝える
+    const report = await withholdOutput(
+      isRedacted ? null : await getReportExample(questionId)
+    );
+    const visual = await withholdOutput(
+      isRedacted ? null : await getQuestionVisualReport(questionId)
+    );
+    const debate = await withholdOutput(
+      isRedacted ? null : await getDebateAnalysis(questionId)
+    );
 
     // 対話参加人数と対話数を計算
     // 1. この質問に関連するProblemとSolutionのsourceOriginIdを取得
@@ -178,6 +183,7 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
     // ProblemとSolutionからsourceOriginIdを取得
     const relatedProblemsWithSource = await Problem.find({
       _id: { $in: problemIds },
+      ...shownOpinionCondition,
       sourceType: "chat",
     })
       .select("sourceOriginId")
@@ -185,6 +191,7 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
 
     const relatedSolutionsWithSource = await Solution.find({
       _id: { $in: solutionIds },
+      ...shownOpinionCondition,
       sourceType: "chat",
     })
       .select("sourceOriginId")
@@ -215,10 +222,15 @@ export const getQuestionDetails = async (req: Request, res: Response) => {
       question: { ...toParticipantQuestion(question.toObject()), voteCount },
       relatedProblems,
       relatedSolutions,
-      debateData,
-      reportExample,
-      visualReport: visualReport ? visualReport.overallAnalysis : null,
-      visualReportCreatedAt: visualReport?.createdAt ?? null,
+      debateData: debate.output,
+      reportExample: report.output,
+      visualReport: visual.output ? visual.output.overallAnalysis : null,
+      visualReportCreatedAt: visual.output?.createdAt ?? null,
+      withheldOutputs: {
+        debate: debate.withheld,
+        report: report.withheld,
+        visual: visual.withheld,
+      },
       participantCount,
       dialogueCount,
     });
@@ -375,7 +387,10 @@ export const getVisualReport = async (req: Request, res: Response) => {
   }
 
   try {
-    const visualReport = await getQuestionVisualReport(questionId);
+    // 非公開にした意見（Issue #512）を材料にしたものは、まだ無いものと同じく扱う
+    const { output: visualReport } = await withholdOutput(
+      await getQuestionVisualReport(questionId)
+    );
 
     if (!visualReport) {
       return res.status(404).json({ message: "Visual report not found" });
@@ -411,7 +426,9 @@ export const getQuestionsByTheme = async (req: Request, res: Response) => {
     const questions =
       req.user?.role === "admin"
         ? allQuestions
-        : allQuestions.filter(isActiveQuestion);
+        : allQuestions
+            .filter(isActiveQuestion)
+            .map((question) => omitQuestionMaterials(question.toObject()));
     return res.status(200).json(questions);
   } catch (error) {
     console.error("Error fetching questions for theme %s:", themeId, error);

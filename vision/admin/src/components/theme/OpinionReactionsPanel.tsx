@@ -6,14 +6,18 @@
  * 注意: 反応が付いた意見だけを表示する。件数は端末・ブラウザごとの区別で数えたもので、
  *       正確な人数ではないため、そのことを画面にも書く。
  *       自動では読み直さず、管理者が「再読み込み」で最新の件数を取り直す。
+ *       ただし、同じ画面で意見の公開の状態を変えたとき（opinionsVersion が変わったとき）は読み直す。
  */
 import { useCallback, useEffect, useState } from "react";
 import { apiClient } from "../../services/api/apiClient";
 import type { OpinionReactionSummary } from "../../services/api/types";
 import { Button } from "../ui/button";
+import HiddenOpinionBadge from "./HiddenOpinionBadge";
 
 interface OpinionReactionsPanelProps {
   themeId: string;
+  /** 変えると、意見を読み直す（意見を非公開にした・元に戻したとき。Issue #512） */
+  opinionsVersion?: number;
 }
 
 /** 読み込みの状態 */
@@ -64,7 +68,10 @@ const sortOpinions = (
 const HEADER_CELL_CLASS =
   "px-4 py-3 text-left text-sm font-medium text-muted-foreground";
 
-const OpinionReactionsPanel = ({ themeId }: OpinionReactionsPanelProps) => {
+const OpinionReactionsPanel = ({
+  themeId,
+  opinionsVersion = 0,
+}: OpinionReactionsPanelProps) => {
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [sortOrder, setSortOrder] = useState<SortOrder>("agree");
 
@@ -85,9 +92,10 @@ const OpinionReactionsPanel = ({ themeId }: OpinionReactionsPanelProps) => {
     );
   }, [themeId]);
 
+  // opinionsVersion は、変わったら読み直すための合図
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, opinionsVersion]);
 
   return (
     <div>
@@ -169,6 +177,7 @@ const OpinionReactionsPanel = ({ themeId }: OpinionReactionsPanelProps) => {
               {sortOpinions(loadState.opinions, sortOrder).map((opinion) => (
                 <tr key={`${opinion.type}:${opinion.id}`}>
                   <td className="px-4 py-3 text-sm min-w-[20rem]">
+                    <HiddenOpinionBadge visibility={opinion.visibility} />
                     {opinion.statement}
                   </td>
                   <td className="px-4 py-3 text-sm text-muted-foreground whitespace-nowrap">

@@ -7,11 +7,14 @@
 
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import Problem from "../models/Problem.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
+import { toAdminVisibility } from "../services/opinionHidingService.js";
 import { QuestionGenerationError } from "../services/questionGenerationErrors.js";
 import { regenerateQuestions } from "../services/questionSetService.js";
+import type { IProblem, ISolution } from "../types/index.js";
 import { generateSharpQuestions } from "../workers/questionGenerator.js";
 
 /** 管理者が対処できる理由で重要論点を作れなかったときの HTTP ステータス（issue #296） */
@@ -41,6 +44,20 @@ const triggerQuestionGeneration = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * 課題・解決策の一覧を返す条件。非公開にした意見（Issue #512）は管理者にだけ返す
+ */
+const opinionListCondition = (req: Request) => ({
+  themeId: req.params.themeId,
+  ...(req.user?.role === "admin" ? {} : shownOpinionCondition),
+});
+
+/** 課題・解決策を一覧に返す形にする。管理者には、公開の状態（Issue #512）を添える */
+const toListedOpinion = (req: Request, opinion: IProblem | ISolution) =>
+  req.user?.role === "admin"
+    ? { ...opinion.toJSON(), ...toAdminVisibility(opinion) }
+    : opinion;
+
 const getProblemsByTheme = async (req: Request, res: Response) => {
   const { themeId } = req.params;
 
@@ -50,8 +67,10 @@ const getProblemsByTheme = async (req: Request, res: Response) => {
 
   console.log(`[AdminController] Fetching problems for theme ${themeId}`);
   try {
-    const problems = await Problem.find({ themeId }).sort({ createdAt: -1 });
-    res.status(200).json(problems);
+    const problems = await Problem.find(opinionListCondition(req)).sort({
+      createdAt: -1,
+    });
+    res.status(200).json(problems.map((item) => toListedOpinion(req, item)));
   } catch (error) {
     console.error(
       "[AdminController] Error fetching problems for theme %s:",
@@ -74,8 +93,10 @@ const getSolutionsByTheme = async (req: Request, res: Response) => {
 
   console.log(`[AdminController] Fetching solutions for theme ${themeId}`);
   try {
-    const solutions = await Solution.find({ themeId }).sort({ createdAt: -1 });
-    res.status(200).json(solutions);
+    const solutions = await Solution.find(opinionListCondition(req)).sort({
+      createdAt: -1,
+    });
+    res.status(200).json(solutions.map((item) => toListedOpinion(req, item)));
   } catch (error) {
     console.error(
       "[AdminController] Error fetching solutions for theme %s:",

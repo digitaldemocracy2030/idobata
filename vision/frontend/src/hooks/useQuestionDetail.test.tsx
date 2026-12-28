@@ -5,6 +5,7 @@ import { err, ok } from "neverthrow";
  * 目的: 重要論点の詳細を取得し、課題・解決策と重要論点の紐付けが終わった通知（extraction-update）を
  *       受けたときに、ページを更新しなくても詳細を取り直すことを検証する。
  *       取り直しの間は読み込み中にしない（読み込み中の表示に切り替わると、開いているチャットが消えるため）。
+ *       管理者が意見を非公開にした通知（opinions-changed。Issue #512）でも取り直し、続けて届いた通知は1回にまとめることも検証する。
  *       取得のたびに参加者の ID を渡すことも検証する（参加者自身の意見に isMine が付き、反応ボタンを隠すため。issue #177）。
  * 前提: apiClient と socketClient と userIdManager（端末に保存した参加者の ID）はモックする。
  *       フックの戻り値は、フックを呼ぶだけの小さな部品を描画して読み取る。
@@ -17,8 +18,12 @@ import type { QuestionDetailResponse } from "./useQuestionDetail";
 
 const mocks = vi.hoisted(() => {
   const extractionUpdateCallbacks: Array<(event: unknown) => void> = [];
+  const opinionsChangedCallbacks: Array<(event: { themeId: string }) => void> =
+    [];
   return {
     extractionUpdateCallbacks,
+    opinionsChangedCallbacks,
+    unsubscribeOpinionsChanged: vi.fn(),
     getQuestionDetails: vi.fn(),
     subscribeToTheme: vi.fn(),
     unsubscribeFromTheme: vi.fn(),
@@ -40,9 +45,14 @@ vi.mock("../services/socket/socketClient", () => ({
       mocks.extractionUpdateCallbacks.push(callback);
       return mocks.unsubscribeExtractionUpdate;
     },
+    onOpinionsChanged: (callback: (event: { themeId: string }) => void) => {
+      mocks.opinionsChangedCallbacks.push(callback);
+      return mocks.unsubscribeOpinionsChanged;
+    },
   },
 }));
 
+import { OPINIONS_CHANGED_REFETCH_DELAY_MS } from "../lib/coalesceCalls";
 import { useQuestionDetail } from "./useQuestionDetail";
 
 type HookResult = ReturnType<typeof useQuestionDetail>;
@@ -71,6 +81,13 @@ function buildDetail(problemStatements: string[]): QuestionDetailResponse {
 function emitExtractionUpdate(event: ExtractionUpdateEvent): void {
   for (const callback of mocks.extractionUpdateCallbacks) {
     callback(event);
+  }
+}
+
+/** 意見の公開状態が変わった通知を、登録済みのコールバックすべてに届ける */
+function emitOpinionsChanged(themeId: string): void {
+  for (const callback of mocks.opinionsChangedCallbacks) {
+    callback({ themeId });
   }
 }
 
@@ -109,6 +126,7 @@ describe("useQuestionDetail", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.extractionUpdateCallbacks.length = 0;
+    mocks.opinionsChangedCallbacks.length = 0;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -119,6 +137,7 @@ describe("useQuestionDetail", () => {
       root.unmount();
     });
     container.remove();
+    vi.useRealTimers();
   });
 
   it("初回の取得でも取り直しでも、端末の参加者の ID を渡すこと", async () => {
@@ -234,6 +253,44 @@ describe("useQuestionDetail", () => {
     });
 
     expect(mocks.unsubscribeExtractionUpdate).toHaveBeenCalled();
+    expect(mocks.unsubscribeOpinionsChanged).toHaveBeenCalled();
     expect(mocks.unsubscribeFromTheme).toHaveBeenCalledWith(THEME_ID);
+  });
+
+  it("意見が非公開になった通知が続けて届いたら、読み込み中にせず、1回だけ取り直すこと（Issue #512）", async () => {
+    mocks.getQuestionDetails
+      .mockResolvedValueOnce(ok(buildDetail(["会議が長引いて結論が出ない"])))
+      .mockResolvedValue(ok(buildDetail([])));
+    await renderHookAndWait();
+    vi.useFakeTimers();
+
+    act(() => {
+      emitOpinionsChanged(THEME_ID);
+      emitOpinionsChanged(THEME_ID);
+      emitOpinionsChanged(THEME_ID);
+    });
+    await act(() =>
+      vi.advanceTimersByTimeAsync(OPINIONS_CHANGED_REFETCH_DELAY_MS)
+    );
+
+    expect(mocks.getQuestionDetails).toHaveBeenCalledTimes(2);
+    expect(latest.questionDetail?.relatedProblems).toEqual([]);
+    expect(latest.isLoading).toBe(false);
+  });
+
+  it("別のテーマの通知と、画面を離れた後の予約では、取り直さないこと（Issue #512）", async () => {
+    mocks.getQuestionDetails.mockResolvedValue(ok(buildDetail([])));
+    await renderHookAndWait();
+    vi.useFakeTimers();
+
+    act(() => emitOpinionsChanged("650000000000000000000009"));
+    await vi.advanceTimersByTimeAsync(OPINIONS_CHANGED_REFETCH_DELAY_MS);
+    act(() => emitOpinionsChanged(THEME_ID));
+    act(() => {
+      root.render(null);
+    });
+    await vi.advanceTimersByTimeAsync(OPINIONS_CHANGED_REFETCH_DELAY_MS);
+
+    expect(mocks.getQuestionDetails).toHaveBeenCalledTimes(1);
   });
 });

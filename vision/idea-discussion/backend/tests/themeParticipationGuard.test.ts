@@ -118,7 +118,7 @@ vi.mock("../models/SharpQuestion.js", () => ({
 }));
 vi.mock("../models/Problem.js", () => ({
   default: {
-    findById: vi.fn((targetId: string) => {
+    findOne: vi.fn(({ _id: targetId }: { _id: string }) => {
       const target = fixtures.targets[String(targetId)];
       return queryResolvingTo(target ? { _id: targetId, ...target } : null);
     }),
@@ -126,7 +126,7 @@ vi.mock("../models/Problem.js", () => ({
 }));
 vi.mock("../models/Solution.js", () => ({
   default: {
-    findById: vi.fn((targetId: string) => {
+    findOne: vi.fn(({ _id: targetId }: { _id: string }) => {
       const target = fixtures.targets[String(targetId)];
       return queryResolvingTo(target ? { _id: targetId, ...target } : null);
     }),

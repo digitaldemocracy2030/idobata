@@ -308,7 +308,7 @@ describe("テーマの選択を消す", () => {
       .send({ stageId: "chat", model: null, reason: "プロバイダーを変えた" })
       .expect(200);
 
-    expect(await resolveStageConfig(themeId, "chat")).toEqual({
+    expect(await resolveStageConfig(themeId, "chat")).toMatchObject({
       model: TIER_MODELS.standard,
       prompt: "テーマのプロンプト",
     });

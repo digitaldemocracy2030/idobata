@@ -10,8 +10,9 @@
 
 import mongoose from "mongoose";
 import type { ISolution } from "../types/index.js";
+import { opinionVisibilityFields } from "./opinionHidingSchema.js";
 import { opinionOriginRefSchema } from "./opinionOriginSchemas.js";
-import { hideSourceOriginIdInJson } from "./sourceOriginPrivacy.js";
+import { hideInternalOpinionFieldsInJson } from "./sourceOriginPrivacy.js";
 
 const solutionSchema = new mongoose.Schema<ISolution>(
   {
@@ -66,9 +67,12 @@ const solutionSchema = new mongoose.Schema<ISolution>(
       type: opinionOriginRefSchema,
       required: false,
     },
+    // 公開の状態と、管理者が非公開にした記録（Issue #512）。
+    // 参加者に返す・AI に渡す前に、constants/opinionVisibility.ts の条件か判定で確かめる
+    ...opinionVisibilityFields,
   },
-  // createdAt, updatedAt を自動追加し、外部へ出すJSONからは抽出元のスレッドIDを除く
-  { timestamps: true, toJSON: hideSourceOriginIdInJson }
+  // createdAt, updatedAt を自動追加し、外部へ出すJSONからは内部用の項目を除く
+  { timestamps: true, toJSON: hideInternalOpinionFieldsInJson }
 );
 
 const Solution = mongoose.model<ISolution>("Solution", solutionSchema);

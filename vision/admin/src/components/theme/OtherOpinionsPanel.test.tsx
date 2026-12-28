@@ -6,6 +6,7 @@
  *       - 未生成のときは、その旨を表示すること
  *       - 生成ボタンで生成を起動し、起動できたことを伝えること
  *       - 再読み込みボタンで、最新の結果を表示し直すこと
+ *       - 意見の公開の状態が変わったら、要約を読み直すこと（Issue #512）
  *       - 読み込み・生成に失敗したときは、エラーを表示すること
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
@@ -90,7 +91,7 @@ describe("OtherOpinionsPanel", () => {
       render(<OtherOpinionsPanel themeId={THEME_ID} />);
 
       expect(
-        await screen.findByText("まとめて表示できる意見はありませんでした。")
+        await screen.findByText(/表示できる要約はありません/)
       ).toBeInTheDocument();
     });
 
@@ -120,6 +121,22 @@ describe("OtherOpinionsPanel", () => {
         screen.queryByText("まだ生成されていません。")
       ).not.toBeInTheDocument();
     });
+  });
+
+  test("意見の公開の状態が変わったら、要約を読み直すこと（Issue #512）", async () => {
+    vi.mocked(apiClient.getOtherOpinions)
+      .mockResolvedValueOnce(ok(generatedOtherOpinions))
+      .mockResolvedValueOnce(ok({ ...generatedOtherOpinions, groups: [] }));
+    const { rerender } = render(
+      <OtherOpinionsPanel themeId={THEME_ID} opinionsVersion={0} />
+    );
+    await screen.findByText("要約（2件）");
+
+    rerender(<OtherOpinionsPanel themeId={THEME_ID} opinionsVersion={1} />);
+
+    expect(
+      await screen.findByText(/表示できる要約はありません/)
+    ).toBeInTheDocument();
   });
 
   describe("生成", () => {
