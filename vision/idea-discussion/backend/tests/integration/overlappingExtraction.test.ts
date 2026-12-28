@@ -1,8 +1,9 @@
 /**
  * 同じ会話の抽出が重なったときの結合テスト（Issue #512）
  *
- * 目的: 参加者が続けて発言しても、同じ意見が 2 つできず、非公開にした意見と同じ内容が公開のまま残らないことを確かめる。
- * 仕組み: 偽の AI は、返す時刻をテストが決める。「抽出済み」として渡された意見は、もう一度抽出しない。
+ * 目的: 参加者が続けて発言しても、同じ意見が 2 つできず、どの発言の意見も抜けないことを確かめる。
+ * 仕組み: 偽の AI は、返す時刻をテストが決める。本物への指示と同じく、新しい意見を「最新の発言」の欄だけから探し、
+ *         「抽出済み」として渡された意見は、もう一度抽出しない。
  */
 import type { Express } from "express";
 import type { Server } from "socket.io";
@@ -34,11 +35,18 @@ import {
 setTestEnv();
 const { default: app } = (await import("../../app.js")) as { default: Express };
 
-const STATEMENT = "駅前の店の前は、自転車で歩けない。";
+/** 発言に含まれる語と、偽の AI がそこから抽出する意見 */
+const OPINIONS = [
+  {
+    word: "歩けない",
+    statement: "駅前の店の前は、歩道が自転車でふさがっている。",
+  },
+  { word: "暗い", statement: "駅の裏の道は、夜に明かりが足りない。" },
+];
 
 /** 返事を待っている抽出の AI の呼び出し（始まった順） */
 interface ExtractionCall {
-  prompt: string;
+  latestMessage: string;
   reply: () => void;
   fail: () => void;
 }
@@ -46,29 +54,33 @@ let calls: ExtractionCall[];
 let auth: string;
 let themeId: string;
 
+const extractFrom = (prompt: string, latestMessage: string) => ({
+  additions: OPINIONS.filter(
+    ({ word, statement }) =>
+      latestMessage.includes(word) && !prompt.includes(statement)
+  ).map(({ statement }) => ({ type: "problem", statement })),
+  updates: [],
+});
+
 beforeAll(connectTestDb, DB_STARTUP_TIMEOUT_MS);
 afterAll(disconnectTestDb);
 beforeEach(async () => {
   await clearDb();
   calls = [];
   vi.mocked(callLLM).mockImplementation((async (
-    messages: unknown,
+    messages: { content: string }[],
     _json: unknown,
     _model: unknown,
     options?: { purpose?: string }
   ) => {
     if (options?.purpose !== "extraction_chat") return "なるほど。";
-    const prompt = JSON.stringify(messages);
+    const prompt = messages.map(({ content }) => content).join("\n");
+    const latestMessage =
+      prompt.match(/Latest User Message:\n---\n([\s\S]*?)\n---/)?.[1] ?? "";
     return new Promise((resolve, reject) => {
       calls.push({
-        prompt,
-        reply: () =>
-          resolve({
-            additions: prompt.includes(STATEMENT)
-              ? []
-              : [{ type: "problem", statement: STATEMENT }],
-            updates: [],
-          }),
+        latestMessage,
+        reply: () => resolve(extractFrom(prompt, latestMessage)),
         fail: () => reject(new Error("AI が応答しない")),
       });
     });
@@ -89,108 +101,128 @@ const say = async (message: string, userId = "uuid-佐藤") => {
 const waitForCalls = (count: number) =>
   vi.waitFor(() => expect(calls).toHaveLength(count), { timeout: 4000 });
 
+/** 会話に記録された意見の数を待つ。抽出の保存が次のテストに残らないように、テストの終わりで必ず待つ */
+const waitForExtracted = (count: number, userId = "uuid-佐藤") =>
+  vi.waitFor(
+    async () =>
+      expect(
+        (await ChatThread.findOne({ userId }).orFail()).extractedProblemIds
+      ).toHaveLength(count),
+    { timeout: 4000 }
+  );
+
 /** 始まるはずのない抽出が、始まっていないことを見るための間 */
 const pause = () => new Promise((resolve) => setTimeout(resolve, 200));
 
-it("抽出の途中で続けて発言しても、同じ意見は 2 つできず、非公開にすれば内容が残らない", async () => {
+const statements = async () =>
+  (await Problem.find().sort({ createdAt: 1 })).map(
+    ({ statement }) => statement
+  );
+
+/** 抽出を直接呼び、終わりを待てるようにする */
+const createThread = async (contents: string[]) => {
+  const sentAt = contents.map((_, i) => new Date(Date.UTC(2026, 11, 28, 9, i)));
+  const thread = await ChatThread.create({
+    themeId,
+    userId: "uuid-佐藤",
+    messages: contents.flatMap((content, i) => [
+      { role: "user", content, timestamp: sentAt[i] },
+      { role: "assistant", content: "なるほど。", timestamp: sentAt[i] },
+    ]),
+  });
+  return sentAt.map(
+    (messageSentAt) => () =>
+      processExtraction({
+        data: {
+          sourceType: "chat",
+          sourceOriginId: String(thread._id),
+          messageSentAt,
+        },
+      })
+  );
+};
+
+it("抽出の途中で言い直しても、同じ意見は 2 つできず、非公開にすれば内容が残らない", async () => {
   await say("店の前、自転車で歩けないんです");
   await waitForCalls(1);
-  await say("そうなんですよ");
-  await say("毎朝です");
+  await say("本当に歩けないんですよ");
   await pause();
   expect(calls).toHaveLength(1);
-
   calls[0].reply();
   await waitForCalls(2);
-  // 待つ間の 2 つの発言を 1 回で読み、前の抽出の結果も「抽出済み」として渡す
-  expect(calls[1].prompt).toContain("そうなんですよ");
-  expect(calls[1].prompt).toContain("毎朝です");
-  expect(calls[1].prompt).toContain(STATEMENT);
   calls[1].reply();
-  await pause();
-  expect(calls).toHaveLength(2);
+  await waitForExtracted(1);
+  // 2 回目の抽出の後に、もう 1 回抽出して、2 回目が終わったことを確かめる
+  await say("以上です");
+  await waitForCalls(3);
+  calls[2].reply();
+  expect(await statements()).toEqual([OPINIONS[0].statement]);
 
-  const problems = await Problem.find();
-  expect(problems).toHaveLength(1);
+  const problem = await Problem.findOne().orFail();
   await (await api(app))
-    .post(`/api/themes/${themeId}/opinions/problem/${problems[0]._id}/hide`)
+    .post(`/api/themes/${themeId}/opinions/problem/${problem._id}/hide`)
     .set("Authorization", auth)
     .send({ reason: "personal_info" })
     .expect(200);
   const page = await (await api(app))
     .get(`/api/themes/${themeId}/detail`)
     .expect(200);
-  expect(JSON.stringify(page.body)).not.toContain(STATEMENT);
+  expect(JSON.stringify(page.body)).not.toContain(OPINIONS[0].statement);
 });
 
-it("前の抽出が失敗しても、待っていた抽出は走る。終わった後の発言も抽出する", async () => {
+it("順番を待つ間に次の発言が届いても、間の発言の意見が抜けない", async () => {
   await say("店の前、自転車で歩けないんです");
   await waitForCalls(1);
-  await say("そうなんですよ");
+  await say("裏の道は暗いです");
+  await say("今日は晴れですね");
   await pause();
+  for (const index of [0, 1, 2]) {
+    await waitForCalls(index + 1);
+    calls[index].reply();
+  }
+  await waitForExtracted(2);
+  expect(calls.map(({ latestMessage }) => latestMessage)).toEqual([
+    "店の前、自転車で歩けないんです",
+    "裏の道は暗いです",
+    "今日は晴れですね",
+  ]);
+  expect(await statements()).toEqual(OPINIONS.map((o) => o.statement));
+});
+
+it("前の抽出が失敗しても、待っていた抽出は走る", async () => {
+  const [first, second] = await createThread(["歩けない", "暗い"]);
+  const running = [first(), second()];
+  await waitForCalls(1);
   calls[0].fail();
   await waitForCalls(2);
   calls[1].reply();
-  await vi.waitFor(async () =>
-    expect(
-      (await ChatThread.findOne().orFail()).extractedProblemIds
-    ).toHaveLength(1)
-  );
-  await pause();
-  await say("もう 1 つあります");
-  await waitForCalls(3);
-  calls[2].reply();
-  await pause();
-  expect(await Problem.countDocuments()).toBe(1);
+  await Promise.all(running);
+  expect(await statements()).toEqual([OPINIONS[1].statement]);
 });
 
-it("待っていた抽出の途中で発言しても、重ならない", async () => {
-  await say("発言1");
-  await waitForCalls(1);
-  await say("発言2");
-  await pause();
-  calls[0].reply();
-  await waitForCalls(2);
-  await say("発言3");
-  await pause();
-  expect(calls).toHaveLength(2);
-  calls[1].reply();
-  await waitForCalls(3);
-  expect(calls[2].prompt).toContain("発言3");
-  calls[2].reply();
-  await pause();
-  expect(await Problem.countDocuments()).toBe(1);
-});
-
-it("別の参加者の抽出は待たせない", async () => {
-  await say("発言", "uuid-佐藤");
-  await waitForCalls(1);
-  await say("発言", "uuid-高橋");
-  await waitForCalls(2);
-  for (const call of calls) call.reply();
-  await pause();
-});
-
-it("待つ抽出の Promise は、その発言を読む抽出が終わってから解決する", async () => {
-  const thread = await ChatThread.create({
-    themeId,
-    userId: "uuid-佐藤",
-    messages: [{ role: "user", content: "発言" }],
-  });
-  const job = {
-    data: { sourceType: "chat", sourceOriginId: String(thread._id) },
-  };
-  const first = processExtraction(job);
+it("抽出の Promise は、自分の番が終わってから解決する", async () => {
+  const [first, second] = await createThread(["歩けない", "暗い"]);
+  const running = first();
   let finished = false;
-  const second = processExtraction(job).then(() => {
+  const waiting = second().then(() => {
     finished = true;
   });
   await waitForCalls(1);
   calls[0].reply();
-  await first;
+  await running;
   await waitForCalls(2);
   expect(finished).toBe(false);
   calls[1].reply();
-  await second;
-  expect(await Problem.countDocuments()).toBe(1);
+  await waiting;
+  expect(await statements()).toHaveLength(2);
+});
+
+it("別の参加者の抽出は待たせない", async () => {
+  await say("歩けない", "uuid-佐藤");
+  await waitForCalls(1);
+  await say("暗い", "uuid-高橋");
+  await waitForCalls(2);
+  for (const call of calls) call.reply();
+  await waitForExtracted(1, "uuid-佐藤");
+  await waitForExtracted(1, "uuid-高橋");
 });

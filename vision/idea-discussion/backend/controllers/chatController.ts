@@ -303,10 +303,11 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
     }
 
     // Add user message to the thread
+    const messageSentAt = new Date();
     chatThread.messages.push({
       role: "user",
       content: message,
-      timestamp: new Date(),
+      timestamp: messageSentAt,
       ...(origin
         ? {
             origin: {
@@ -719,6 +720,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
           content: undefined,
           metadata: {},
           themeId: themeId,
+          messageSentAt,
         },
       };
 
