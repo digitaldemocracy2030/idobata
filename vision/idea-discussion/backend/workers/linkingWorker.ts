@@ -158,10 +158,24 @@ const isItemCurrent = async (
 };
 
 /**
+ * 論点が、いま取り下げられているか（issue #272）
+ *
+ * 注意: 呼び出し元が持っている論点は、結び付けを始めたときに読んだもの。順番や LLM の判定を待つ間に
+ *       管理者が取り下げることがあるので、DB で確かめ直す。
+ */
+const isQuestionWithdrawn = async (
+  questionId: Types.ObjectId
+): Promise<boolean> =>
+  (await SharpQuestion.exists({ _id: questionId, status: "withdrawn" })) !==
+  null;
+
+/**
  * LLM 呼び出しと QuestionLink 保存のみを行う内部ヘルパー。
  * 論点と項目は、呼び出し元で取得済みのオブジェクトを受け取る。
  * 注意: 件数が多いと順番を待つ間が長いため、その間に非公開になった意見（Issue #512）や、直す前の文を
  *       AI に渡さないよう、直前に DB で確かめ直す。
+ *       その間に取り下げられた論点（issue #272）には、紐付けを足しも消しもしない
+ *       （取り下げ時点の記録を変えないため）。
  */
 async function _executeLinking(
   question: { _id: Types.ObjectId; questionText: string },
@@ -189,6 +203,9 @@ Analyze the relationship and provide the JSON output.`,
     if (!(await isItemCurrent(item, itemType))) {
       return;
     }
+    if (await isQuestionWithdrawn(question._id)) {
+      return;
+    }
     const judgement = parseLinkingJudgement(
       await callLLM(promptMessages, true, linkingModel, {
         purpose: "linking",
@@ -199,6 +216,10 @@ Analyze the relationship and provide the JSON output.`,
     // LLM の判定を待つ間に文が直されていたら、古い文での判定で、新しい文での判定を上書きしない。
     // 非公開になっていた場合は、元に戻したときに結び付け直す
     if (!(await isItemCurrent(item, itemType))) {
+      return;
+    }
+    // LLM の判定を待つ間に論点が取り下げられていたら、取り下げ時点の紐付けのままにする
+    if (await isQuestionWithdrawn(question._id)) {
       return;
     }
 
