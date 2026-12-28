@@ -9,7 +9,7 @@
  *       - 失敗したら、ダイアログを開いたままエラーを出すこと
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { err, ok } from "neverthrow";
 import React from "react";
@@ -384,6 +384,69 @@ describe("意見を非公開にする", () => {
     expect(
       screen.queryByRole("region", { name: "内容を確かめてほしい意見" })
     ).not.toBeInTheDocument();
+  });
+
+  test("一覧の読み直し中と失敗時は、確かめてほしい意見の案内を出さず、読み直せたら残りの意見だけを出す", async () => {
+    const user = userEvent.setup();
+    const agreed: Opinion = {
+      ...darkStation,
+      _id: "650000000000000000000014",
+      statement: "駅前の暗さは私も心配だ",
+    };
+    vi.mocked(apiClient.getOpinions).mockResolvedValue(
+      ok([agreed, streetlight, darkStation])
+    );
+    vi.mocked(apiClient.hideOpinion)
+      .mockResolvedValueOnce(
+        ok({
+          ...asHidden(darkStation),
+          ...NOTHING_STALE,
+          derivedOpinions: [agreed, streetlight],
+        })
+      )
+      .mockResolvedValueOnce(ok({ ...asHidden(agreed), ...NOTHING_STALE }));
+    const queryNotice = () =>
+      screen.queryByRole("region", { name: "内容を確かめてほしい意見" });
+    renderPanel();
+    await hide(user, darkStation);
+    await user.click(
+      within(
+        await screen.findByRole("region", { name: "内容を確かめてほしい意見" })
+      ).getByRole("button", { name: /駅前の暗さは私も心配だ/ })
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("radio", { name: "中傷" }));
+    await user.click(dialog.getByRole("button", { name: "非公開にする" }));
+    await screen.findByText(/うち非公開 2 件/);
+
+    // 読み直し中
+    let finishLoading: (
+      result: Awaited<ReturnType<typeof apiClient.getOpinions>>
+    ) => void = () => {};
+    vi.mocked(apiClient.getOpinions).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishLoading = resolve;
+      })
+    );
+    const reload = screen.getByRole("button", { name: "再読み込み" });
+    await user.click(reload);
+    expect(reload).toBeDisabled();
+    expect(queryNotice()).not.toBeInTheDocument();
+
+    // 失敗
+    finishLoading(err(new ApiError(ApiErrorType.SERVER_ERROR, "x", 500)));
+    await waitFor(() => expect(reload).toBeEnabled());
+    expect(queryNotice()).not.toBeInTheDocument();
+
+    // 成功
+    vi.mocked(apiClient.getOpinions).mockResolvedValueOnce(
+      ok([asHidden(agreed), streetlight, asHidden(darkStation)])
+    );
+    await user.click(reload);
+    await screen.findByText(/うち非公開 2 件/);
+    const notice = queryNotice();
+    expect(notice).toHaveTextContent("LEDの街灯を増やす");
+    expect(notice).not.toHaveTextContent("駅前の暗さは私も心配だ");
   });
 
   test("すでに非公開のとき（409）は、サーバーの理由をダイアログに出す", async () => {
