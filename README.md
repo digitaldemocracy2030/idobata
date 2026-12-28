@@ -4,6 +4,8 @@
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/digitaldemocracy2030/idobata)
 
+> いどばたがどんなものか、活用事例、目的に合うアプリケーションを知りたい方は、[いどばたの案内ページ](https://dd2030.org/idobata/)をご覧ください。この README は、いどばたビジョンを動かす人と開発する人向けです。
+
 ## 重要なドキュメント
 
 - [プロジェクト概要](./README.md) (本ドキュメント)
