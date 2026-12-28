@@ -1,0 +1,5 @@
+# 前の版でデータを作るときだけ重ねる設定（make-data.sh）
+services:
+  fake-llm:
+    environment:
+      OLD_PROMPTS: "1"
