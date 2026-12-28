@@ -63,7 +63,8 @@ const sharpQuestionSchema = new mongoose.Schema<ISharpQuestion>(
     },
     deletionStartedAt: {
       // 下書きの削除を始めた日時（issue #272）。削除の途中の論点を公開させないための印。
-      // 削除が途中で失敗した場合も残り、削除の再実行で論点ごと消える
+      // 削除が途中で失敗した場合も残り、削除の再実行で論点ごと消える。
+      // 作り直しで同じ文の論点が生成されたら、印を外して下書きに戻す
       type: Date,
       required: false,
     },
