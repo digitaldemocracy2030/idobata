@@ -17,7 +17,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { apiClient } from "../../services/api/apiClient";
 import { ApiError, ApiErrorType } from "../../services/api/apiError";
-import type { Opinion, StaleOutputs } from "../../services/api/types";
+import type { HiddenOpinionResult, Opinion } from "../../services/api/types";
 import OpinionsPanel from "./OpinionsPanel";
 
 vi.mock("../../services/api/apiClient", () => ({
@@ -53,9 +53,10 @@ const neighbour: Opinion = {
   hiding: { reason: "personal_info", hiddenAt: "2026-12-04T09:00:00.000Z" },
 };
 
-const NOTHING_STALE: StaleOutputs = {
+const NOTHING_STALE: Omit<HiddenOpinionResult, keyof Opinion> = {
   staleOutputs: [],
   otherOpinionsStale: false,
+  derivedOpinions: [],
 };
 
 /** 非公開にした後の意見 */
@@ -281,6 +282,7 @@ describe("意見を非公開にする", () => {
           ...asHidden(darkStation),
           staleOutputs: [{ ...question, debate: true }],
           otherOpinionsStale: false,
+          derivedOpinions: [],
         })
       )
       .mockResolvedValueOnce(
@@ -288,6 +290,7 @@ describe("意見を非公開にする", () => {
           ...asHidden(streetlight),
           staleOutputs: [{ ...question, report: true }],
           otherOpinionsStale: true,
+          derivedOpinions: [],
         })
       );
     vi.mocked(apiClient.restoreOpinion).mockResolvedValue(ok(streetlight));
@@ -336,6 +339,50 @@ describe("意見を非公開にする", () => {
     await user.click(screen.getByRole("button", { name: "案内を閉じる" }));
     expect(
       screen.queryByRole("region", { name: "作り直しが必要なもの" })
+    ).not.toBeInTheDocument();
+  });
+
+  test("非公開にした意見への反応から抽出した意見を案内し、そこから非公開にすると案内から除く", async () => {
+    const user = userEvent.setup();
+    // 一覧を読み込んだ後に抽出された意見
+    const agreed: Opinion = {
+      _id: "650000000000000000000014",
+      type: "problem",
+      statement: "駅前が暗いのは私も怖い",
+      createdAt: "2026-12-04T09:00:00.000Z",
+      visibility: "public",
+    };
+    vi.mocked(apiClient.hideOpinion)
+      .mockResolvedValueOnce(
+        ok({
+          ...asHidden(darkStation),
+          ...NOTHING_STALE,
+          derivedOpinions: [agreed],
+        })
+      )
+      .mockResolvedValueOnce(ok({ ...asHidden(agreed), ...NOTHING_STALE }));
+    renderPanel();
+
+    await hide(user, darkStation);
+    const notice = within(
+      await screen.findByRole("region", { name: "内容を確かめてほしい意見" })
+    );
+    expect(notice.getByRole("listitem")).toHaveTextContent(agreed.statement);
+    await user.click(
+      notice.getByRole("button", { name: /駅前が暗いのは私も怖い/ })
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.click(dialog.getByRole("radio", { name: "中傷" }));
+    await user.click(dialog.getByRole("button", { name: "非公開にする" }));
+
+    expect(apiClient.hideOpinion).toHaveBeenLastCalledWith(
+      THEME_ID,
+      agreed,
+      "defamation"
+    );
+    expect(await screen.findByText(/うち非公開 3 件/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "内容を確かめてほしい意見" })
     ).not.toBeInTheDocument();
   });
 

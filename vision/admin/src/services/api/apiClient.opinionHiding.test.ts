@@ -48,6 +48,7 @@ describe("apiClient の意見の API", () => {
       hiding: { reason: "defamation", hiddenAt: "2026-12-02T09:00:00.000Z" },
       staleOutputs: [],
       otherOpinionsStale: true,
+      derivedOpinions: [],
     };
     const fetchMock = stubFetch(response);
 
