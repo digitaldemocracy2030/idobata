@@ -177,6 +177,19 @@ export interface WithdrawnQuestion {
   redaction?: QuestionRedaction;
 }
 
+/** 管理者が意見を非公開にした理由の区分（Issue #512） */
+export type HiddenOpinionReason =
+  | "personal_info"
+  | "defamation"
+  | "author_request"
+  | "other";
+
+/** テーマ詳細の API が返す、管理者が非公開にした意見の件数（Issue #512）。個々の意見の文や ID は含まない */
+export interface HiddenOpinions {
+  total: number;
+  byReason: Record<HiddenOpinionReason, number>;
+}
+
 export interface RelatedProblem extends Problem {
   relevanceScore: number;
 }

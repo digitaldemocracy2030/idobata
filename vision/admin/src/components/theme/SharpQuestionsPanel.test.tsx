@@ -1565,9 +1565,27 @@ describe("SharpQuestionsPanel の意見の散布図（issue #301・#277）", () 
       },
     ],
     points: [
-      { x: 0, y: 0, label: 0, text: "出社日が急に決まって困る。" },
-      { x: 1, y: 0, label: 0, text: "在宅だと相談しにくい。" },
-      { x: 0, y: 1, label: 0, text: "通勤の時間がもったいない。" },
+      {
+        x: 0,
+        y: 0,
+        label: 0,
+        text: "出社日が急に決まって困る。",
+        visibility: "public",
+      },
+      {
+        x: 1,
+        y: 0,
+        label: 0,
+        text: "在宅だと相談しにくい。",
+        visibility: "public",
+      },
+      {
+        x: 0,
+        y: 1,
+        label: 0,
+        text: "通勤の時間がもったいない。",
+        visibility: "public",
+      },
     ],
   };
 

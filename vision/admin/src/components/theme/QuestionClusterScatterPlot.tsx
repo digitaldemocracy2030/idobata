@@ -21,6 +21,7 @@ import type {
   ClusterMapCluster,
   QuestionClusterMap,
 } from "../../services/api/types";
+import HiddenOpinionBadge from "./HiddenOpinionBadge";
 
 /** 論点のまとまりに使う色（固定の順。色覚の違いでも隣り合う色を見分けやすい順） */
 const QUESTION_CLUSTER_COLORS = [
@@ -315,6 +316,7 @@ const QuestionClusterScatterPlot: FC<QuestionClusterScatterPlotProps> = ({
               : "論点にしなかったまとまり"}
           </p>
           <p className="mt-1 text-muted-foreground">
+            <HiddenOpinionBadge visibility={hovered.visibility} />
             {hovered.text ?? "（削除された意見）"}
           </p>
         </div>

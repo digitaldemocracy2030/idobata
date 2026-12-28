@@ -54,6 +54,8 @@ interface SharpQuestionsPanelProps {
   questionGenerationMethod?: QuestionGenerationMethod;
   /** 変えると、使われるモデルを読み直す（AIパイプラインを保存したとき） */
   modelSettingsVersion?: number;
+  /** 変えると、意見の散布図を読み直す（意見を非公開にした・元に戻したとき。Issue #512） */
+  opinionsVersion?: number;
 }
 
 /** 生成方法を選んでいないテーマで使う方法（バックエンドの既定と同じ） */
@@ -279,6 +281,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
   themeId,
   questionGenerationMethod,
   modelSettingsVersion,
+  opinionsVersion = 0,
 }) => {
   const { settings: modelSettings, hasError: hasModelSettingsError } =
     useThemeModelSettings(themeId, modelSettingsVersion);
@@ -1016,7 +1019,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
           {questionsLoadCount > 0 && (
             <QuestionClusterMapSection
               themeId={themeId}
-              reloadKey={questionsLoadCount}
+              reloadKey={`${questionsLoadCount}-${opinionsVersion}`}
               placement="draftReview"
             />
           )}
@@ -1402,7 +1405,7 @@ const SharpQuestionsPanel: FC<SharpQuestionsPanelProps> = ({
       {questionsLoadCount > 0 && draftQuestionCount === 0 && (
         <QuestionClusterMapSection
           themeId={themeId}
-          reloadKey={questionsLoadCount}
+          reloadKey={`${questionsLoadCount}-${opinionsVersion}`}
           placement="reference"
         />
       )}

@@ -10,6 +10,10 @@
  *       参加者とスレッドの ID は、返す値に含めない。
  */
 import mongoose from "mongoose";
+import {
+  type OpinionVisibility,
+  resolveOpinionVisibility,
+} from "../constants/opinionVisibility.js";
 import ChatThread from "../models/ChatThread.js";
 import OtherOpinions from "../models/OtherOpinions.js";
 import Problem from "../models/Problem.js";
@@ -33,6 +37,8 @@ interface OpinionReactionSummary {
   id: string;
   statement: string;
   createdAt: Date;
+  /** 課題・解決策の公開の状態（Issue #512）。管理画面で区別できるようにする。「その他の意見」は持たない */
+  visibility?: OpinionVisibility;
   /** 「私もそう思う」の件数 */
   agreeCount: number;
   /** 「自分の場合は少し違う」の件数 */
@@ -113,10 +119,10 @@ export const summarizeOpinionReactions = async (
   // 意見の文は種類ごとにまとめて取る（意見ごとに問い合わせない）
   const [problems, solutions, otherOpinions] = await Promise.all([
     Problem.find({ themeId, _id: { $in: idsOf("problem") } })
-      .select("statement createdAt")
+      .select("statement createdAt visibility")
       .lean(),
     Solution.find({ themeId, _id: { $in: idsOf("solution") } })
-      .select("statement createdAt")
+      .select("statement createdAt visibility")
       .lean(),
     OtherOpinions.find({
       themeId,
@@ -128,7 +134,7 @@ export const summarizeOpinionReactions = async (
 
   const opinionByKey = new Map<
     string,
-    { statement: string; createdAt: Date }
+    { statement: string; createdAt: Date; visibility?: OpinionVisibility }
   >();
   for (const problem of problems) {
     opinionByKey.set(`problem:${problem._id}`, problem);
@@ -158,6 +164,9 @@ export const summarizeOpinionReactions = async (
           createdAt,
           agreeCount,
           differCount,
+          ...(type === "otherOpinion"
+            ? {}
+            : { visibility: resolveOpinionVisibility(opinion.visibility) }),
         },
       ];
     })

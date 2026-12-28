@@ -13,6 +13,7 @@
 
 import { Types } from "mongoose";
 import { type Result, err, ok } from "neverthrow";
+import { resolveOpinionVisibility } from "../constants/opinionVisibility.js";
 import { resolveQuestionStatus } from "../constants/questionStatuses.js";
 import ChatThread from "../models/ChatThread.js";
 import DebateAnalysis from "../models/DebateAnalysis.js";
@@ -30,6 +31,7 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
+import type { IProblem, ISolution } from "../types/index.js";
 import type {
   ExportChatThread,
   ExportDebateAnalysis,
@@ -67,6 +69,31 @@ export class ExportError extends Error {
     this.code = code;
   }
 }
+
+/**
+ * 課題・解決策の公開の状態と、非公開にした記録（Issue #512）を書き出す形にする
+ *
+ * 注意: 非公開の意見も、元に戻せるよう文はそのまま書き出す。管理者（AdminUser ObjectID）は、
+ *       インポート先で再現不可能なため書き出さない。
+ */
+const toExportOpinionVisibility = ({
+  visibility,
+  hiding,
+}: Pick<IProblem | ISolution, "visibility" | "hiding">): Pick<
+  ExportProblem,
+  "visibility" | "hiding"
+> => ({
+  visibility: resolveOpinionVisibility(visibility),
+  ...(hiding
+    ? {
+        hiding: {
+          reason: hiding.reason,
+          hiddenAt: hiding.hiddenAt.toISOString(),
+          restoredAt: hiding.restoredAt?.toISOString() ?? null,
+        },
+      }
+    : {}),
+});
 
 /**
  * テーマとその全関連データをエクスポートデータ形式に変換する
@@ -343,6 +370,7 @@ export async function buildExportData(
         originalSnippets: p.originalSnippets,
         sourceMetadata: p.sourceMetadata,
         version: p.version,
+        ...toExportOpinionVisibility(p),
         ...(p.originOpinion
           ? {
               originOpinion: {
@@ -374,6 +402,7 @@ export async function buildExportData(
         originalSnippets: s.originalSnippets,
         sourceMetadata: s.sourceMetadata,
         version: s.version,
+        ...toExportOpinionVisibility(s),
         ...(s.originOpinion
           ? {
               originOpinion: {
@@ -573,6 +602,8 @@ export async function buildExportData(
           ),
           introduction: re.introduction,
           issues: re.issues,
+          sourceProblemIds: toExportIdArray(re.sourceProblemIds),
+          sourceSolutionIds: toExportIdArray(re.sourceSolutionIds),
           version: re.version,
           createdAt: re.createdAt.toISOString(),
           updatedAt: re.updatedAt.toISOString(),

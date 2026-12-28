@@ -8,10 +8,15 @@
  *     公開中のセットを作ったときの記録に戻る
  *   - クラスタごとに、作った論点の文・見出し・状態を添える。見出しは管理画面でまとまりの表題に使う。論点にしなかったクラスタ（none）と、
  *     作ったが破棄された論点のクラスタ（deleted）を区別する。状態を持たない既存の論点は公開中として扱う
- *   - 意見の点には、座標・クラスタ・課題文の最初の1文を返す。課題の ID は返さない
+ *   - 意見の点には、座標・クラスタ・課題文の最初の1文・公開の状態を返す。課題の ID は返さない。
+ *     非公開にした課題（Issue #512）も、管理者だけが見る図なので文を返し、画面で区別できるようにする
  *   - クラスタごとに、立場の判定の結果（論点の形・争点・立場ごとの意見の件数）を添える（issue #277）。
  *     意見ごとの立場と ID は返さない。論点の候補にならなかったクラスタと、立場の判定を加える前の記録では null
  */
+import {
+  type OpinionVisibility,
+  resolveOpinionVisibility,
+} from "../constants/opinionVisibility.js";
 import type { QuestionStatus } from "../constants/questionStatuses.js";
 import Problem from "../models/Problem.js";
 import QuestionClusterMap from "../models/QuestionClusterMap.js";
@@ -60,8 +65,16 @@ interface ClusterMapView {
     /** 立場の判定の結果。論点の候補にならなかったクラスタ・判定を加える前の記録では null */
     stance: ClusterStanceView | null;
   }[];
-  /** text は課題文の最初の1文。削除された課題では null */
-  points: { x: number; y: number; label: number; text: string | null }[];
+  /**
+   * text は課題文の最初の1文、visibility は課題の公開の状態（Issue #512）。どちらも、削除された課題では null
+   */
+  points: {
+    x: number;
+    y: number;
+    label: number;
+    text: string | null;
+    visibility: OpinionVisibility | null;
+  }[];
 }
 
 type ClusterMapResult =
@@ -119,7 +132,7 @@ export const getLatestClusterMap = async (
     };
   };
 
-  const textByProblemId = await readFirstSentences(
+  const problemById = await readProblems(
     map.points.map((point) => point.problemId)
   );
 
@@ -136,12 +149,16 @@ export const getLatestClusterMap = async (
         question: toQuestionView(cluster.questionId),
         stance: cluster.stance ? toStanceView(cluster.stance) : null,
       })),
-      points: map.points.map((point) => ({
-        x: point.x,
-        y: point.y,
-        label: point.label,
-        text: textByProblemId.get(String(point.problemId)) ?? null,
-      })),
+      points: map.points.map((point) => {
+        const problem = problemById.get(String(point.problemId));
+        return {
+          x: point.x,
+          y: point.y,
+          label: point.label,
+          text: problem?.text ?? null,
+          visibility: problem?.visibility ?? null,
+        };
+      }),
     },
   };
 };
@@ -161,17 +178,20 @@ const toStanceView = (
   };
 };
 
-/** 課題 ID → 課題文の最初の1文（削除された課題はエントリを持たない） */
-const readFirstSentences = async (
+/** 課題 ID → 課題文の最初の1文と公開の状態（削除された課題はエントリを持たない） */
+const readProblems = async (
   problemIds: IQuestionClusterMap["points"][number]["problemId"][]
-): Promise<Map<string, string>> => {
+): Promise<Map<string, { text: string; visibility: OpinionVisibility }>> => {
   const problems = await Problem.find({ _id: { $in: problemIds } })
-    .select("statement")
+    .select("statement visibility")
     .lean();
   return new Map(
     problems.map((problem) => [
       String(problem._id),
-      firstSentence(problem.statement),
+      {
+        text: firstSentence(problem.statement),
+        visibility: resolveOpinionVisibility(problem.visibility),
+      },
     ])
   );
 };

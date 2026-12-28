@@ -77,6 +77,7 @@ curl -X POST http://localhost:3000/api/auth/initialize \
 - テーマの作成
 - テーマの編集
 - テーマの削除
+- 意見（課題・解決策）の確認と、1件ずつの非公開・元に戻す操作
 
 ### その他の機能
 

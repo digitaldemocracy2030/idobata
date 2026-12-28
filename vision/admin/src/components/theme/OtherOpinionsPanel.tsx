@@ -14,6 +14,8 @@ import { Button } from "../ui/button";
 
 interface OtherOpinionsPanelProps {
   themeId: string;
+  /** 変えると、要約を読み直す（意見を非公開にした・元に戻したとき。Issue #512） */
+  opinionsVersion?: number;
 }
 
 /**
@@ -49,7 +51,7 @@ const renderResult = (loadState: LoadState) => {
         // 材料の意見が無かった場合など
         return (
           <p className="text-muted-foreground">
-            まとめて表示できる意見はありませんでした。
+            表示できる要約はありません。まとめられる意見が無かったか、要約の材料の意見を非公開にしています。
           </p>
         );
       }
@@ -77,7 +79,10 @@ const renderResult = (loadState: LoadState) => {
   }
 };
 
-const OtherOpinionsPanel = ({ themeId }: OtherOpinionsPanelProps) => {
+const OtherOpinionsPanel = ({
+  themeId,
+  opinionsVersion = 0,
+}: OtherOpinionsPanelProps) => {
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
   const [isGenerating, setIsGenerating] = useState(false);
   const [generateMessage, setGenerateMessage] = useState<string | null>(null);
@@ -100,9 +105,10 @@ const OtherOpinionsPanel = ({ themeId }: OtherOpinionsPanelProps) => {
     );
   }, [themeId]);
 
+  // opinionsVersion は、変わったら読み直すための合図
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, opinionsVersion]);
 
   /** 生成を起動する（結果は再読み込みで確かめる） */
   const handleGenerate = async () => {
@@ -133,7 +139,7 @@ const OtherOpinionsPanel = ({ themeId }: OtherOpinionsPanelProps) => {
     <div>
       <h2 className="text-xl font-bold mb-2">その他の意見</h2>
       <p className="text-sm text-muted-foreground mb-4">
-        重要論点に拾われなかった意見を、趣旨の近いものごとに要約します。重要論点を生成した後に実行してください。
+        重要論点に拾われなかった意見を、趣旨の近いものごとに要約します。重要論点を生成した後に実行してください。非公開にした意見を材料にした要約は、作り直すまで、この画面にも参加者の画面にも出ません。
       </p>
 
       <div className="flex space-x-4 mb-4">
