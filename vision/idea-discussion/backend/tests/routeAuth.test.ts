@@ -92,6 +92,37 @@ const ADMIN_READS = new Set<string>([
 ]);
 
 /**
+ * ログインしていなくても読める API
+ *
+ * 新しい API を足して落ちたら、意見の文・ID か、意見から作ったものを返すかを確かめる。返すなら、非公開の意見
+ * （Issue #512）を除き、tests/integration/opinionHiding.property.test.ts の readAll にも足す。
+ */
+const PUBLIC_READS = new Set<string>([
+  // 意見に関わるもの（readAll が読む）
+  "GET /api/themes",
+  "GET /api/themes/:themeId",
+  "GET /api/themes/:themeId/detail",
+  "GET /api/themes/:themeId/questions",
+  "GET /api/themes/:themeId/questions/:questionId/details",
+  "GET /api/themes/:themeId/questions/:questionId/visual-report",
+  "GET /api/themes/:themeId/problems",
+  "GET /api/themes/:themeId/solutions",
+  "GET /api/themes/:themeId/chat/thread",
+  "GET /api/themes/:themeId/chat/thread-by-question",
+  "GET /api/themes/:themeId/chat/threads/:threadId/extractions",
+  "GET /api/themes/:themeId/chat/threads/:threadId/messages",
+  "GET /api/top-page-data",
+  // 意見の文も、意見から作ったものも返さないもの
+  "GET /api/auth/setup-status",
+  "GET /api/likes/:targetType/:targetId",
+  "GET /api/site-config",
+  "GET /api/themes/:themeId/reference-documents",
+  "GET /api/themes/:themeId/reference-documents/:documentId",
+  "GET /api/transparency/pipeline-stages",
+  "GET /api/users/:userId",
+]);
+
+/**
  * 認証（protect）より前に通ってよい関数の名前
  *
  * 本体の処理が認証より前に置かれると、認証のない要求でも本体が動いてしまう。
@@ -177,6 +208,13 @@ describe("ルートの認証", () => {
       ).toEqual([]);
     }
   );
+
+  it("ログインせずに読める API は、PUBLIC_READS に書いたものだけであること", () => {
+    const publicReads = routes
+      .filter((r) => !isWrite(r.key) && !r.handles.includes(protect))
+      .map((r) => r.key);
+    expect(publicReads.sort()).toEqual([...PUBLIC_READS].sort());
+  });
 
   it("PUBLIC_WRITES と ADMIN_READS には、実在するルートだけを書くこと", () => {
     const keys = new Set(routes.map((r) => r.key));
