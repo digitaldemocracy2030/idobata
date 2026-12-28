@@ -7,6 +7,8 @@
  *         スレッドIDを手がかりに会話へアクセスを試みたりできてしまう
  *       - visibility・hiding は、管理者が非公開にした記録（日時・管理者を含む。Issue #512）。
  *         元に戻した意見や、書き手本人に返す意見から、記録が見えないようにする
+ *       - sourceMetadata は、取り込んだデータの出所の URL などを持ち、投稿者が分かることがある。
+ *         originalSnippets は、元の発言の断片を入れる項目。どちらも画面では使っていない
  *       - originOpinion は、非公開にした意見の ID を指していることがある（Issue #512）。画面では使っていない
  * 注意: サーバー内部（抽出処理・エクスポート）はドキュメントのプロパティを直接読むため影響しない。
  *       .lean() で取得したプレーンオブジェクトは toJSON を通らないため、omitInternalOpinionFields を直接使うこと。
@@ -18,6 +20,8 @@ interface InternalOpinionFields {
   visibility?: unknown;
   hiding?: unknown;
   originOpinion?: unknown;
+  originalSnippets?: unknown;
+  sourceMetadata?: unknown;
 }
 
 /**
@@ -34,6 +38,8 @@ export const omitInternalOpinionFields = <T extends InternalOpinionFields>(
     visibility: _visibility,
     hiding: _hiding,
     originOpinion: _originOpinion,
+    originalSnippets: _originalSnippets,
+    sourceMetadata: _sourceMetadata,
     ...rest
   } = item;
   return rest;
