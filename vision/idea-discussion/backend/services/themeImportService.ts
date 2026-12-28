@@ -21,6 +21,7 @@
 
 import { Types } from "mongoose";
 import { type Result, err, ok } from "neverthrow";
+import { resolveOpinionVisibility } from "../constants/opinionVisibility.js";
 import { resolveQuestionStatus } from "../constants/questionStatuses.js";
 import ChatThread from "../models/ChatThread.js";
 import DebateAnalysis from "../models/DebateAnalysis.js";
@@ -39,6 +40,7 @@ import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
 import {
+  type ExportProblem,
   ExportValidationError,
   type ThemeExportData,
 } from "../types/themeExport.js";
@@ -131,6 +133,29 @@ async function cleanupPartialImport(
     ThemeDocument.deleteMany({ themeId }),
   ]);
 }
+
+/**
+ * 書き出した課題・解決策の公開の状態と、非公開にした記録（Issue #512）を、DB に入れる形にする
+ *
+ * 注意: 非公開の意見は、取り込んだ先でも非公開のままにする。状態の無い古いファイルの意見は公開にする。
+ */
+const toImportedOpinionVisibility = ({
+  visibility,
+  hiding,
+}: Pick<ExportProblem, "visibility" | "hiding">) => ({
+  visibility: resolveOpinionVisibility(visibility),
+  ...(hiding
+    ? {
+        hiding: {
+          reason: hiding.reason,
+          hiddenAt: new Date(hiding.hiddenAt),
+          ...(hiding.restoredAt
+            ? { restoredAt: new Date(hiding.restoredAt) }
+            : {}),
+        },
+      }
+    : {}),
+});
 
 /**
  * テーマデータをインポートして新しいテーマを作成する
@@ -359,6 +384,7 @@ export async function importThemeData(
           originalSnippets: p.originalSnippets,
           sourceMetadata: p.sourceMetadata,
           version: p.version,
+          ...toImportedOpinionVisibility(p),
           ...(p.originOpinion
             ? {
                 originOpinion: {
@@ -391,6 +417,7 @@ export async function importThemeData(
           originalSnippets: s.originalSnippets,
           sourceMetadata: s.sourceMetadata,
           version: s.version,
+          ...toImportedOpinionVisibility(s),
           ...(s.originOpinion
             ? {
                 originOpinion: {
@@ -590,6 +617,8 @@ export async function importThemeData(
           ),
           introduction: re.introduction,
           issues: re.issues,
+          sourceProblemIds: resolveIdArray(re.sourceProblemIds ?? []),
+          sourceSolutionIds: resolveIdArray(re.sourceSolutionIds ?? []),
           version: re.version,
           createdAt: new Date(re.createdAt),
           updatedAt: new Date(re.updatedAt),
@@ -628,6 +657,7 @@ export async function importThemeData(
             summary: group.summary,
             problemIds: resolveIdArray(group.problemIds),
           })),
+          ...(oo.recordsAllSources === true ? { recordsAllSources: true } : {}),
           version: oo.version,
           createdAt: new Date(oo.createdAt),
           updatedAt: new Date(oo.updatedAt),

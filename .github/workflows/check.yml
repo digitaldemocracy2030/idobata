@@ -1,15 +1,73 @@
 name: check
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # merge queue に入ったとき、最新の main と合わせた形で走らせる
+  merge_group:
 
+permissions:
+  contents: read
+
+# 同じ PR に続けて push したら、古い方は止める（main と merge queue は止めない）
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# 3 つのジョブは、main に merge するための必須のチェック。名前を変えるときは、
+# リポジトリの設定（Rules）の必須のチェックも一緒に変える。paths で絞らないこと
+# （走らなかったチェックは待ったままになり、merge できなくなる）
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
+          cache: npm
       - run: npm ci
       - name: check
         run: npm run check
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: vision/python-service
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: vision/python-service/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest
+
+  # 本番用の compose を起動し、会を開く人と参加者のいつもの手順を画面で通す（e2e/README.md）
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run e2e
+      # 前の版で作ったデータを、今の版で開いて使えること（e2e/README.md の「更新テスト」）
+      - run: npm run e2e:upgrade
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7

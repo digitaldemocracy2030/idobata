@@ -21,10 +21,18 @@ vi.mock("../models/SharpQuestion.js", () => ({
   },
 }));
 vi.mock("../models/Problem.js", () => ({
-  default: { find: vi.fn(), findById: vi.fn() },
+  default: {
+    find: vi.fn(),
+    findById: vi.fn(),
+    exists: vi.fn(async (filter: { _id: unknown }) => ({ _id: filter._id })),
+  },
 }));
 vi.mock("../models/Solution.js", () => ({
-  default: { find: vi.fn(), findById: vi.fn() },
+  default: {
+    find: vi.fn(),
+    findById: vi.fn(),
+    exists: vi.fn(async (filter: { _id: unknown }) => ({ _id: filter._id })),
+  },
 }));
 vi.mock("../models/QuestionLink.js", () => ({
   default: { findOneAndUpdate: vi.fn(), deleteOne: vi.fn() },

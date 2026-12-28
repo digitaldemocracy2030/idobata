@@ -44,6 +44,7 @@ import {
   isOwnOpinion,
   parseOpinionOrigin,
 } from "../services/opinionOrigin.js";
+import { findOpinionIdsNotShown } from "../services/opinionVisibilityService.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { buildReferenceDocumentsContext } from "../services/themeDocumentContext.js";
 import type { IChatThread } from "../types/index.js";
@@ -302,10 +303,11 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
     }
 
     // Add user message to the thread
+    const messageSentAt = new Date();
     chatThread.messages.push({
       role: "user",
       content: message,
-      timestamp: new Date(),
+      timestamp: messageSentAt,
       ...(origin
         ? {
             origin: {
@@ -319,6 +321,8 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
 
     // --- Fetch Reference Opinions (Sharp Questions and related Problems/Solutions) ---
     let referenceOpinions = "";
+    // 非公開にした意見（Issue #512）は AI に渡さない。件数の上限の枠も使わないよう、紐付けを読む条件で除く
+    const opinionIdsNotShown = await findOpinionIdsNotShown([themeId]);
 
     if (
       context === "question" &&
@@ -347,6 +351,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
               $match: {
                 questionId: question._id,
                 linkedItemType: "problem",
+                linkedItemId: { $nin: opinionIdsNotShown },
                 linkType: "prompts_question",
                 ...relevantQuestionLinkCondition,
               },
@@ -402,6 +407,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
               $match: {
                 questionId: question._id,
                 linkedItemType: "solution",
+                linkedItemId: { $nin: opinionIdsNotShown },
                 linkType: "answers_question",
                 ...relevantQuestionLinkCondition,
               },
@@ -482,6 +488,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
                 $match: {
                   questionId: question._id,
                   linkedItemType: "problem",
+                  linkedItemId: { $nin: opinionIdsNotShown },
                   linkType: "prompts_question",
                   ...relevantQuestionLinkCondition,
                 },
@@ -535,6 +542,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
                 $match: {
                   questionId: question._id,
                   linkedItemType: "solution",
+                  linkedItemId: { $nin: opinionIdsNotShown },
                   linkType: "answers_question",
                   ...relevantQuestionLinkCondition,
                 },
@@ -712,6 +720,7 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
           content: undefined,
           metadata: {},
           themeId: themeId,
+          messageSentAt,
         },
       };
 

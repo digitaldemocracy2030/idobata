@@ -12,11 +12,14 @@ import type {
   DraftQuestionsDiscardResponse,
   DraftQuestionsPublicationResponse,
   EmergencyUpdatePipelineConfigPayload,
+  HiddenOpinionResult,
   InitializeAdminResponse,
   ListProviderModelsPayload,
   LoginCredentials,
   LoginResponse,
   OpenRouterUsage,
+  Opinion,
+  OpinionHidingReason,
   OpinionReactionSummary,
   OtherOpinions,
   PipelineStageDefault,
@@ -535,6 +538,41 @@ export class ApiClient {
       `/themes/${themeId}/opinion-reactions`
     );
     return result.map((response) => response.opinions);
+  }
+
+  /** テーマのすべての意見（課題・解決策）を、非公開のものも含めて新しい順に取得する（管理者用、Issue #512） */
+  async getOpinions(themeId: string): Promise<ApiResult<Opinion[]>> {
+    const result = await this.request<{ opinions: Opinion[] }>(
+      `/themes/${themeId}/opinions`
+    );
+    return result.map((response) => response.opinions);
+  }
+
+  /**
+   * 意見を1件だけ非公開にする（管理者用、Issue #512）。すでに非公開のときは 409
+   *
+   * @returns 更新後の意見と、作り直しが要る生成物
+   */
+  async hideOpinion(
+    themeId: string,
+    opinion: Pick<Opinion, "_id" | "type">,
+    reason: OpinionHidingReason
+  ): Promise<ApiResult<HiddenOpinionResult>> {
+    return this.request<HiddenOpinionResult>(
+      `/themes/${themeId}/opinions/${opinion.type}/${opinion._id}/hide`,
+      { method: "POST", body: JSON.stringify({ reason }) }
+    );
+  }
+
+  /** 非公開にした意見を1件だけ元に戻す（管理者用、Issue #512）。非公開でないときは 409 */
+  async restoreOpinion(
+    themeId: string,
+    opinion: Pick<Opinion, "_id" | "type">
+  ): Promise<ApiResult<Opinion>> {
+    return this.request<Opinion>(
+      `/themes/${themeId}/opinions/${opinion.type}/${opinion._id}/restore`,
+      { method: "POST" }
+    );
   }
 
   /** テーマの「その他の意見」の生成を起動する（生成は非同期に行われる） */

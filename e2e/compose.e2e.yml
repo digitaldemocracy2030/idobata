@@ -1,0 +1,64 @@
+# E2E テストのときだけ、本番用の compose（deploy/vision/compose.yml）に重ねる設定。
+# 違いは、環境変数を .env から読まないことと、LLM の代わりに偽の LLM を立てることだけ
+name: idobata-e2e
+
+services:
+  mongo:
+    restart: "no"
+
+  idea-backend:
+    restart: "no"
+    env_file: !reset []
+    environment: &env
+      # テスト専用の値。使い捨ての環境でしか使わない
+      SYSTEM_CONFIG_ENCRYPTION_KEY: ZTJlLXRlc3Qtb25seS1rZXktMzItYnl0ZXMtbG9uZyE=
+      JWT_SECRET: e2e-test-only-jwt-secret
+      JWT_EXPIRES_IN: 1d
+      ADMIN_BOOTSTRAP_TOKEN: e2e-bootstrap-token
+      PYTHON_SERVICE_API_KEY: e2e-python-service-key
+      PYTHON_SERVICE_URL: http://python-service:8000
+    healthcheck: # up --wait で、DB につながって答えられるまで待つ
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/site-config"]
+      interval: 2s
+      retries: 60
+
+  web:
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      interval: 2s
+      retries: 60
+    ports: !override
+      - "127.0.0.1:${E2E_FRONTEND_PORT:-18580}:8080"
+      - "127.0.0.1:${E2E_ADMIN_PORT:-18581}:8081"
+
+  python-service:
+    profiles: !reset []
+    restart: "no"
+    env_file: !reset []
+    environment:
+      <<: *env
+      # umap を初めて読み込むときのコンパイル（1 分ほど）の結果を、テストの環境の間で使い回す
+      NUMBA_CACHE_DIR: /numba-cache
+    volumes:
+      - numba_cache:/numba-cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000))"]
+      interval: 2s
+      retries: 60
+
+  fake-llm:
+    image: node:24-alpine
+    command: ["node", "/fake-llm.mjs"]
+    volumes:
+      # 相対パスは、最初に渡す deploy/vision/compose.yml のディレクトリから数える
+      - ../../e2e/fake-llm.mjs:/fake-llm.mjs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/v1/models"]
+      interval: 2s
+      retries: 60
+
+volumes:
+  numba_cache:
+    external: true # run.sh が作る
+    name: idobata-e2e-numba-cache

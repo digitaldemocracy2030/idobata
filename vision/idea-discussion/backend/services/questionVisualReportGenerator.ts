@@ -12,6 +12,7 @@ import {
   SUMMARY_GROUNDING_RULE,
   VISUAL_QUOTE_RULE,
 } from "../constants/defaultPrompts.js";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { getPipelineStageById } from "../constants/pipelineStages.js";
 import { relevantQuestionLinkCondition } from "../constants/questionLinkRelevance.js";
 import Problem from "../models/Problem.js";
@@ -75,8 +76,15 @@ export async function generateQuestionVisualReport(questionId: string) {
     const problemIds = problemLinks.map((link) => link.linkedItemId);
     const solutionIds = solutionLinks.map((link) => link.linkedItemId);
 
-    const problems = await Problem.find({ _id: { $in: problemIds } });
-    const solutions = await Solution.find({ _id: { $in: solutionIds } });
+    // 非公開にした意見（Issue #512）は材料にしない
+    const problems = await Problem.find({
+      _id: { $in: problemIds },
+      ...shownOpinionCondition,
+    });
+    const solutions = await Solution.find({
+      _id: { $in: solutionIds },
+      ...shownOpinionCondition,
+    });
 
     const sortedProblems = problemIds
       .map((id) => problems.find((p) => String(p._id) === id.toString()))
@@ -166,8 +174,9 @@ ${markdownContent}
       questionId: question._id,
       questionText: question.questionText,
       overallAnalysis,
-      sourceProblemIds: problemIds,
-      sourceSolutionIds: solutionIds,
+      // 実際に材料にした意見だけを記録する。後で非公開にされたら、この版を参加者に見せない（Issue #512）
+      sourceProblemIds: problems.map((problem) => problem._id),
+      sourceSolutionIds: solutions.map((solution) => solution._id),
       version: nextVersion, // Use the calculated next version
     });
 

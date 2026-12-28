@@ -15,7 +15,9 @@ import {
   EXTRACTION_ASSISTANT_STATEMENT_RULE,
   EXTRACTION_GROUNDING_RULE,
   IMPORT_EXTRACTION_GROUNDING_RULE,
+  buildExtractionThemeScopeRule,
 } from "../constants/defaultPrompts.js";
+import { notShownOpinionCondition } from "../constants/opinionVisibility.js";
 import ChatThread from "../models/ChatThread.js";
 import ImportedItem from "../models/ImportedItem.js";
 import Problem from "../models/Problem.js";
@@ -24,7 +26,7 @@ import { callLLM } from "../services/llmService.js";
 import { findActiveOrigin } from "../services/opinionOrigin.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { emitNewExtraction } from "../services/socketService.js";
-import type { IOpinionOriginRef } from "../types/index.js";
+import type { IChatMessage, IOpinionOriginRef } from "../types/index.js";
 import { linkItemToQuestions } from "./linkingWorker.js";
 
 /** 抽出アイテムの型（additions 配列の要素） */
@@ -58,6 +60,8 @@ interface ExtractionJobData {
   content?: string;
   metadata?: object;
   themeId?: string;
+  /** 会話の抽出で、新しい意見を探す発言の送信時刻。無ければ、読んだ時点で最後の発言から探す */
+  messageSentAt?: Date;
 }
 
 /**
@@ -70,6 +74,7 @@ interface ExtractionJobData {
  * @param sourceType - 抽出元の種別（"chat" またはインポート種別）
  * @param data - 会話履歴・既存項目・入力テキスト
  * @param guidelines - パイプライン設定で解決済みの指針（空文字は不可）
+ * @param theme - エスケープ済みの、テーマの題名と説明（チャットだけで使う。無ければテーマのルールを加えない）
  * @throws 指針が空の場合
  */
 function buildExtractionPrompt(
@@ -80,7 +85,8 @@ function buildExtractionPrompt(
     existingSolutions?: Array<{ _id: unknown; statement: string }>;
     content?: string;
   },
-  guidelines: string
+  guidelines: string,
+  theme?: { title: string; description: string }
 ): Array<{ role: "user" | "assistant" | "system"; content: string }> {
   if (!guidelines.trim()) {
     throw new Error(
@@ -177,6 +183,7 @@ Rules:
 - **重要**: 情報が不足している場合は、無理に問題や解決策を生成しないでください。良質なstatementを作成するための十分な情報がない場合は、空の配列を返してください。不確かな推測や曖昧な表現は避け、明確に表現できる場合のみ抽出してください。
 ${EXTRACTION_ASSISTANT_STATEMENT_RULE}
 ${EXTRACTION_GROUNDING_RULE}
+${theme ? buildExtractionThemeScopeRule(theme) : ""}
 
 Output Format: Respond ONLY in JSON format with the following structure:
 {
@@ -302,10 +309,60 @@ async function saveAndLinkItem(
   return null;
 }
 
-// Main processing function called by the job queue worker
+/** 会話ごとの、最後に始めた（または順番を待っている）抽出 */
+const lastChatExtractions = new Map<string, Promise<void>>();
+
+/**
+ * 課題・解決策を抽出する。同じ会話の抽出は、呼ばれた順に 1 つずつ行う
+ *
+ * 目的: 参加者が続けて発言すると、前の抽出が LLM の応答を待つ間に、次の抽出が始まる。前の抽出の結果が
+ *       まだ会話に記録されておらず、「抽出済み」として渡せないため、前の発言の続きや言い直しから、同じ意見が
+ *       もう 1 つできる。片方を非公開にしても（Issue #512）、もう片方が残る。
+ * 注意: 待つ抽出を 1 つにまとめない。1 回の抽出が新しい意見を探すのは 1 つの発言だけなので、間の発言の意見が抜ける。
+ *       1 つのサーバーのプロセスの中だけで効く。複数のプロセスで動かす場合は、DB などでの排他が要る。
+ */
 async function processExtraction(job: {
   data: ExtractionJobData;
 }): Promise<void> {
+  if (job.data.sourceType !== "chat") {
+    return runExtraction(job);
+  }
+  const threadId = job.data.sourceOriginId;
+  const previous = lastChatExtractions.get(threadId) ?? Promise.resolve();
+  const extraction = previous.then(() => runExtraction(job));
+  // runExtraction は失敗しても例外を投げないが、投げても次の抽出を止めない
+  const settled = extraction.catch(() => undefined);
+  lastChatExtractions.set(threadId, settled);
+  await settled;
+  if (lastChatExtractions.get(threadId) === settled) {
+    lastChatExtractions.delete(threadId);
+  }
+  return extraction;
+}
+
+/**
+ * 会話のうち、指定した発言と、それへの AI の返事までを返す
+ *
+ * 目的: 順番を待つ間に次の発言が届いても、この抽出が担当する発言を「最新の発言」として LLM に渡す。
+ * @param sentAt 担当する発言の送信時刻。無い・見つからない場合は、会話の全体を返す
+ */
+function takeUntilMessage(
+  messages: IChatMessage[],
+  sentAt: Date | undefined
+): IChatMessage[] {
+  const target = messages.findIndex(
+    ({ role, timestamp }) =>
+      role === "user" && timestamp?.getTime() === sentAt?.getTime()
+  );
+  if (sentAt === undefined || target < 0) return messages;
+  const next = messages.findIndex(
+    ({ role }, index) => index > target && role === "user"
+  );
+  return next < 0 ? messages : messages.slice(0, next);
+}
+
+/** 抽出を 1 回行う */
+async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
   const { sourceType, sourceOriginId } = job.data;
   console.log(
     `[ExtractionWorker] Starting extraction for ${sourceType}: ${sourceOriginId}`
@@ -325,15 +382,42 @@ async function processExtraction(job: {
         return;
       }
 
+      const messages = takeUntilMessage(
+        thread.messages,
+        job.data.messageSentAt
+      );
       const existingProblemIds = thread.extractedProblemIds || [];
       const existingSolutionIds = thread.extractedSolutionIds || [];
 
+      // 非公開にした意見（Issue #512）も、ここでは除かない。抽出は会話の全体を毎回読み直すため、
+      // 「抽出済み」として見せないと、同じ文が新しい公開の意見としてもう一度抽出されてしまう。
+      // LLM が更新しても公開の状態は変わらず、参加者への通知も linkItemToQuestions が送らない
       const [existingProblems, existingSolutions] = await Promise.all([
         Problem.find({ _id: { $in: existingProblemIds } }),
         Solution.find({ _id: { $in: existingSolutionIds } }),
       ]);
 
-      const activeOrigin = findActiveOrigin(thread.messages);
+      // このスレッドで直した自分の意見のうち非公開のものは、別のスレッドから抽出したもので、いまの起点で
+      // なくなっていても、上と同じ理由で「抽出済み」に加える（Issue #512）
+      const amendedIds = thread.messages.flatMap(({ role, origin }) =>
+        role === "user" && origin?.reaction === "amend" ? [origin.id] : []
+      );
+      if (amendedIds.length > 0) {
+        const condition = {
+          _id: { $in: amendedIds },
+          ...notShownOpinionCondition,
+        };
+        const isNew = (item: { _id: Types.ObjectId }) =>
+          ![...existingProblemIds, ...existingSolutionIds].some(
+            (id) => String(id) === String(item._id)
+          );
+        existingProblems.push(...(await Problem.find(condition)).filter(isNew));
+        existingSolutions.push(
+          ...(await Solution.find(condition)).filter(isNew)
+        );
+      }
+
+      const activeOrigin = findActiveOrigin(messages);
       // 自分の意見を直す・足す対話では、起点の項目を更新できる既存項目に加える（issue #186）。
       // 起点が送信者自身の意見であることは、送信 API で確かめてからスレッドに記録している
       if (
@@ -376,16 +460,23 @@ async function processExtraction(job: {
 
       // 2. Build prompt and call LLM for chat
       // チャット抽出のパイプライン設定（モデル・指針）を解決
-      const { model: chatExtractionModel, prompt: chatExtractionGuidelines } =
-        await resolveStageConfig(thread.themeId.toString(), "extraction_chat");
+      const {
+        model: chatExtractionModel,
+        prompt: chatExtractionGuidelines,
+        theme: extractionTheme,
+      } = await resolveStageConfig(
+        thread.themeId.toString(),
+        "extraction_chat"
+      );
       const extractionPromptMessages = buildExtractionPrompt(
         "chat",
         {
-          messages: thread.messages,
+          messages,
           existingProblems,
           existingSolutions,
         },
-        chatExtractionGuidelines
+        chatExtractionGuidelines,
+        extractionTheme
       );
       const llmResponse = (await callLLM(
         extractionPromptMessages,

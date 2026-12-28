@@ -86,14 +86,19 @@ export function applyTemplateVariables(
  *
  * @param themeId - テーマのMongoose ObjectID文字列
  * @param stageId - パイプラインステージID（pipelineStages.ts 参照）
- * @returns 解決済みのモデルとプロンプト（変数置換済み）
+ * @returns 解決済みのモデルとプロンプト（変数置換済み）。theme は、エスケープ済みのテーマの題名と説明
+ *          （プロンプトの設定に関わらず、コードでテーマを渡す処理が使う。テーマを読めなければ undefined）
  * @throws 接続先が OpenRouter 以外で段のモデルが未登録なら LlmModelNotConfiguredError
  *         （テーマで上書きしていないとき。OpenRouter のモデル ID を黙って送らないため、既定にはしない）
  */
 export async function resolveStageConfig(
   themeId: string,
   stageId: string
-): Promise<{ model: string; prompt: string }> {
+): Promise<{
+  model: string;
+  prompt: string;
+  theme?: { title: string; description: string };
+}> {
   const stageDefaults = getPipelineStageById(stageId);
   if (!stageDefaults) {
     throw new Error(`[PipelineConfigService] Unknown stageId: ${stageId}`);
@@ -103,6 +108,7 @@ export async function resolveStageConfig(
   // テーマの上書きを読む（DB エラーのときは上書きなしとして扱う）
   let themeModel: string | undefined;
   let prompt = defaultPrompt;
+  let themeText: { title: string; description: string } | undefined;
 
   try {
     const theme = await Theme.findById(themeId);
@@ -119,7 +125,12 @@ export async function resolveStageConfig(
       }
 
       // プロンプトテンプレート変数をテーマの実値で置換する
-      prompt = applyTemplateVariables(prompt, buildTemplateVariables(theme));
+      const variables = buildTemplateVariables(theme);
+      prompt = applyTemplateVariables(prompt, variables);
+      themeText = {
+        title: variables.theme_title,
+        description: variables.theme_description,
+      };
     }
   } catch (error) {
     console.error(
@@ -149,5 +160,5 @@ export async function resolveStageConfig(
     );
   }
 
-  return { model, prompt };
+  return { model, prompt, ...(themeText && { theme: themeText }) };
 }

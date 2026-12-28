@@ -17,6 +17,7 @@ import {
   type LikeTargetType,
   parseLikeTargetType,
 } from "../constants/likeTargetTypes.js";
+import { shownOpinionCondition } from "../constants/opinionVisibility.js";
 import { isActiveQuestion } from "../constants/questionStatuses.js";
 import {
   isAcceptingParticipation,
@@ -81,8 +82,15 @@ const likeTargetThemeFinders = {
       .lean();
     return question && isActiveQuestion(question) ? question : null;
   },
-  problem: (id: string) => Problem.findById(id).select("themeId").lean(),
-  solution: (id: string) => Solution.findById(id).select("themeId").lean(),
+  // 非公開にした意見（Issue #512）も、存在しない対象と同じく扱う
+  problem: (id: string) =>
+    Problem.findOne({ _id: id, ...shownOpinionCondition })
+      .select("themeId")
+      .lean(),
+  solution: (id: string) =>
+    Solution.findOne({ _id: id, ...shownOpinionCondition })
+      .select("themeId")
+      .lean(),
 } as const satisfies Record<LikeTargetType, unknown>;
 
 /**

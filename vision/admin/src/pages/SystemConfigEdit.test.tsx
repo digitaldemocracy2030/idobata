@@ -1242,7 +1242,8 @@ describe("OpenRouter API の利用状況", () => {
 
     renderPage();
     await screen.findByRole("region", usageRegion);
-    expect(apiClient.getUsage).toHaveBeenCalledTimes(1);
+    // 利用額は、カードが出た後の useEffect で取りに行く。出た直後は、まだ呼ばれていないことがある
+    await vi.waitFor(() => expect(apiClient.getUsage).toHaveBeenCalledTimes(1));
 
     await user.click(
       screen.getByRole("button", { name: "LLM の API キーを再設定" })

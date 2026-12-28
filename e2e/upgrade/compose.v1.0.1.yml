@@ -1,0 +1,15 @@
+# v1.0 の環境の .env にあたる設定。v1.0 は LLM の接続先を環境変数で決めていて、
+# 今の版は起動したときに 1 回だけ、これをシステム設定に取り込む（llmEnvImport.ts）
+services:
+  idea-backend:
+    environment:
+      # プロフィール画像の URL に使う、利用者画面の公開 URL
+      API_BASE_URL: http://localhost:${E2E_FRONTEND_PORT}
+      LLM_BASE_URL: http://fake-llm:8000/v1
+      LLM_API_KEY: fake-key
+      LLM_MODEL: fake-chat
+      LLM_PRO_MODEL: fake-chat
+      LLM_VISUAL_MODEL: fake-chat
+      OPENAI_BASE_URL: http://fake-llm:8000/v1
+      OPENAI_API_KEY: fake-key
+      EMBEDDING_MODEL: fake-embedding

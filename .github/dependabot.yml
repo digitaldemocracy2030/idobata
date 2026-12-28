@@ -1,0 +1,15 @@
+# workflow で使う Action は、commit の SHA で固定している（横のコメントが版）。
+# 固定すると更新が自動では入らないので、Dependabot に PR で届けてもらう。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # 問題のある版が取り下げられるまでの間に取り込まないよう、公開から日を置く
+    cooldown:
+      default-days: 7
+    # 1 回分の更新を 1 つの PR にまとめる
+    groups:
+      github-actions:
+        patterns: ["*"]
