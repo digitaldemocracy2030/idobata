@@ -844,6 +844,28 @@ describe("AI への入力に含まれないこと", () => {
     expect(await leakingApis()).toEqual([]);
   });
 
+  it.each(["problem", "solution"] as const)(
+    "作った後に %s だけを非公開にしても、それを材料にしたまとめをどれも見せない",
+    async (type) => {
+      await generateDebateAnalysisTask(questionId);
+      await generateReportExample(questionId);
+      await generateVisualReport(questionId);
+      expect((await readQuestionDetails()).withheldOutputs).toEqual({
+        debate: false,
+        report: false,
+        visual: false,
+      });
+
+      await hide(type, secretIds[type]);
+
+      expect((await readQuestionDetails()).withheldOutputs).toEqual({
+        debate: true,
+        report: true,
+        visual: true,
+      });
+    }
+  );
+
   it("「その他の意見」に使わない", async () => {
     await hideAll();
     await createOpinion("problem", "ベンチが足りない。");
@@ -1196,6 +1218,30 @@ describe("管理者の操作", () => {
     });
   });
 
+  it("一覧には、ほかのテーマの意見を含めない。テーマの ID が不正なら 400、無ければ 404 を返す", async () => {
+    const otherThemeId = await createTheme(app, auth);
+    for (const Model of [Problem, Solution] as mongoose.Model<unknown>[]) {
+      await Model.create({
+        statement: "ほかのテーマの意見",
+        themeId: otherThemeId,
+        sourceOriginId: otherThreadId,
+        sourceType: "chat",
+      });
+    }
+
+    expect((await listOpinions()).body.opinions).toHaveLength(5);
+    const statusOf = async (id: string) =>
+      (
+        await (
+          await api(app)
+        )
+          .get(`/api/themes/${id}/opinions`)
+          .set("Authorization", auth)
+      ).status;
+    expect(await statusOf("不正")).toBe(400);
+    expect(await statusOf(String(new mongoose.Types.ObjectId()))).toBe(404);
+  });
+
   it("課題・解決策の一覧の API は、管理者には非公開のものも状態とともに返す", async () => {
     await hideAll();
     const paths = participantPaths();
@@ -1291,18 +1337,24 @@ describe("管理者の操作", () => {
     expect(again?.hiding?.restoredAt).toBeUndefined();
   });
 
-  it("すでに非公開の意見を非公開にすることも、公開の意見を戻すこともできない（409）", async () => {
-    const id = secretIds.problem;
-    expect((await operate("restore", "problem", id)).status).toBe(409);
-    await hide("problem", id, "defamation");
+  it.each(["problem", "solution"] as const)(
+    "すでに非公開の %s を非公開にすることも、公開のものを戻すこともできない（409）",
+    async (type) => {
+      const id = secretIds[type];
+      const read = async () =>
+        type === "problem"
+          ? await Problem.findById(id).lean()
+          : await Solution.findById(id).lean();
+      expect((await operate("restore", type, id)).status).toBe(409);
+      expect((await read())?.hiding).toBeUndefined();
+      await hide(type, id, "defamation");
 
-    const again = await operate("hide", "problem", id, { reason: "other" });
+      const again = await operate("hide", type, id, { reason: "other" });
 
-    expect(again.status).toBe(409);
-    expect((await Problem.findById(id).lean())?.hiding?.reason).toBe(
-      "defamation"
-    );
-  });
+      expect(again.status).toBe(409);
+      expect((await read())?.hiding?.reason).toBe("defamation");
+    }
+  );
 
   it.each([undefined, "", "個人情報", ["other"], { $ne: null }])(
     "理由が %j なら 400 を返し、非公開にしない",
@@ -1406,6 +1458,23 @@ describe("書き出しと取り込み", () => {
     });
     await restore("problem", secretIds.problem);
     expect(await leakingApis()).toContain("problems");
+  });
+
+  it("元に戻した意見があるテーマも、非公開にした記録と戻した日時を残して取り込める", async () => {
+    await hide("problem", secretIds.problem);
+    await restore("problem", secretIds.problem);
+    const before = await Problem.findById(secretIds.problem).lean().orFail();
+
+    expect((await importTheme(await exportTheme())).status).toBe(201);
+
+    await switchToImported();
+    const imported = await Problem.findById(secretIds.problem).lean().orFail();
+    expect(imported.visibility).toBe("public");
+    expect(imported.hiding).toMatchObject({
+      reason: "personal_info",
+      hiddenAt: before.hiding?.hiddenAt,
+      restoredAt: before.hiding?.restoredAt,
+    });
   });
 
   it("公開の状態が無い以前のファイルは、公開の意見として取り込む", async () => {
