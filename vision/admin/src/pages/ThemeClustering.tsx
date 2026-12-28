@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import type { ChangeEvent, FC, FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import HierarchicalClusterView from "../components/clustering/HierarchicalClusterView"; // Import the new component
+import HiddenOpinionBadge from "../components/theme/HiddenOpinionBadge";
 import SearchableEmbeddingField, {
   pickSearchModel,
 } from "../components/theme/SearchableEmbeddingField";
@@ -339,6 +340,9 @@ const ThemeClustering: FC = () => {
                             {displayItems.map((item: ClusteredItem) => (
                               <div key={item.id} className="p-4">
                                 <p className="text-gray-800 break-words text-sm">
+                                  <HiddenOpinionBadge
+                                    visibility={item.visibility}
+                                  />
                                   {item.text && item.text.length > 150
                                     ? `${item.text.substring(0, 150)}...`
                                     : item.text || "（テキスト情報なし）"}

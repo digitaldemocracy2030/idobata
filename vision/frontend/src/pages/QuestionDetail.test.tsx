@@ -15,6 +15,7 @@
  *       管理者が取り下げた論点（issue #272）のページは読むだけで、取り下げの理由と日付を出し、
  *       チャット・「気になる」・反応のボタンを出さないことも検証する。
  *       「ほかの人の意見」を、折りたたんだ分も含めて Markdown でコピー・保存できることも検証する（issue #217）。
+ *       非公開にした意見をもとに作った資料（Issue #512）は、作り直すまで表示しないことを、「まだ生成されていません」の代わりに出す。
  * 前提: 詳細の取得（useQuestionDetail）・テーマの取得・認証・Socket.IO・チャットの管理はモックする。
  *       参加者の userId は、チャットを作るテストでだけ設定する。
  *       レポートなど、この検証に関係しない子コンポーネントは空の部品に置き換える。
@@ -37,6 +38,16 @@ const mocks = vi.hoisted(() => ({
   saveMarkdownFile: vi.fn(),
   /** チャット（FloatingChat）を描画したか */
   floatingChatRendered: false,
+  /** レポートのカードが最後に受け取った props（カードの題名ごと） */
+  reportCards: {} as Record<
+    string,
+    {
+      emptyTitle?: string;
+      emptyDescription?: string;
+      isEmpty?: boolean;
+      markdown?: string;
+    }
+  >,
   /** 見出し部分が受け取った論点の ID（「気になる」ボタンを出すかを決める） */
   promptQuestionId: undefined as string | undefined,
   /** 見出し部分が受け取った説明の文（論点の文か、伏せた日付と理由） */
@@ -94,7 +105,15 @@ vi.mock("../components/question/DebatePointsContent", () => ({
 }));
 // レポートのカードは、レポートが無いときの見出しだけを描画する
 vi.mock("../components/question/IllustrationReportCard", () => ({
-  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
+  default: (props: {
+    title: string;
+    emptyTitle?: string;
+    emptyDescription?: string;
+    isEmpty?: boolean;
+  }) => {
+    mocks.reportCards[props.title] = props;
+    return <h4>{props.emptyTitle}</h4>;
+  },
 }));
 vi.mock("../components/question/IllustrationSummaryContent", () => ({
   default: () => null,
@@ -103,7 +122,16 @@ vi.mock("../components/question/OpinionSummaryContent", () => ({
   default: () => null,
 }));
 vi.mock("../components/question/ReportCard", () => ({
-  default: (props: { emptyTitle?: string }) => <h4>{props.emptyTitle}</h4>,
+  default: (props: {
+    title: string;
+    emptyTitle?: string;
+    emptyDescription?: string;
+    isEmpty?: boolean;
+    markdown?: string;
+  }) => {
+    mocks.reportCards[props.title] = props;
+    return <h4>{props.emptyTitle}</h4>;
+  },
 }));
 // 見出し部分は、受け取った重要論点の文への反応（onReact）を押せるボタンだけを描画する
 vi.mock("../components/question/ThemePromptSection", () => ({
@@ -600,6 +628,50 @@ describe("QuestionDetail の「すべてダウンロード」", () => {
     renderAndFindDownloadAllButton();
 
     expect(container.textContent).not.toContain("見つかっていません");
+  });
+
+  it("表示を止めた資料では、コピー・保存・印刷をできなくし、作り直すまで表示しないことを出すこと（Issue #512）", () => {
+    // 前提: 論点まとめは表示を止めた。意見まとめは作ってある。イラスト要約はまだ作っていない
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: null,
+      reportExample: {
+        introduction: "会議の時間についての意見です。",
+        issues: [{ title: "会議の長さ", description: "長すぎるという意見" }],
+      },
+      visualReport: null,
+      withheldOutputs: { debate: true, report: false, visual: false },
+    };
+
+    // 作ってある資料が残っていれば、すべてダウンロードは押せる（止めた資料は空のカードとして印刷から外れる）
+    expect(renderAndFindDownloadAllButton().disabled).toBe(false);
+
+    expect(mocks.reportCards.論点まとめ).toMatchObject({
+      isEmpty: true,
+      markdown: undefined,
+      emptyDescription:
+        "管理者が一部の意見を非公開にしたため、作り直すまで表示しません。",
+    });
+    expect(mocks.reportCards.意見まとめ.isEmpty).toBe(false);
+    expect(mocks.reportCards.イラスト要約.isEmpty).toBe(true);
+    expect(mocks.reportCards.イラスト要約.emptyDescription).not.toContain(
+      "非公開"
+    );
+  });
+
+  it("3つの資料すべての表示を止めたら、どれにも理由を出し、「すべてダウンロード」を押せなくすること（Issue #512）", () => {
+    mocks.questionDetail = {
+      ...buildDetail([]),
+      debateData: null,
+      reportExample: null,
+      visualReport: null,
+      withheldOutputs: { debate: true, report: true, visual: true },
+    };
+
+    expect(renderAndFindDownloadAllButton().disabled).toBe(true);
+    expect(
+      [...container.querySelectorAll("h4")].map((title) => title.textContent)
+    ).toEqual(Array(3).fill("表示を止めています"));
   });
 
   it("印刷した資料の冒頭に載せる見出しに、テーマ名と設問を書くこと", () => {

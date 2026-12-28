@@ -226,3 +226,40 @@ describe("socketClient のログイン", () => {
     });
   });
 });
+
+describe("socketClient の opinions-changed（Issue #512）", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  it("意見の公開状態が変わった通知を購読に届け、購読をやめたら届けないこと", async () => {
+    const { socketClient } = await import("./socketClient");
+    const callback = vi.fn();
+    const unsubscribe = socketClient.onOpinionsChanged(callback);
+    const event = { themeId: "650000000000000000000001" };
+
+    fakeSocket.handlers["opinions-changed"](event);
+    expect(callback.mock.calls).toEqual([[event]]);
+
+    unsubscribe();
+    fakeSocket.handlers["opinions-changed"](event);
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it("切れた接続がつながり直したら、購読中のテーマの通知を1回届けること。最初の接続では届けないこと", async () => {
+    const { socketClient } = await import("./socketClient");
+    const callback = vi.fn();
+    socketClient.onOpinionsChanged(callback);
+    socketClient.subscribeToTheme("650000000000000000000001");
+
+    fakeSocket.handlers.connect();
+    expect(callback).not.toHaveBeenCalled();
+
+    fakeSocket.handlers.disconnect();
+    fakeSocket.handlers.connect();
+    expect(callback.mock.calls).toEqual([
+      [{ themeId: "650000000000000000000001" }],
+    ]);
+  });
+});

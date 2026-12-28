@@ -5,6 +5,10 @@ import ThemeDetailTemplate from "../components/theme/ThemeDetailTemplate";
 import { useAuth } from "../contexts/AuthContext";
 import { useMock } from "../contexts/MockContext";
 import { useThemeDetail } from "../hooks/useThemeDetail";
+import {
+  OPINIONS_CHANGED_REFETCH_DELAY_MS,
+  coalesceCalls,
+} from "../lib/coalesceCalls";
 import type { OpinionOrigin } from "../lib/opinionReaction";
 import { ThemeDetailChatManager } from "../services/chatManagers/ThemeDetailChatManager";
 import { socketClient } from "../services/socket/socketClient";
@@ -33,6 +37,7 @@ const ThemeDetail = () => {
     themeDetail: apiThemeDetail,
     isLoading: apiIsLoading,
     error: apiError,
+    refetch: refetchThemeDetail,
   } = useThemeDetail(themeId || "");
 
   const themeDetail = isMockMode ? null : apiThemeDetail;
@@ -41,6 +46,11 @@ const ThemeDetail = () => {
     issues: OpinionItem[];
     solutions: OpinionItem[];
   }>({ issues: [], solutions: [] });
+  /**
+   * Socket.IO で先に受け取り、取得した詳細にまだ含まれていないかもしれない意見の ID。
+   * 詳細を取り直したとき、これに無い意見は残さない（管理者が非公開にした意見を消すため。Issue #512）
+   */
+  const receivedOpinionIdsRef = useRef(new Set<string>());
   const isLoading = isMockMode ? false : apiIsLoading;
   const error = isMockMode ? null : apiError;
 
@@ -143,6 +153,7 @@ const ThemeDetail = () => {
   // レンダーをまたいで安定した参照を維持するためuseCallbackで定義する
   const handleNewExtraction = useCallback((extraction: NewExtractionEvent) => {
     const { type, data, room } = extraction;
+    receivedOpinionIdsRef.current.add(data._id);
     // スレッドのルームは持ち主だけが購読できるため、そこから届いた抽出は自分の発言から抽出されたもの
     const item: OpinionItem = {
       id: data._id,
@@ -207,12 +218,14 @@ const ThemeDetail = () => {
 
   // テーマ切り替え時にopinionsをリセットする
   useEffect(() => {
+    receivedOpinionIdsRef.current.clear();
     setOpinions({ issues: [], solutions: [] });
   }, [themeId]);
 
   // themeDetailの取得データをopinionsにupsertする（id一致時は上書き、未存在時は追加）
   useEffect(() => {
     if (!themeDetail) return;
+    const receivedOpinionIds = new Set(receivedOpinionIdsRef.current);
 
     setOpinions((prev) => {
       // APIデータ（createdAt降順）を先にMapに登録してソート順を維持する
@@ -240,10 +253,11 @@ const ThemeDetail = () => {
 
       // WebSocketで先受けしたアイテム（APIにまだ含まれていないもの）は先頭に追加する
       const prevOnlyIssues = prev.issues.filter(
-        (issue) => !issueMap.has(issue.id)
+        (issue) => receivedOpinionIds.has(issue.id) && !issueMap.has(issue.id)
       );
       const prevOnlySolutions = prev.solutions.filter(
-        (solution) => !solutionMap.has(solution.id)
+        (solution) =>
+          receivedOpinionIds.has(solution.id) && !solutionMap.has(solution.id)
       );
 
       return {
@@ -260,12 +274,27 @@ const ThemeDetail = () => {
     socketClient.subscribeToTheme(themeId);
     const unsubscribeNewExtraction =
       socketClient.onNewExtraction(handleNewExtraction);
+    // 管理者が意見を非公開にした・公開に戻したら、詳細を取り直す（Issue #512）
+    const refetch = coalesceCalls(
+      refetchThemeDetail,
+      OPINIONS_CHANGED_REFETCH_DELAY_MS
+    );
+    const unsubscribeOpinionsChanged = socketClient.onOpinionsChanged(
+      (event) => {
+        if (event.themeId !== themeId) return;
+        // ここまでに届いた意見は保存済みなので、公開中なら取り直した詳細に含まれる
+        receivedOpinionIdsRef.current.clear();
+        refetch.call();
+      }
+    );
 
     return () => {
+      refetch.cancel();
+      unsubscribeOpinionsChanged();
       unsubscribeNewExtraction();
       socketClient.unsubscribeFromTheme(themeId);
     };
-  }, [themeId, isMockMode, handleNewExtraction]);
+  }, [themeId, isMockMode, handleNewExtraction, refetchThemeDetail]);
 
   /**
    * 「寄せられた意見」への反応から、その意見を起点にテーマ全体のチャットで対話を始める（issue #177）
@@ -335,6 +364,7 @@ const ThemeDetail = () => {
           solutions: opinions.solutions,
           // 管理者が取り下げた論点（issue #272）。テーマが見せない設定なら空配列が届く
           withdrawnQuestions: themeDetail?.withdrawnQuestions ?? [],
+          hiddenOpinions: themeDetail?.hiddenOpinions,
         };
 
     return (

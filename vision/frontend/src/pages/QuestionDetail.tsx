@@ -239,6 +239,14 @@ const QuestionDetail = () => {
         "論点の文とともに、論点から作ったレポートも伏せています。",
     };
 
+    // 非公開にした意見をもとに作った資料は、API が作り直すまで返さない（Issue #512）
+    const withheldOutputs = questionDetail.withheldOutputs;
+    const withheldReportTexts = {
+      emptyTitle: "表示を止めています",
+      emptyDescription:
+        "管理者が一部の意見を非公開にしたため、作り直すまで表示しません。",
+    };
+
     // This is now handled by the separate useEffect above
 
     // 生成されたレポートが未生成（空の状態）かどうか。空のレポートはダウンロードできない
@@ -523,6 +531,7 @@ const QuestionDetail = () => {
               isEmpty={isDebateEmpty}
               emptyDescription="多くの対話が集まると、論点をまとめたレポートが表示されるようになります。"
               {...foundNoDebateTexts}
+              {...(withheldOutputs?.debate && withheldReportTexts)}
               {...redactedReportTexts}
             >
               <DebatePointsContent debateData={questionDetail?.debateData} />
@@ -544,6 +553,7 @@ const QuestionDetail = () => {
               }
               isEmpty={isOpinionEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたレポートが表示されるようになります。"
+              {...(withheldOutputs?.report && withheldReportTexts)}
               {...redactedReportTexts}
             >
               <OpinionSummaryContent
@@ -565,6 +575,7 @@ const QuestionDetail = () => {
               printSubject={questionTitle}
               isEmpty={isIllustrationEmpty}
               emptyDescription="多くの対話が集まると、意見をまとめたイラストが表示されるようになります。"
+              {...(withheldOutputs?.visual && withheldReportTexts)}
               {...redactedReportTexts}
             >
               <IllustrationSummaryContent

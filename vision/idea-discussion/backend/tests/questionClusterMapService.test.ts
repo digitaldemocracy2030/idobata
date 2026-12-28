@@ -217,14 +217,32 @@ describe("getLatestClusterMap", () => {
     ]);
   });
 
-  test("意見の点に課題文の最初の1文を添え、削除された課題の文は null にする。課題の ID は返さない", async () => {
+  test("意見の点に課題文の最初の1文と公開の状態を添え、削除された課題ではどちらも null にする。課題の ID は返さない", async () => {
     const result = await getLatestClusterMap(ids.themeId);
 
     expect(result.kind === "found" && result.map?.points).toEqual([
-      { x: 1, y: 2, label: 0, text: "バスの本数が少なく通院に困る。" },
-      { x: 1.5, y: 2.5, label: 0, text: "夕方の便がなく買い物に行けない。" },
-      { x: -3, y: 0, label: 1, text: "運賃が高く通学の負担が重い。" },
-      { x: 4, y: -2, label: 2, text: null },
+      {
+        x: 1,
+        y: 2,
+        label: 0,
+        text: "バスの本数が少なく通院に困る。",
+        visibility: "public",
+      },
+      {
+        x: 1.5,
+        y: 2.5,
+        label: 0,
+        text: "夕方の便がなく買い物に行けない。",
+        visibility: "public",
+      },
+      {
+        x: -3,
+        y: 0,
+        label: 1,
+        text: "運賃が高く通学の負担が重い。",
+        visibility: "public",
+      },
+      { x: 4, y: -2, label: 2, text: null, visibility: null },
     ]);
   });
 

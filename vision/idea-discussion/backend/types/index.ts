@@ -11,6 +11,10 @@ import type { Model } from "mongoose";
 import type { AdminUserRole } from "../constants/adminUserRoles.js";
 import type { LikeTargetType } from "../constants/likeTargetTypes.js";
 import type { LlmProviderKind } from "../constants/llmProviders.js";
+import type {
+  OpinionHidingReason,
+  OpinionVisibility,
+} from "../constants/opinionVisibility.js";
 import type { QuestionGenerationMethod } from "../constants/questionGenerationMethods.js";
 import type {
   THEME_DOCUMENT_CHANGE_ACTIONS,
@@ -131,6 +135,24 @@ export interface ISharpQuestion extends BaseDocument {
 // Problem
 // =====================
 
+/**
+ * 課題・解決策を、管理者が非公開にした記録（Issue #512）
+ *
+ * 注意: 元に戻しても記録は消さず、戻した日時と管理者を足す。もう一度非公開にすると、新しい記録で置き換える
+ */
+interface IOpinionHiding {
+  /** 理由の区分（参加者には、区分ごとの件数だけを表示する） */
+  reason: OpinionHidingReason;
+  /** 非公開にした日時 */
+  hiddenAt: Date;
+  /** 非公開にした管理者（AdminUser の ID）。インポートで取り込んだ意見では持たない */
+  hiddenBy?: Types.ObjectId;
+  /** 元に戻した日時 */
+  restoredAt?: Date;
+  /** 元に戻した管理者（AdminUser の ID）。インポートで取り込んだ意見では持たない */
+  restoredBy?: Types.ObjectId;
+}
+
 /** 課題モデル */
 export interface IProblem extends BaseDocument {
   statement: string;
@@ -143,6 +165,10 @@ export interface IProblem extends BaseDocument {
   embeddingGeneratedCollections: string[];
   /** 他の人の意見を起点に始めた対話から抽出した場合の、起点の意見への参照（issue #177） */
   originOpinion?: IOpinionOriginRef;
+  /** 公開の状態（Issue #512）。持たない既存の意見は公開として扱う（constants/opinionVisibility.ts） */
+  visibility?: OpinionVisibility;
+  /** 管理者が非公開にした記録（Issue #512）。いま非公開かは visibility で判定する */
+  hiding?: IOpinionHiding;
 }
 
 // =====================
@@ -161,6 +187,10 @@ export interface ISolution extends BaseDocument {
   embeddingGeneratedCollections: string[];
   /** 他の人の意見を起点に始めた対話から抽出した場合の、起点の意見への参照（issue #177） */
   originOpinion?: IOpinionOriginRef;
+  /** 公開の状態（Issue #512）。持たない既存の意見は公開として扱う（constants/opinionVisibility.ts） */
+  visibility?: OpinionVisibility;
+  /** 管理者が非公開にした記録（Issue #512）。いま非公開かは visibility で判定する */
+  hiding?: IOpinionHiding;
 }
 
 // =====================
@@ -440,6 +470,9 @@ export interface IReportExample extends BaseDocument {
   questionId: Types.ObjectId;
   introduction: string;
   issues: IReportIssue[];
+  /** 材料にした課題・解決策の ID（Issue #512）。記録を加える前に作ったレポートでは空 */
+  sourceProblemIds: Types.ObjectId[];
+  sourceSolutionIds: Types.ObjectId[];
   version: number;
 }
 

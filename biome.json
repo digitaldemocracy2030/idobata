@@ -9,7 +9,9 @@
       "*.d.ts",
       ".mypy_cache",
       "**/build",
-      "vision/admin/vite.config.js"
+      "vision/admin/vite.config.js",
+      "e2e/test-results",
+      "e2e/playwright-report"
     ]
   },
 

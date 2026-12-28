@@ -9,6 +9,7 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { parseLikeTargetType } from "../constants/likeTargetTypes.js";
 import Like from "../models/Like.js";
+import { includesOpinionNotShown } from "../services/opinionVisibilityService.js";
 
 // TODO: 認証基盤が入ったら認証対応
 export const toggleLike = async (req: Request, res: Response) => {
@@ -94,6 +95,14 @@ export const getLikeStatus = async (req: Request, res: Response) => {
   }
 
   try {
+    // 非公開にした意見（Issue #512）は、存在しない対象と同じく扱う
+    if (
+      targetType !== "question" &&
+      (await includesOpinionNotShown([new mongoose.Types.ObjectId(targetId)]))
+    ) {
+      return res.status(404).json({ message: "Target not found" });
+    }
+
     const count = await Like.countDocuments({ targetId, targetType });
 
     let liked = false;

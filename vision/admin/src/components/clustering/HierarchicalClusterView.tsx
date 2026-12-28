@@ -1,6 +1,7 @@
 import React from "react";
 import type { FC } from "react";
 import type { HierarchicalClusterNode } from "../../services/api/types";
+import HiddenOpinionBadge from "../theme/HiddenOpinionBadge";
 
 interface HierarchicalClusterViewProps {
   node: HierarchicalClusterNode;
@@ -16,6 +17,7 @@ const HierarchicalClusterView: FC<HierarchicalClusterViewProps> = ({
         {/* Make ID smaller and less prominent */}
         <span className="text-sm text-gray-500">ID: {node.id}</span>
         <p className="text-sm text-gray-600 mt-0.5 break-words">
+          <HiddenOpinionBadge visibility={node.visibility} />
           {/* Display full text, remove truncation */}
           {node.text || "(テキストなし)"}
         </p>

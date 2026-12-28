@@ -12,6 +12,12 @@
  */
 import express from "express";
 import { describe, expect, test, vi } from "vitest";
+
+// 非公開の意見（Issue #512）は無いものとする
+vi.mock(
+  "../services/opinionVisibilityService.js",
+  () => import("./helpers/noHiddenOpinions.js")
+);
 import { listenOnLoopback, request } from "./helpers/loopbackServer.js";
 
 const fixtures = vi.hoisted(() => {
@@ -140,7 +146,7 @@ vi.mock("../models/SharpQuestion.js", () => ({
   },
 }));
 vi.mock("../models/QuestionLink.js", () => ({
-  default: { find: vi.fn().mockResolvedValue([]) },
+  default: { find: vi.fn(() => queryResolvingTo([])) },
 }));
 vi.mock("../models/Problem.js", () => ({
   default: { find: vi.fn(() => queryResolvingTo([])) },

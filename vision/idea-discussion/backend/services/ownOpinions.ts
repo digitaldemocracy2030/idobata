@@ -5,7 +5,7 @@
  *       画面は isMine の意見に「私もそう思う」「自分の場合は少し違う」の反応ボタンを出さず
  *       （自分の意見への同意・違いは意味をなさないため）、代わりに「この意見を直す・足す」を出す（issue #186）。
  * 内容: - loadOwnThreadIds: 参加者がテーマ内で持つ対話スレッドの ID を集める
- *       - toPublicOpinion: 抽出元のスレッドID（sourceOriginId）を取り除き、isMine を付ける
+ *       - toPublicOpinion: 抽出元のスレッドID（sourceOriginId）などの内部用の項目を取り除き、isMine を付ける
  * 注意: 抽出元のスレッドIDそのものは応答に含めない（sourceOriginPrivacy.ts の理由と同じ）。
  *       userId は、既存のスレッド取得 API と同じく、クエリパラメータで受け取る。
  *       userId がない・文字列でない場合は、どの意見も自分の意見ではないものとして扱う
@@ -14,7 +14,7 @@
 
 import type { Types } from "mongoose";
 import ChatThread from "../models/ChatThread.js";
-import { omitSourceOriginId } from "../models/sourceOriginPrivacy.js";
+import { omitInternalOpinionFields } from "../models/sourceOriginPrivacy.js";
 
 /**
  * 参加者がテーマ内で持つ対話スレッドの ID を集める
@@ -41,14 +41,14 @@ export async function loadOwnThreadIds(
  *
  * @param item - 課題・解決策のプレーンオブジェクト（.lean() で取得したもの）
  * @param ownThreadIds - loadOwnThreadIds で集めた、参加者自身のスレッド ID
- * @returns sourceOriginId を取り除き、isMine を付けたコピー
+ * @returns 内部用の項目を取り除き、isMine を付けたコピー
  */
 export function toPublicOpinion<T extends { sourceOriginId?: unknown }>(
   item: T,
   ownThreadIds: ReadonlySet<string>
-): Omit<T, "sourceOriginId"> & { isMine: boolean } {
+): ReturnType<typeof omitInternalOpinionFields<T>> & { isMine: boolean } {
   return {
-    ...omitSourceOriginId(item),
+    ...omitInternalOpinionFields(item),
     isMine:
       item.sourceOriginId != null &&
       ownThreadIds.has(String(item.sourceOriginId)),
