@@ -9,6 +9,7 @@ import IllustrationSummaryContent from "../components/question/IllustrationSumma
 import OpinionSummaryContent from "../components/question/OpinionSummaryContent";
 import OtherOpinionCard from "../components/question/OtherOpinionCard";
 import ReportCard from "../components/question/ReportCard";
+import ReportMarkdownButtons from "../components/question/ReportMarkdownButtons";
 import ThemePromptSection from "../components/question/ThemePromptSection";
 import ReferenceDocumentsProvider from "../components/theme/ReferenceDocumentsProvider";
 import { DownloadButton } from "../components/ui";
@@ -29,6 +30,7 @@ import {
 import {
   type ReportSource,
   buildDebateMarkdown,
+  buildOpinionListMarkdown,
   buildOpinionMarkdown,
 } from "../lib/reportMarkdown";
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
@@ -272,6 +274,14 @@ const QuestionDetail = () => {
       withdrawal,
     };
 
+    /** 意見の文を、画面のカードと同じ関連度の高い順に並べる */
+    const toOpinionTexts = (items: { text: string; relevance: number }[]) =>
+      [...items]
+        .sort((a, b) => b.relevance - a.relevance)
+        .map(({ text }) => text);
+    const hasOpinions =
+      opinions.issues.length > 0 || opinions.solutions.length > 0;
+
     const breadcrumbItems = [
       { label: "テーマ一覧", href: "/themes" },
       {
@@ -360,6 +370,21 @@ const QuestionDetail = () => {
                     </span>
                   </div>
                 </div>
+              </div>
+              {/* 画面で折りたたんでいる意見も含めて、すべての意見をコピー・保存する（issue #217） */}
+              <div className="mt-4 flex flex-wrap items-center lg:justify-end gap-2">
+                <ReportMarkdownButtons
+                  markdown={
+                    hasOpinions
+                      ? buildOpinionListMarkdown(reportSource, {
+                          problems: toOpinionTexts(opinions.issues),
+                          solutions: toOpinionTexts(opinions.solutions),
+                        })
+                      : undefined
+                  }
+                  subject={questionTitle}
+                  reportName="意見一覧"
+                />
               </div>
             </div>
 

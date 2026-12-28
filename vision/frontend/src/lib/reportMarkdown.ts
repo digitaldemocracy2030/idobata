@@ -1,11 +1,13 @@
 /**
- * 生成されたレポート（論点まとめ・意見まとめ）を Markdown にする（issue #217）
+ * 生成されたレポート（論点まとめ・意見まとめ）と、論点に紐付いた意見の一覧を Markdown にする（issue #217）
  *
- * 目的: 会の議事録や次の作業にそのまま使えるよう、レポートをコピー・保存できる文字列にする。
+ * 目的: 会の議事録や次の作業にそのまま使えるよう、レポートと意見の一覧をコピー・保存できる文字列にする。
  *       節の順番と「中身のない節は出さない」ことは、画面（DebatePointsContent・OpinionSummaryContent）にそろえる。
- * 注意: - 本文は LLM が作った文なので、Markdown の記号をエスケープする。見出しやリンク・画像として解釈されると、
- *         レポートの形が崩れたり、貼り付けた先で外部の画像が読み込まれたりするため
+ * 注意: - 本文は LLM が作った文（意見も、対話から LLM が抽出した文）なので、Markdown の記号をエスケープする。
+ *         見出しやリンク・画像として解釈されると、レポートの形が崩れたり、貼り付けた先で外部の画像が読み込まれたりするため
  *       - 取り下げた論点では、取り下げたことと理由を必ず入れる（画面と同じ。issue #272）
+ *       - 意見の一覧には文だけを書く。自分の意見かどうか・関連度・画面の仮の名前（ユーザー1 など）は、
+ *         配った先で誤解されるため入れない
  *       - イラスト要約は LLM が作った HTML なので、対象にしない
  */
 import { formatWithdrawalDate } from "./questionWithdrawal";
@@ -42,6 +44,8 @@ const toPlainLine = (text: string): string =>
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[\\`*_[\]<>~|]/g, "\\$&")
+    // 文字参照（&amp; や &#169; など）として、別の文字に置き換えられる &
+    .replace(/&(?=#?[a-z0-9]+;)/gi, "\\&")
     // 行の先頭にあるときだけ、見出し・箇条書き・番号付きリストになる記号
     .replace(/^([#+-])/, "\\$1")
     .replace(/^(\d+)([.)])/, "$1\\$2");
@@ -105,5 +109,21 @@ export function buildOpinionMarkdown(
       `### ${toPlainLine(title)}`,
       toPlainLine(description),
     ]),
+  ]);
+}
+
+/** 論点に紐付いた意見の一覧を Markdown にする。意見の文は、画面と同じ順（関連度の高い順）で渡す */
+export function buildOpinionListMarkdown(
+  source: ReportSource,
+  { problems, solutions }: { problems: string[]; solutions: string[] }
+): string {
+  return joinBlocks([
+    ...buildHeader(source, "意見一覧"),
+    ...(problems.length > 0
+      ? [`### 課題（${problems.length}件）`, toList(problems)]
+      : []),
+    ...(solutions.length > 0
+      ? [`### 対策（${solutions.length}件）`, toList(solutions)]
+      : []),
   ]);
 }

@@ -5,7 +5,11 @@
  *       取り下げた論点では取り下げの理由が必ず入ることを検証する。
  */
 import { describe, expect, it } from "vitest";
-import { buildDebateMarkdown, buildOpinionMarkdown } from "./reportMarkdown";
+import {
+  buildDebateMarkdown,
+  buildOpinionListMarkdown,
+  buildOpinionMarkdown,
+} from "./reportMarkdown";
 
 const source = {
   themeTitle: "働き方を見直す",
@@ -87,6 +91,41 @@ describe("意見まとめの Markdown", () => {
   });
 });
 
+describe("意見一覧の Markdown", () => {
+  it("設問・テーマ・URL の後に、課題と対策を件数とともに渡した順で書くこと", () => {
+    expect(
+      buildOpinionListMarkdown(source, {
+        problems: ["会議が長引く", "# 資料が\n[当日](https://example.com)配布"],
+        solutions: ["議題を前日までに配る"],
+      })
+    ).toBe(`# どうすれば会議の時間を短くできるだろうか？
+
+- テーマ: 働き方を見直す
+- 元のページ: <https://idobata.example.org/themes/t1/questions/q1>
+
+## 意見一覧
+
+### 課題（2件）
+
+- 会議が長引く
+- \\# 資料が \\[当日\\](https://example.com)配布
+
+### 対策（1件）
+
+- 議題を前日までに配る
+`);
+  });
+
+  it("意見のない種類は、見出しも書かないこと", () => {
+    expect(
+      buildOpinionListMarkdown(source, { problems: ["長い"], solutions: [] })
+    ).not.toContain("対策");
+    expect(
+      buildOpinionListMarkdown(source, { problems: [], solutions: ["短く"] })
+    ).not.toContain("課題");
+  });
+});
+
 describe("本文の記号と改行", () => {
   /** 導入文だけを入れた Markdown の、導入文の部分を返す */
   const convert = (introduction: string) =>
@@ -101,6 +140,8 @@ describe("本文の記号と改行", () => {
     ["*強調* と `code`", "\\*強調\\* と \\`code\\`\n"],
     ["1行目\n\n## 2行目", "1行目 ## 2行目\n"],
     ["C# と 3.5 - 4 は そのまま", "C# と 3.5 - 4 は そのまま\n"],
+    ["A &amp; B と &#169;", "A \\&amp; B と \\&#169;\n"],
+    ["A & B と R&D; は", "A & B と R\\&D; は\n"],
   ])("%j が、書式として解釈されないこと", (text, expected) => {
     expect(convert(text)).toBe(expected);
   });
@@ -125,8 +166,11 @@ describe("取り下げた論点", () => {
   const notice =
     "> この論点は、2026年12月25日に管理者が取り下げました。理由: 重複していたため";
 
-  it("どちらのレポートにも、取り下げの日付と理由が入ること", () => {
+  it("どのレポートにも、取り下げの日付と理由が入ること", () => {
     expect(buildDebateMarkdown(withdrawn, {})).toContain(notice);
     expect(buildOpinionMarkdown(withdrawn, {})).toContain(notice);
+    expect(
+      buildOpinionListMarkdown(withdrawn, { problems: [], solutions: [] })
+    ).toContain(notice);
   });
 });
