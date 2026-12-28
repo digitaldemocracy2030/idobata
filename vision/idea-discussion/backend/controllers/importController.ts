@@ -3,6 +3,9 @@
  *
  * 目的: テーマ別の汎用データインポートAPIを提供する。
  *       インポート後に非同期で抽出処理をトリガーする。
+ * 注意: 種類（sourceType）の "chat" は、意見の出所が対話であることを表す値として内部で使っている
+ *       （抽出は "chat" を会話の ID として読み、意見の書き手や通知先も "chat" で見分ける）。
+ *       取り込みの種類としては受け付けない。
  */
 
 import type { NextFunction, Request, Response } from "express";
@@ -10,6 +13,9 @@ import mongoose from "mongoose";
 import ImportedItem from "../models/ImportedItem.js";
 import Theme from "../models/Theme.js";
 import { processExtraction } from "../workers/extractionWorker.js";
+
+/** 取り込みの種類（sourceType）に使えない値。対話から抽出した意見の印として、内部で使っている */
+const RESERVED_SOURCE_TYPE = "chat";
 
 /**
  * @description Handle theme-specific generic data import
@@ -35,6 +41,22 @@ export const importGenericDataByTheme = async (
     return res.status(400).json({
       success: false,
       message: "Missing required fields: sourceType and content",
+    });
+  }
+
+  // 種類と本文は、文字列で受け取る
+  if (typeof sourceType !== "string" || typeof content !== "string") {
+    return res.status(400).json({
+      success: false,
+      message: "sourceType and content must be strings",
+    });
+  }
+
+  // "chat" の行は、抽出が会話として探して見つけられず、受け付けたまま（pending）で止まる
+  if (sourceType === RESERVED_SOURCE_TYPE) {
+    return res.status(400).json({
+      success: false,
+      message: `sourceType "${RESERVED_SOURCE_TYPE}" is reserved for chat threads. Use another value such as "other_import".`,
     });
   }
 
