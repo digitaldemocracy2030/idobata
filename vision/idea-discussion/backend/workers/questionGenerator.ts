@@ -153,6 +153,7 @@ const describeNoCandidates = (threshold: CandidateThreshold): string =>
  * @returns 保存した（または同じ文ですでにあった）論点の ID
  * @throws 保存に失敗した場合。1件でも保存に失敗した生成は失敗として扱い、作り直しで古い下書きを消させない（issue #293）
  * 注意: 同じ文の論点がテーマにすでにある場合は、その論点の状態（公開中など）を変えない。
+ *       削除が途中で失敗した下書きなら、削除の印を外して、もう一度公開できる下書きに戻す。
  */
 async function saveDraftQuestion(
   themeId: string,
@@ -171,6 +172,8 @@ async function saveDraftQuestion(
         status: "draft",
         createdAt: new Date(),
       },
+      // 印を残すと、作り直しは成功したのに、この論点だけ公開できない
+      $unset: { deletionStartedAt: "" },
       // 根拠の課題は $addToSet で足す。同じ文の論点がすでにあっても、今回の根拠を失わない
       ...(draft.sourceProblemIds
         ? {
