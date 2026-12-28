@@ -307,10 +307,56 @@ async function saveAndLinkItem(
   return null;
 }
 
-// Main processing function called by the job queue worker
+/** 会話ごとの、走っている抽出と、その次に走る抽出（待っていなければ null） */
+const chatExtractions = new Map<
+  string,
+  { current: Promise<void>; next: Promise<void> | null }
+>();
+
+/**
+ * 課題・解決策を抽出する。同じ会話の抽出は、同時に走らせない
+ *
+ * 目的: 参加者が続けて発言すると、前の抽出が LLM の応答を待つ間に、次の抽出が始まる。前の抽出の結果が
+ *       まだ会話に記録されていないため、同じ意見が 2 つでき、片方を非公開にしても（Issue #512）もう片方が残る。
+ * 仕様:
+ *   - 前の抽出が終わってから、次を始める
+ *   - 抽出は会話の全体を読み直すため、待つ抽出は会話ごとに 1 つにまとめる。待つ間に届いた発言も、その 1 回で読む
+ * 注意: 1 つのサーバーのプロセスの中だけで効く。複数のプロセスで動かす場合は、DB などでの排他が要る。
+ * @returns この発言を読む抽出が終わったら解決する Promise
+ */
 async function processExtraction(job: {
   data: ExtractionJobData;
 }): Promise<void> {
+  if (job.data.sourceType !== "chat") {
+    return runExtraction(job);
+  }
+  const threadId = job.data.sourceOriginId;
+  const running = chatExtractions.get(threadId);
+  if (running) {
+    running.next ??= running.current.then(() => startChatExtraction(job));
+    return running.next;
+  }
+  return startChatExtraction(job);
+}
+
+/** 会話の抽出を始め、次に待つ抽出が無いまま終わったら記録を消す */
+function startChatExtraction(job: { data: ExtractionJobData }): Promise<void> {
+  const threadId = job.data.sourceOriginId;
+  // runExtraction は失敗しても例外を投げないが、投げても次の抽出を止めない
+  const result = runExtraction(job);
+  const extraction = {
+    current: result.catch(() => undefined),
+    next: null as Promise<void> | null,
+  };
+  chatExtractions.set(threadId, extraction);
+  void extraction.current.then(() => {
+    if (extraction.next === null) chatExtractions.delete(threadId);
+  });
+  return result;
+}
+
+/** 抽出を 1 回行う */
+async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
   const { sourceType, sourceOriginId } = job.data;
   console.log(
     `[ExtractionWorker] Starting extraction for ${sourceType}: ${sourceOriginId}`
