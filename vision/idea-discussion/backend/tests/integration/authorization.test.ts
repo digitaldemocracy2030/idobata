@@ -4,8 +4,9 @@
  * 目的: 「拒否されるべき操作が拒否される」ことを、本物の Express（app.ts）と MongoDB で確かめる。
  *       正常系だけのテストでは、拒否すべき操作が通ってしまう不具合を捕まえられない。
  * 内容:
- *   - 参加者のチャットは、スレッドの持ち主（userId）しか読み書きできない
+ *   - 参加者のチャットは、スレッドの持ち主（userId）しか読み書きできない（重要論点ごとのチャットも）
  *   - 管理者だけの操作は、トークンが無い・不正・admin でない・削除された管理者なら拒否される
+ *   - 管理者のアカウントの API は、パスワードのハッシュを返さず、同じメールアドレスの 2 人目を作らない
  *   - 最初の管理者は、ADMIN_BOOTSTRAP_TOKEN が合うときに 1 人だけ作れる
  *   - MongoDB の演算子を含む入力は断る
  * 注意: LLM・Socket.IO の通知・チャットの後の抽出（非同期）は差し替える。抽出の通しの流れは確かめない。
@@ -49,6 +50,7 @@ vi.mock("../../services/socketService.js", async (importOriginal) => {
 import mongoose from "mongoose";
 import AdminUser from "../../models/AdminUser.js";
 import Problem from "../../models/Problem.js";
+import SharpQuestion from "../../models/SharpQuestion.js";
 import Theme from "../../models/Theme.js";
 import {
   DB_STARTUP_TIMEOUT_MS,
@@ -190,6 +192,148 @@ describe("参加者のチャットは本人しか読み書きできない", () =
 
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).toContain("評価の基準");
+  });
+});
+
+describe("重要論点ごとのチャットは本人の分しか返らない", () => {
+  let themeId: string;
+  let questionId: string;
+  let threadId: string;
+
+  /** 公開中の重要論点を作り、その ID を返す */
+  const createQuestion = async (questionText: string) => {
+    const question = await SharpQuestion.create({
+      questionText,
+      themeId,
+      status: "published",
+    });
+    return String(question._id);
+  };
+
+  const threadByQuestion = async (query: Record<string, unknown>) =>
+    (await api(app))
+      .get(`/api/themes/${themeId}/chat/thread-by-question`)
+      .query(query);
+
+  beforeEach(async () => {
+    // 前提: 参加者 A が、重要論点のページでチャットしている
+    themeId = await createTheme(app, await loginAsFirstAdmin(app));
+    questionId = await createQuestion("評価の基準を部署の間でどうそろえるか？");
+    const res = await (await api(app))
+      .post(`/api/themes/${themeId}/chat/messages`)
+      .send({
+        userId: PARTICIPANT_A,
+        questionId,
+        context: "question",
+        message: "評価の基準が部署ごとに違うと感じます",
+      })
+      .expect(200);
+    threadId = String(res.body.threadId);
+  });
+
+  it("本人には自分の会話が返る（対照）", async () => {
+    const res = await threadByQuestion({ userId: PARTICIPANT_A, questionId });
+
+    expect(res.status).toBe(200);
+    expect(res.body.threadId).toBe(threadId);
+    expect(JSON.stringify(res.body.messages)).toContain("評価の基準");
+  });
+
+  it("他の参加者には、参加者 A の会話が返らない", async () => {
+    const res = await threadByQuestion({ userId: PARTICIPANT_B, questionId });
+
+    expect(res.status).toBe(200);
+    expect(res.body.threadId).toBeNull();
+    expect(res.body.messages).toEqual([]);
+  });
+
+  it("同じ人でも、別の重要論点の会話は混ざらない", async () => {
+    const res = await threadByQuestion({
+      userId: PARTICIPANT_A,
+      questionId: await createQuestion("評価の面談を誰が担当するか？"),
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.threadId).toBeNull();
+    expect(res.body.messages).toEqual([]);
+  });
+
+  it.each([
+    ["無い", {}],
+    ["空文字", { userId: "" }],
+    ["2 つある", { userId: [PARTICIPANT_A, PARTICIPANT_B] }],
+  ])("userId が%sなら 400 で、会話は返らない", async (_label, query) => {
+    const res = await threadByQuestion({ ...query, questionId });
+
+    expect(res.status).toBe(400);
+    expect(res.body.messages).toBeUndefined();
+  });
+});
+
+describe("テーマ全体のチャットは、userId が 1 つの文字列でなければ返らない", () => {
+  let themeId: string;
+
+  beforeEach(async () => {
+    // 前提: 参加者 A がスレッドを作っている
+    themeId = await createTheme(app, await loginAsFirstAdmin(app));
+    await startThread(themeId, PARTICIPANT_A);
+  });
+
+  it.each([
+    ["無い", {}],
+    ["空文字", { userId: "" }],
+    ["2 つある", { userId: [PARTICIPANT_A, PARTICIPANT_B] }],
+  ])("userId が%sなら 400 で、会話は返らない", async (_label, query) => {
+    const res = await (await api(app))
+      .get(`/api/themes/${themeId}/chat/thread`)
+      .query(query);
+
+    expect(res.status).toBe(400);
+    expect(res.body.messages).toBeUndefined();
+  });
+});
+
+describe("管理者のアカウント", () => {
+  const EDITOR = {
+    name: "編集 次郎",
+    email: "jiro@example.com",
+    password: "editor password 123",
+  };
+  let auth: string;
+
+  beforeEach(async () => {
+    auth = await loginAsFirstAdmin(app);
+  });
+
+  it("自分の情報に、パスワードのハッシュは入らない", async () => {
+    const res = await (await api(app))
+      .get("/api/auth/me")
+      .set("Authorization", auth);
+
+    expect(res.status).toBe(200);
+    expect(res.body.user.email).toBe(FIRST_ADMIN.email);
+    expect(res.body.user).not.toHaveProperty("password");
+  });
+
+  it("作ったアカウントの応答に、パスワードのハッシュは入らない", async () => {
+    const res = await (await api(app))
+      .post("/api/auth/users")
+      .set("Authorization", auth)
+      .send(EDITOR);
+
+    expect(res.status).toBe(201);
+    expect(res.body.user.email).toBe(EDITOR.email);
+    expect(res.body.user).not.toHaveProperty("password");
+  });
+
+  it("同じメールアドレスでは 2 人目を作れず、400 で断る", async () => {
+    const res = await (await api(app))
+      .post("/api/auth/users")
+      .set("Authorization", auth)
+      .send({ ...EDITOR, email: FIRST_ADMIN.email });
+
+    expect(res.status).toBe(400);
+    expect(await AdminUser.countDocuments()).toBe(1);
   });
 });
 
