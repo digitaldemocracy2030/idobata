@@ -396,6 +396,8 @@ interface ExportOtherOpinionsGroup {
   summary: string;
   /** 要約の材料にした Problem の _exportId 配列 */
   problemIds: string[];
+  /** 要約の材料にした Solution の _exportId 配列。解決策を材料に加える前に書き出したファイルには無い */
+  solutionIds?: string[];
 }
 
 /** 「その他の意見」の1つの版（テーマ単位。上書きせずに版を重ねる） */
@@ -915,6 +917,7 @@ function findInvalidQuestionStatus(
  *   - reportExample.sourceProblemIds -> problems / reportExample.sourceSolutionIds -> solutions（Issue #512）
  *   - like.targetId -> sharpQuestions | problems | solutions
  *   - otherOpinions[].groups[].problemIds -> problems
+ *   - otherOpinions[].groups[].solutionIds -> solutions
  *   - chatThread.messages[].referenceCitations[].documentId -> themeDocuments（issue #273）
  */
 function validateReferences(
@@ -1280,7 +1283,7 @@ function validateReferences(
     }
   }
 
-  // 「その他の意見」の参照チェック（材料にした課題）
+  // 「その他の意見」の参照チェック（材料にした課題と解決策）
   for (const oo of data.otherOpinions) {
     for (const group of oo.groups) {
       for (const pid of group.problemIds) {
@@ -1288,6 +1291,14 @@ function validateReferences(
           pid,
           problemIds,
           `otherOpinions(${oo._exportId}).groups(${group._exportId}).problemIds`
+        );
+        if (r.isErr()) return r;
+      }
+      for (const sid of group.solutionIds ?? []) {
+        const r = checkRef(
+          sid,
+          solutionIds,
+          `otherOpinions(${oo._exportId}).groups(${group._exportId}).solutionIds`
         );
         if (r.isErr()) return r;
       }

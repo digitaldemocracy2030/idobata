@@ -326,8 +326,8 @@ const react = async (
     const version = await OtherOpinions.findOne({ themeId })
       .sort({ version: -1 })
       .lean();
-    const group = version?.groups.find(({ problemIds }) =>
-      problemIds.some((id) => String(id) === opinion.id)
+    const group = version?.groups.find(({ problemIds, solutionIds = [] }) =>
+      [...problemIds, ...solutionIds].some((id) => String(id) === opinion.id)
     );
     if (!group) return false;
     origin = { type: "otherOpinion", id: String(group._id) };

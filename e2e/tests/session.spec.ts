@@ -273,6 +273,9 @@ test("論点まとめ・意見まとめ・イラスト要約・その他の意�
     await expect(
       taro.getByText(`その他: 課題「${OPINIONS.taro[1]}」`)
     ).toBeVisible({ timeout: 3_000 });
+    await expect(
+      taro.getByText(`その他: 解決策「${OPINIONS.taro[1]}」`)
+    ).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
 });
 

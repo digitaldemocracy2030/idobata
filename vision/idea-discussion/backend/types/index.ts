@@ -480,13 +480,15 @@ export interface IReportExample extends BaseDocument {
 // OtherOpinions
 // =====================
 
-/** 「その他の意見」の1グループ（趣旨が近い課題をまとめた要約） */
+/** 「その他の意見」の1グループ（趣旨が近い意見をまとめた要約） */
 export interface IOtherOpinionGroup {
   /** サブドキュメントの ID。保存時に Mongoose が付ける（要約を起点にした対話から参照する。issue #177） */
   _id: Types.ObjectId;
   summary: string;
   /** 要約の材料にした課題の ID（画面では使わないため参加者・管理者に返さない） */
   problemIds: Types.ObjectId[];
+  /** 要約の材料にした解決策の ID（同上）。解決策を材料に加える前の版（v2.0.0 まで）には無い */
+  solutionIds?: Types.ObjectId[];
 }
 
 /** 重要論点に拾われなかった意見を、テーマごとにまとめたもの（issue #147） */
@@ -494,7 +496,7 @@ export interface IOtherOpinions extends BaseDocument {
   themeId: Types.ObjectId;
   groups: IOtherOpinionGroup[];
   /**
-   * 各グループの problemIds に、要約の材料をすべて記録したか（Issue #512）。
+   * 各グループの problemIds・solutionIds に、要約の材料をすべて記録したか（Issue #512）。
    * 注意: v2.0.0 までの版には無い。2つのグループに入った意見を、前のグループにだけ記録しているため、
    *       材料は services/otherOpinionSources.ts で読む
    */

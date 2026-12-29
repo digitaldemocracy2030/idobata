@@ -69,9 +69,21 @@ const createProblem = async (statement: string, extra: object = {}) =>
     )._id
   );
 
-const hide = async (opinionId: string) => {
+const createSolution = async (statement: string): Promise<string> =>
+  String(
+    (
+      await Solution.create({
+        statement,
+        themeId,
+        sourceOriginId: threadId,
+        sourceType: "chat",
+      })
+    )._id
+  );
+
+const hide = async (opinionId: string, type: OpinionOriginType = "problem") => {
   const res = await (await api(app))
-    .post(`/api/themes/${themeId}/opinions/problem/${opinionId}/hide`)
+    .post(`/api/themes/${themeId}/opinions/${type}/${opinionId}/hide`)
     .set("Authorization", auth)
     .send({ reason: "personal_info" });
   expect(res.status).toBe(200);
@@ -186,6 +198,48 @@ it("材料をすべて記録した「その他の意見」は、関係する要�
   const { default: Theme } = await import("../../models/Theme.js");
   await Theme.updateOne({ _id: imported.body.themeId }, { status: "active" });
   expect(await readSummaries(imported.body.themeId)).toEqual(["二つ目の要約"]);
+});
+
+it("解決策を材料にした「その他の意見」も、非公開にすると、関係する要約と、そこへの反応から抽出した意見を知らせ、取り込んだ先でも止める", async () => {
+  const hiddenId = await createSolution("山田さんの店の前で祭りをやめる。");
+  const keepId = await createSolution("祭りは続ける。");
+  const version = await OtherOpinions.create({
+    themeId,
+    groups: [
+      { summary: "やめる", problemIds: [], solutionIds: [hiddenId] },
+      { summary: "続ける", problemIds: [], solutionIds: [keepId] },
+    ],
+    recordsAllSources: true,
+    version: 1,
+  });
+  await createProblem("私もやめてほしい。", {
+    originOpinion: { type: "otherOpinion", id: version.groups[0]._id },
+  });
+  expect(await readSummaries()).toEqual(["やめる", "続ける"]);
+
+  const followUps = await hide(hiddenId, "solution");
+
+  expect(followUps.otherOpinionsStale).toBe(true);
+  expect(followUps.derivedOpinions).toEqual([
+    expect.objectContaining({ statement: "私もやめてほしい。" }),
+  ]);
+  expect(await readSummaries()).toEqual(["続ける"]);
+  expect(
+    await findOriginStatement(
+      { type: "otherOpinion", id: version.groups[0]._id },
+      themeId,
+      { acceptedOrigin: true }
+    )
+  ).toBeNull();
+
+  const imported = await (await api(app))
+    .post("/api/themes/import")
+    .set("Authorization", auth)
+    .send(await exportTheme());
+  expect(imported.status).toBe(201);
+  const { default: Theme } = await import("../../models/Theme.js");
+  await Theme.updateOne({ _id: imported.body.themeId }, { status: "active" });
+  expect(await readSummaries(imported.body.themeId)).toEqual(["続ける"]);
 });
 
 it("非公開の意見を含むときだけ、書き出しファイルの形式の版を上げる", async () => {

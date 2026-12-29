@@ -881,6 +881,26 @@ describe("validateExportData: その他の意見", () => {
     }
   });
 
+  test("グループの材料に存在しない解決策の _exportId が含まれる場合は err を返す", () => {
+    const [version] = createOtherOpinions(["p_001"]);
+    const data: ThemeExportData = {
+      ...createDataWithProblem(),
+      otherOpinions: [
+        {
+          ...version,
+          groups: [{ ...version.groups[0], solutionIds: ["s_999"] }],
+        },
+      ],
+    };
+
+    const result = validateExportData(data);
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("s_999");
+    }
+  });
+
   test("グループの材料に存在しない課題の _exportId が含まれる場合は err を返す", () => {
     // 準備: p_999 は problems に存在しない
     const data: ThemeExportData = {

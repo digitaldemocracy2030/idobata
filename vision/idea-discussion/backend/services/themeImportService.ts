@@ -656,6 +656,7 @@ export async function importThemeData(
             ),
             summary: group.summary,
             problemIds: resolveIdArray(group.problemIds),
+            solutionIds: resolveIdArray(group.solutionIds ?? []),
           })),
           ...(oo.recordsAllSources === true ? { recordsAllSources: true } : {}),
           version: oo.version,

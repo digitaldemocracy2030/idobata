@@ -2,8 +2,8 @@
  * 「その他の意見」の生成（otherOpinionsGenerator）のテスト
  *
  * 目的: issue #147 の「重要論点に拾われなかった意見を、テーマごとにまとめる」生成を検証する。
- *       - 材料は、公開中の重要論点のどれにも relevanceScore 0.8 以上でリンクされていない課題
- *         （リンクがない課題・弱いリンクしかない課題）。書き手が分からない課題（インポート由来）も入れる
+ *       - 材料は、公開中の重要論点のどれにも relevanceScore 0.8 以上でリンクされていない課題と解決策
+ *         （リンクがない意見・弱いリンクしかない意見）。書き手が分からない課題（インポート由来）も入れる
  *       - LLM が返したグループのうち、材料にある課題を含むものを保存する。
  *         材料にない ID と、前のグループに入った課題は除く
  * 前提: Mongoose モデル・LLM 呼び出しはモックする。
@@ -27,6 +27,7 @@ vi.mock("../models/Theme.js", () => ({ default: { findById: vi.fn() } }));
 vi.mock("../models/SharpQuestion.js", () => ({ default: { find: vi.fn() } }));
 vi.mock("../models/QuestionLink.js", () => ({ default: { find: vi.fn() } }));
 vi.mock("../models/Problem.js", () => ({ default: { find: vi.fn() } }));
+vi.mock("../models/Solution.js", () => ({ default: { find: vi.fn() } }));
 
 const saveSpy = vi.hoisted(() => vi.fn());
 vi.mock("../models/OtherOpinions.js", () => {
@@ -56,6 +57,7 @@ import OtherOpinions from "../models/OtherOpinions.js";
 import Problem from "../models/Problem.js";
 import QuestionLink from "../models/QuestionLink.js";
 import SharpQuestion from "../models/SharpQuestion.js";
+import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import { resolveTierModel } from "../services/llmConnectionService.js";
 import { callLLM } from "../services/llmService.js";
@@ -106,6 +108,20 @@ const problems = {
 };
 type ProblemFixture = (typeof problems)[keyof typeof problems];
 
+/** テーマの解決策 */
+const solutions = {
+  // 会議の論点に強くリンクされている（材料に入らない）
+  shorterMeetings: {
+    _id: "解決策-会議",
+    statement: "定例の会議を30分に短くする。",
+  },
+  // どの論点にもリンクされていない賛否（材料に入る）
+  keepRemote: {
+    _id: "解決策-在宅継続",
+    statement: "在宅勤務の制度は、廃止せずに続ける。",
+  },
+};
+
 /** 論点に強くリンクされていない課題（材料） */
 const uncoveredProblems = [
   problems.bossStyle,
@@ -119,10 +135,15 @@ const uncoveredProblems = [
  * テーマのデータを用意する
  *
  * @param themeProblems - テーマの課題（既定はすべて）
+ * @param themeSolutions - テーマの解決策（既定は無し）
  */
 const setUpTheme = (
-  themeProblems: ProblemFixture[] = Object.values(problems)
+  themeProblems: ProblemFixture[] = Object.values(problems),
+  themeSolutions: { _id: string; statement: string }[] = []
 ) => {
+  vi.mocked(Solution.find).mockReturnValue(
+    queryReturning(themeSolutions) as never
+  );
   vi.mocked(Theme.findById).mockReturnValue(
     queryReturning({ _id: ids.themeId }) as never
   );
@@ -155,6 +176,12 @@ const setUpTheme = (
         linkedItemId: problems.nightDuty._id,
         relevanceScore: 0.9,
       },
+      {
+        questionId: ids.meetingsQuestionId,
+        linkedItemType: "solution",
+        linkedItemId: solutions.shorterMeetings._id,
+        relevanceScore: 0.9,
+      },
     ];
     // 問い合わせた論点のリンクだけを返す
     const queried = filter.questionId.$in.map(String);
@@ -184,7 +211,7 @@ const promptOfCall = (callIndex: number): string =>
 /** 保存した「その他の意見」の内容 */
 interface SavedOtherOpinions {
   themeId: string;
-  groups: { summary: string; problemIds: string[] }[];
+  groups: { summary: string; problemIds: string[]; solutionIds: string[] }[];
   version: number;
 }
 
@@ -225,8 +252,46 @@ describe("generateOtherOpinions の材料", () => {
     }
   });
 
-  test("材料の課題が無ければ、LLM を呼ばずに、グループのない版を保存すること", async () => {
-    setUpTheme([problems.meetings, problems.nightDuty]);
+  test("論点に強くリンクされていない解決策も LLM に渡し、課題と分けて記録すること", async () => {
+    setUpTheme([problems.remoteWork], Object.values(solutions));
+    vi.mocked(callLLM).mockResolvedValue({
+      groups: [
+        {
+          summary: "在宅勤務を、公平な形で続けてほしいという意見です。",
+          memberIds: [solutions.keepRemote._id, problems.remoteWork._id],
+        },
+      ],
+    });
+
+    await generateOtherOpinions(ids.themeId);
+
+    const [, user] = vi.mocked(callLLM).mock.calls[0][0];
+    expect(JSON.parse(String(user.content)).opinions).toEqual([
+      {
+        id: problems.remoteWork._id,
+        kind: "課題",
+        text: problems.remoteWork.statement,
+      },
+      {
+        id: solutions.keepRemote._id,
+        kind: "解決策",
+        text: solutions.keepRemote.statement,
+      },
+    ]);
+    expect(savedDocument().groups).toEqual([
+      {
+        summary: "在宅勤務を、公平な形で続けてほしいという意見です。",
+        problemIds: [problems.remoteWork._id],
+        solutionIds: [solutions.keepRemote._id],
+      },
+    ]);
+  });
+
+  test("材料の課題も解決策も無ければ、LLM を呼ばずに、グループのない版を保存すること", async () => {
+    setUpTheme(
+      [problems.meetings, problems.nightDuty],
+      [solutions.shorterMeetings]
+    );
 
     await generateOtherOpinions(ids.themeId);
 
@@ -302,6 +367,7 @@ describe("generateOtherOpinions の保存", () => {
       {
         summary: "契約や承認の手続きに時間がかかるという意見です。",
         problemIds: [problems.imported._id],
+        solutionIds: [],
       },
     ]);
   });
@@ -334,10 +400,12 @@ describe("generateOtherOpinions の保存", () => {
       {
         summary: workStyleGroup.summary,
         problemIds: workStyleGroup.memberIds,
+        solutionIds: [],
       },
       {
         summary: "業務システムに関する意見です。",
         problemIds: [problems.overtime._id, problems.systems._id],
+        solutionIds: [],
       },
     ]);
   });

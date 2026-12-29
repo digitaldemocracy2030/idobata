@@ -119,7 +119,7 @@ const mockQuestions = (
 const mockOtherOpinionsVersions = (
   versions: Array<{
     version: number;
-    groups: { _id: string; summary: string }[];
+    groups: { _id: string; summary: string; problemIds: string[] }[];
   }>
 ) => {
   vi.mocked(OtherOpinions.findOne).mockImplementation(((
@@ -216,9 +216,14 @@ beforeEach(() => {
   mockOtherOpinionsVersions([
     {
       version: 1,
-      groups: [{ _id: ids.oldGroupId, summary: OLD_GROUP_SUMMARY }],
+      groups: [
+        { _id: ids.oldGroupId, summary: OLD_GROUP_SUMMARY, problemIds: [] },
+      ],
     },
-    { version: 2, groups: [{ _id: ids.groupId, summary: GROUP_SUMMARY }] },
+    {
+      version: 2,
+      groups: [{ _id: ids.groupId, summary: GROUP_SUMMARY, problemIds: [] }],
+    },
   ]);
   mockTheme();
 });
