@@ -642,6 +642,9 @@ export async function buildExportData(
               _originalId: groupId,
               summary: group.summary,
               problemIds: toExportIdArray(group.problemIds),
+              ...(group.solutionIds
+                ? { solutionIds: toExportIdArray(group.solutionIds) }
+                : {}),
             };
           }),
           ...(oo.recordsAllSources ? { recordsAllSources: true } : {}),

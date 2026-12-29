@@ -214,13 +214,11 @@ const findDerivedOpinions = async (
   type: OpinionType,
   opinionId: string
 ): Promise<AdminOpinion[]> => {
-  const versions =
-    type === "problem"
-      ? await OtherOpinions.find({
-          themeId,
-          "groups.problemIds": opinionId,
-        }).lean()
-      : [];
+  const versions = await OtherOpinions.find({
+    themeId,
+    [type === "problem" ? "groups.problemIds" : "groups.solutionIds"]:
+      opinionId,
+  }).lean();
   const groupIds = versions.flatMap((version) =>
     version.groups
       .filter((group) =>
@@ -271,7 +269,9 @@ export const findHidingFollowUps = async (
     derivedOpinions,
     otherOpinionsStale:
       otherOpinions?.groups.some((group) =>
-        group.problemIds.some((id) => String(id) === opinionId)
+        findGroupSourceIds(otherOpinions, group).some(
+          (id) => String(id) === opinionId
+        )
       ) ?? false,
   };
 };

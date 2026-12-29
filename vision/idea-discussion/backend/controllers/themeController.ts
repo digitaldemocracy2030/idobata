@@ -63,7 +63,7 @@ const isDuplicateKeyError = (error: unknown): boolean =>
  * テーマの最新の「その他の意見」を、画面に返す形で取得する（issue #147）
  *
  * 目的: テーマ詳細で、重要論点に拾われなかった意見の要約を参加者・管理者に届ける。
- * 注意: 材料にした課題の ID（problemIds）は、画面で使わないため返さない。
+ * 注意: 材料にした課題・解決策の ID（problemIds・solutionIds）は、画面で使わないため返さない。
  *       非公開にした意見（Issue #512）を材料にしたグループは、要約に元の文が残りうるため、作り直すまで返さない。
  * @param opinionIdsNotShown - 参加者に見せない意見の ID
  * @returns 最新の版の作成日時と要約の一覧。まだ生成されていなければ null
@@ -80,7 +80,7 @@ const findLatestOtherOpinions = async (
   }
   return {
     createdAt: latest.createdAt,
-    // グループの ID は、参加者が要約を起点に対話を始めるときに送るため返す（issue #177）。材料の課題の ID は返さない
+    // グループの ID は、参加者が要約を起点に対話を始めるときに送るため返す（issue #177）。材料の意見の ID は返さない
     groups: latest.groups
       .filter(
         (group) =>
