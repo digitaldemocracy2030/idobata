@@ -27,6 +27,7 @@ import { findActiveOrigin } from "../services/opinionOrigin.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { emitNewExtraction } from "../services/socketService.js";
 import type { IChatMessage, IOpinionOriginRef } from "../types/index.js";
+import { contentForLog } from "../utils/llmContentLog.js";
 import { linkItemToQuestions } from "./linkingWorker.js";
 
 /** 抽出アイテムの型（additions 配列の要素） */
@@ -493,7 +494,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
         console.warn(
           "[ExtractionWorker] LLM did not return valid JSON or expected structure for chat %s. Response:",
           sourceOriginId,
-          llmResponse
+          contentForLog(llmResponse)
         );
         return;
       }
@@ -566,7 +567,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
           console.warn(
             "[ExtractionWorker] Invalid update item received from LLM for chat %s:",
             sourceOriginId,
-            item
+            contentForLog(item)
           );
           continue;
         }
@@ -689,7 +690,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
         console.warn(
           "[ExtractionWorker] LLM did not return valid JSON or expected structure for import %s. Response:",
           sourceOriginId,
-          llmResponse
+          contentForLog(llmResponse)
         );
         importItem.status = "failed";
         importItem.errorMessage = "LLM response invalid";

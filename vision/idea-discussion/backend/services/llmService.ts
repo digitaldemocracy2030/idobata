@@ -12,12 +12,16 @@
 import dotenv from "dotenv";
 import OpenAI from "openai";
 import type {
+  ChatCompletion,
   ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
   ChatCompletionMessageToolCall,
   ChatCompletionTool,
 } from "openai/resources/chat/completions.js";
-import type { CompletionUsage } from "openai/resources/completions.js";
+import {
+  contentForLog,
+  isLlmContentLogEnabled,
+} from "../utils/llmContentLog.js";
 import {
   type LlmConnection,
   getLlmConnection,
@@ -74,16 +78,19 @@ const requireParametersParam = (
     : {};
 
 /**
- * 使ったトークン数を、1 回の呼び出しにつき 1 行の JSON でログに出す
+ * 使ったトークン数・かかった時間・終わり方を、1 回の呼び出しにつき 1 行の JSON でログに出す
  *
- * 目的: どの処理がトークンを多く使っているかを、ログの集計で調べられるようにする。
+ * 目的: どの処理がトークンを多く使っているかと、応答が空・途中で切れた原因（finishReason が length など）を、
+ *       本文を出さずにログで調べられるようにする。
  * 注意: 送った内容と応答の本文は含めない。接続先が返さなかった値は null にする（推定値で埋めない）。
  */
 const logTokenUsage = (
   purpose: string | undefined,
   model: string,
-  usage: CompletionUsage | undefined
+  completion: ChatCompletion,
+  startedAt: number
 ): void => {
+  const { usage } = completion;
   console.log(
     `[LLM usage] ${JSON.stringify({
       purpose: purpose ?? null,
@@ -91,6 +98,8 @@ const logTokenUsage = (
       promptTokens: usage?.prompt_tokens ?? null,
       cachedTokens: usage?.prompt_tokens_details?.cached_tokens ?? null,
       completionTokens: usage?.completion_tokens ?? null,
+      finishReason: completion.choices[0]?.finish_reason ?? null,
+      durationMs: Date.now() - startedAt,
     })}`
   );
 };
@@ -208,17 +217,22 @@ async function callLLM(
     messages: messages as ChatCompletionMessageParam[],
     ...outputFormatParams(useJsonOutput, jsonSchema, connection),
   };
-  console.log(
-    "Calling LLM with options:",
-    JSON.stringify(requestParams, null, 2)
-  ); // Log request details
+  if (isLlmContentLogEnabled()) {
+    console.log(
+      "Calling LLM with options:",
+      JSON.stringify(requestParams, null, 2)
+    );
+  }
 
   const openai = createClient(connection);
 
   try {
+    const startedAt = Date.now();
     const completion = await openai.chat.completions.create(requestParams);
-    logTokenUsage(options.purpose, model, completion.usage);
-    console.log("LLM Response:", JSON.stringify(completion, null, 2)); // Log full response
+    logTokenUsage(options.purpose, model, completion, startedAt);
+    if (isLlmContentLogEnabled()) {
+      console.log("LLM Response:", JSON.stringify(completion, null, 2));
+    }
     const content = completion.choices[0].message?.content;
 
     if (!content) {
@@ -235,12 +249,14 @@ async function callLLM(
             content
         );
       } catch (e) {
-        console.error("Failed to parse LLM JSON response:", content, e);
-        // Return the raw content if JSON parsing fails, maybe it's just text
-        // Or throw a specific error if JSON is strictly required
-        throw new Error(
-          `LLM did not return valid JSON. Raw response: ${content}`
+        // JSON.parse のエラーの文には、応答の一部が入ることがある
+        console.error(
+          "Failed to parse LLM JSON response (%d characters):",
+          content.length,
+          contentForLog(content),
+          contentForLog(e)
         );
+        throw new Error("LLM did not return valid JSON.");
       }
     }
     return content;
@@ -316,7 +332,7 @@ const runToolCall = async (
  *         ツールが黙って無視されるため
  * 注意: AI の発言は、受け取った形のまま会話に足す。Gemini は推論情報（reasoning_details）が
  *       欠けた会話ではツールの続きを受け付けないため。
- *       送る内容には参考資料の本文が含まれ大きくなるため、callLLM と違い、リクエストと応答の全文はログに出さない。
+ *       送る内容には参考資料の本文が含まれ大きくなるため、LLM_LOG_CONTENT=true でも、リクエストと応答の全文はログに出さない。
  *       呼び出し元の messages は書き換えない。
  *
  * @param messages - 会話のメッセージ
@@ -351,8 +367,9 @@ async function callLLMWithTools(
         ...(round >= maxToolRounds ? { tool_choice: "none" as const } : {}),
         ...requireParametersParam(connection),
       };
+      const startedAt = Date.now();
       const completion = await openai.chat.completions.create(requestParams);
-      logTokenUsage(purpose, model, completion.usage);
+      logTokenUsage(purpose, model, completion, startedAt);
       const message = completion.choices[0].message;
       const toolCalls = message.tool_calls ?? [];
       if (toolCalls.length === 0 || round >= maxToolRounds) {

@@ -61,6 +61,7 @@ import {
 } from "../services/questionClustering.js";
 import { QuestionGenerationError } from "../services/questionGenerationErrors.js";
 import type { ITheme } from "../types/index.js";
+import { contentForLog } from "../utils/llmContentLog.js";
 import { linkQuestionToAllItems } from "./linkingWorker.js";
 
 /** クラスタリングの方式で使うテーマの設定 */
@@ -254,7 +255,7 @@ async function generateQuestionsFromAllProblems(
   ) {
     console.error(
       "[QuestionGenerator] Failed to get valid questions array from LLM response:",
-      llmResponse
+      contentForLog(llmResponse)
     );
     throw new Error("LLM の応答から重要論点を読み取れませんでした");
   }

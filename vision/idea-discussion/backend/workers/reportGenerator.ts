@@ -20,6 +20,7 @@ import Solution from "../models/Solution.js";
 import { callLLM } from "../services/llmService.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { numberOpinions, readSources } from "../services/summarySources.js";
+import { contentForLog } from "../utils/llmContentLog.js";
 
 /** レポート生成 LLM レスポンスの型 */
 interface ReportLLMResponse {
@@ -148,7 +149,7 @@ Please provide the output as a JSON object with "introduction" and "issues" keys
     ) {
       console.error(
         "[ReportGenerator] Failed to get valid JSON response from LLM:",
-        response
+        contentForLog(response)
       );
       throw new Error(
         "Invalid response format from LLM for report example generation."
