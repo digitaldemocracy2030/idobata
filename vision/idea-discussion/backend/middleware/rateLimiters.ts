@@ -309,7 +309,8 @@ export const createRateLimiters = (config: RateLimitConfig) => ({
   chatPerUserPerDay: buildLimiter(config, "chatPerUserPerDay", {
     windowMs: ONE_DAY_MS,
     keyGenerator: participantKey,
-    // AI の返事を受け取れなかった送信で、1 日の回数を減らさない
+    // AI の返事を受け取れなかった送信で、1 日の回数を減らさない。
+    // 注意: 返事の前に接続が切れた送信も数えない（その場合も AI は使われる）
     skipFailedRequests: true,
     body: DAILY_CHAT_LIMIT_BODY,
   }),
