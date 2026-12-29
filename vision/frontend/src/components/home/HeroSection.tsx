@@ -100,7 +100,7 @@ const HeroSection = ({ latestQuestions = [] }: HeroSectionProps) => {
           <p className="text-md text-foreground font-bold mb-4 max-w-2xl mx-auto leading-relaxed">
             重要論点を選んで対話をはじめてください。
             <br />
-            対話内容は自動でレポートにまとめられ、政策立案に活かされます。
+            対話から抜き出した意見をもとに、主催者がレポートを作ります。
           </p>
 
           <div className="flex flex-col items-center gap-4">

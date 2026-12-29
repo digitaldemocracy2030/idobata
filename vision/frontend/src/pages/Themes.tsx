@@ -13,8 +13,7 @@ const Themes = () => {
       <BreadcrumbView items={breadcrumbItems} />
       <SectionHeading title="議論テーマ一覧" />
       <p className="text-base text-neutral-600 mb-8">
-        全国から寄せられた多様な意見をもとに、重要な社会課題について議論するテーマを設定しています。
-        関心のあるテーマに参加して、あなたの声を政策づくりに活かしましょう。
+        関心のあるテーマを選んで、AIとの対話に参加してください。
       </p>
 
       {isLoading && (
