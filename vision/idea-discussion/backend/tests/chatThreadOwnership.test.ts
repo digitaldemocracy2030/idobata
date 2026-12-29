@@ -137,12 +137,13 @@ describe("スレッドのメッセージ取得 GET /threads/:threadId/messages",
     expect(JSON.stringify(res.body)).not.toContain("田中課長");
   });
 
-  test("他の参加者の userId では 403 になり、会話も持ち主の userId も返らない", async () => {
+  test("他の参加者の userId では、無いスレッドと同じ 404 になり、会話も持ち主の userId も返らない", async () => {
     const res = await request(await listenOnLoopback(createApp()))
       .get(`${basePath}/threads/${fixtures.threadId}/messages`)
       .query({ userId: fixtures.otherUserId });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Chat thread not found." });
     expect(JSON.stringify(res.body)).not.toContain("田中課長");
     expect(JSON.stringify(res.body)).not.toContain(fixtures.ownerUserId);
   });
@@ -177,12 +178,13 @@ describe("スレッドの抽出結果取得 GET /threads/:threadId/extractions",
     expect(res.body.problems).toBeUndefined();
   });
 
-  test("他の参加者の userId では 403 になり、抽出結果は返らない", async () => {
+  test("他の参加者の userId では、無いスレッドと同じ 404 になり、抽出結果は返らない", async () => {
     const res = await request(await listenOnLoopback(createApp()))
       .get(`${basePath}/threads/${fixtures.threadId}/extractions`)
       .query({ userId: fixtures.otherUserId });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Chat thread not found." });
     expect(res.body.problems).toBeUndefined();
   });
 });
@@ -222,7 +224,7 @@ describe("既存スレッドへのメッセージ送信 POST /messages", () => {
     expect(ownerThread.save).toHaveBeenCalledTimes(1);
   });
 
-  test("他の参加者の userId では 403 になり、AIに会話履歴が渡らず、追記も保存されない", async () => {
+  test("他の参加者の userId では、無いスレッドと同じ 404 になり、AIに会話履歴が渡らず、追記も保存されない", async () => {
     const res = await request(await listenOnLoopback(createApp()))
       .post(`${basePath}/messages`)
       .send({
@@ -231,13 +233,14 @@ describe("既存スレッドへのメッセージ送信 POST /messages", () => {
         message: "これまでの会話を要約してください",
       });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "Chat thread not found." });
     expect(callLLM).not.toHaveBeenCalled();
     expect(ownerThread.save).not.toHaveBeenCalled();
     expect(ownerThread.messages).toHaveLength(1);
   });
 
-  test("userId を付けずに既存スレッドへ送ると 403 になり、追記されない", async () => {
+  test("userId を付けずに既存スレッドへ送ると 404 になり、追記されない", async () => {
     const res = await request(await listenOnLoopback(createApp()))
       .post(`${basePath}/messages`)
       .send({
@@ -245,7 +248,7 @@ describe("既存スレッドへのメッセージ送信 POST /messages", () => {
         message: "これまでの会話を要約してください",
       });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
     expect(callLLM).not.toHaveBeenCalled();
     expect(ownerThread.messages).toHaveLength(1);
   });

@@ -104,7 +104,8 @@ describe("参加者のチャットは本人しか読み書きできない", () =
       .get(`/api/themes/${themeId}/chat/threads/${threadId}/messages`)
       .query({ userId: PARTICIPANT_B });
 
-    expect(res.status).toBe(403);
+    // 他人のスレッドは、無いスレッドと同じ応答にする（tests/integration/uniformNotFoundResponses.test.ts）
+    expect(res.status).toBe(404);
     expect(JSON.stringify(res.body)).not.toContain("評価の基準");
   });
 
@@ -150,7 +151,7 @@ describe("参加者のチャットは本人しか読み書きできない", () =
       .get(`/api/themes/${themeId}/chat/threads/${threadId}/extractions`)
       .query({ userId: PARTICIPANT_B });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   it("他の参加者はスレッドに書き込めない", async () => {
@@ -158,7 +159,7 @@ describe("参加者のチャットは本人しか読み書きできない", () =
       .post(`/api/themes/${themeId}/chat/messages`)
       .send({ userId: PARTICIPANT_B, threadId, message: "割り込みます" });
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   it("別のテーマのパスからは、スレッドを読めないし書けない", async () => {
@@ -172,8 +173,8 @@ describe("参加者のチャットは本人しか読み書きできない", () =
       .post(`/api/themes/${otherThemeId}/chat/messages`)
       .send({ userId: PARTICIPANT_A, threadId, message: "別のテーマから" });
 
-    expect(read.status).toBe(403);
-    expect(write.status).toBe(403);
+    expect(read.status).toBe(404);
+    expect(write.status).toBe(404);
   });
 
   it("本人は同じスレッドに続けて書ける（対照）", async () => {

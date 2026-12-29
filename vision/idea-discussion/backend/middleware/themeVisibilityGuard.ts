@@ -5,8 +5,9 @@
  *       論点の ID を知っているだけで取得できないようにする。
  *       規則はテーマ詳細（themeController.ts の getThemeDetail）と同じで、管理者には制限しない。
  * 使い方: optionalProtect の後に置き、req.user で管理者かどうかを判定する。
- * 注意: - テーマ・論点の ID の形式が不正な場合や、見つからない場合は、判定せずに次へ進める。
- *         ID の検証と 404 は、各コントローラーがこれまでどおり返す
+ * 注意: - テーマ・論点の ID の形式が不正な場合は、判定せずに次へ進める。ID の検証は、各コントローラーがこれまでどおり行う
+ *       - 見つからないテーマは、非管理者には、見せないテーマと同じ 404 を返す。応答が違うと、ID を順に試すだけで
+ *         準備中・アーカイブ済みのテーマがあることが分かるため。見つからない論点は、判定せずに次へ進める
  *       - DB の読み込みに失敗した場合は next(error) でエラーとして扱い、処理には進めない
  */
 import type { NextFunction, Request, Response } from "express";
@@ -16,7 +17,10 @@ import SharpQuestion from "../models/SharpQuestion.js";
 import Theme from "../models/Theme.js";
 
 /**
- * ルートパラメータ :themeId のテーマが参加者に見せない状態なら、非管理者に 404 を返す
+ * ルートパラメータ :themeId のテーマが無いか、参加者に見せない状態なら、非管理者に 404 を返す
+ *
+ * 注意: 「無い」と「あるが見せない」で、状態コードも本文も同じにする。管理者は次へ進め、
+ *       無いテーマへの応答は各コントローラーに任せる。
  */
 export const hideUnpublishedTheme = async (
   req: Request,
@@ -30,7 +34,7 @@ export const hideUnpublishedTheme = async (
   }
   try {
     const theme = await Theme.findById(themeId).select("status").lean();
-    if (theme !== null && isHiddenFromParticipants(theme.status)) {
+    if (theme === null || isHiddenFromParticipants(theme.status)) {
       res.status(404).json({ message: "Theme not found" });
       return;
     }

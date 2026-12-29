@@ -225,8 +225,9 @@ describe("スレッドの抽出結果と発言", () => {
       expect(own.status).toBe(200);
       expect(own.text).toContain("日陰が少ない");
       for (const [theme, userId, status] of [
-        [otherThemeId, USER_ID, 403],
-        [themeId, "uuid-鈴木さんの端末", 403],
+        // ほかのテーマの URL・他人の userId は、無いスレッドと同じ 404
+        [otherThemeId, USER_ID, 404],
+        [themeId, "uuid-鈴木さんの端末", 404],
         [themeId, undefined, 400],
       ] as const) {
         const refused = await read(theme, userId);

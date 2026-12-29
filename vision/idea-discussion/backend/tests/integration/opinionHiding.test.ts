@@ -610,7 +610,7 @@ describe("非公開の意見が参加者に届かないこと", () => {
     for (const field of ["hiding", "visibility", "hiddenAt", "personal_info"]) {
       expect(extractions.text).not.toContain(field);
     }
-    expect((await read(`${base}/extractions`)).status).toBe(403);
+    expect((await read(`${base}/extractions`)).status).toBe(404);
   });
 
   it("非公開の意見に反応して抽出された公開の意見から、非公開の意見の ID は分からない", async () => {
