@@ -16,8 +16,8 @@ vi.mock("../models/SharpQuestion.js", () => ({
   default: {
     findById: vi.fn(),
     find: vi.fn(),
-    // 既定では、リンクを保存した後も論点が残っている
-    exists: vi.fn().mockResolvedValue({ _id: "650000000000000000000011" }),
+    // 論点の状態は、下の setQuestionState で決める
+    exists: vi.fn(),
   },
 }));
 vi.mock("../models/Problem.js", () => ({
@@ -64,6 +64,36 @@ import {
   linkItemToQuestions,
   linkQuestionToAllItems,
 } from "../workers/linkingWorker.js";
+
+/**
+ * SharpQuestion.exists の偽物を、論点の今の状態から作る
+ *
+ * 注意: 結び付けは、論点が取り下げられていないこと（status が withdrawn の論点を探す）と、
+ *       削除されていないこと（削除の印の無い論点を探す）を、別々の条件で確かめる。
+ * @param state.deleted - 論点が削除済み
+ * @param state.deletionStarted - 論点は残っているが、削除の印（deletionStartedAt）が付いている
+ */
+const setQuestionState = (state: {
+  deleted?: boolean;
+  deletionStarted?: boolean;
+}) => {
+  vi.mocked(SharpQuestion.exists).mockImplementation(((
+    filter: Record<string, unknown>
+  ) => {
+    const found = { _id: filter._id };
+    if (state.deleted) return Promise.resolve(null);
+    if (filter.status === "withdrawn") return Promise.resolve(null);
+    if ("deletionStartedAt" in filter && state.deletionStarted) {
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(found);
+  }) as never);
+};
+
+// 既定では、リンクを保存した後も論点が残っていて、取り下げられてもいない
+beforeEach(() => {
+  setQuestionState({});
+});
 
 describe("linkQuestionToAllItems", () => {
   beforeEach(() => {
@@ -573,7 +603,7 @@ describe("判定の途中で論点が削除された場合（issue #276）", () 
 
   test("リンクを保存した時点で論点が削除されていたら、保存したリンクを消す", async () => {
     // 前提: LLM の判定を待つ間に、管理者が下書きの論点を削除した
-    vi.mocked(SharpQuestion.exists).mockResolvedValueOnce(null);
+    setQuestionState({ deleted: true });
 
     await linkQuestionToAllItems(questionId);
 
@@ -586,12 +616,7 @@ describe("判定の途中で論点が削除された場合（issue #276）", () 
   test("リンクを保存した時点で論点の削除が始まっていたら、論点がまだ残っていても保存したリンクを消す", async () => {
     // 前提: 削除の処理がリンクを消し終えた後、論点を消す前に、このリンクが保存された。
     //       削除が始まった論点には印（deletionStartedAt）が付いている
-    vi.mocked(SharpQuestion.exists).mockImplementationOnce(((
-      filter: Record<string, unknown>
-    ) =>
-      Promise.resolve(
-        "deletionStartedAt" in filter ? null : { _id: questionId }
-      )) as never);
+    setQuestionState({ deletionStarted: true });
 
     await linkQuestionToAllItems(questionId);
 
