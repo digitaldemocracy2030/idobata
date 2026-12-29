@@ -50,6 +50,7 @@ const store = vi.hoisted(() => {
 
   /** 保存済みデータから、save()・deleteOne() を持つドキュメントを作る */
   const toDocument = (stored: StoredUser) => {
+    const loadedRole = stored.role;
     const doc = {
       ...stored,
       save: vi.fn(async () => {
@@ -59,7 +60,8 @@ const store = vi.hoisted(() => {
           name: doc.name,
           email: doc.email,
           password: doc.password,
-          role: doc.role,
+          // 実物の save() は、読んだ後に変えた項目だけを書く。役割を変えていなければ、保存済みの値を残す
+          role: doc.role !== loadedRole ? doc.role : state.users[index].role,
           lastLogin: doc.lastLogin,
           createdAt: doc.createdAt,
         };
@@ -129,11 +131,29 @@ const store = vi.hoisted(() => {
     ),
     updateOne: vi.fn(
       async (
-        filter: { _id: unknown },
+        filter: { _id: unknown; role?: StoredUser["role"] },
         update: { role: StoredUser["role"] }
       ) => {
-        const found = state.users.find((u) => u._id === String(filter._id));
+        const found = state.users.find(
+          (u) =>
+            u._id === String(filter._id) &&
+            (filter.role === undefined || u.role === filter.role)
+        );
         if (found) found.role = update.role;
+        return { matchedCount: found ? 1 : 0 };
+      }
+    ),
+    deleteOne: vi.fn(
+      async (filter: { _id: unknown; role?: { $ne: StoredUser["role"] } }) => {
+        const before = state.users.length;
+        state.users = state.users.filter(
+          (u) =>
+            !(
+              u._id === String(filter._id) &&
+              (filter.role === undefined || u.role !== filter.role.$ne)
+            )
+        );
+        return { deletedCount: before - state.users.length };
       }
     ),
     countDocuments: vi.fn(
