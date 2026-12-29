@@ -581,6 +581,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
  *       変更前後の差分を PipelineConfigChangeLog に記録する。
  * 注意: 通常の updateTheme ではプロンプト変更がロックされているため、
  *       緊急修正が必要な場合はこのエンドポイントを使用する。
+ *       変更履歴を残せない入力（文字列でない理由など）は、テーマを書き換える前に断る。
  *       model に null を送ると、テーマの選択を消してシステム設定に従う状態に戻す（Issue #568）。
  */
 export const emergencyUpdatePipelineConfig = async (
@@ -590,14 +591,28 @@ export const emergencyUpdatePipelineConfig = async (
   const { themeId } = req.params;
   const { stageId, model, prompt, reason } = req.body;
 
-  if (!reason) {
+  // 理由は、空でない文字列で受け取る。配列やオブジェクトを通すと、テーマを書き換えた後の
+  // 変更履歴の保存だけが失敗し、プロンプトは変わったのに履歴が残らなくなる
+  if (typeof reason !== "string" || !reason.trim()) {
     return res.status(400).json({
-      message: "緊急修正の理由（reason）は必須です。",
+      message: "緊急修正の理由（reason）は必須です。文字列で指定してください。",
     });
   }
 
   if (!stageId) {
     return res.status(400).json({ message: "stageId は必須です。" });
+  }
+
+  // model と prompt も、文字列（model は null も可）だけを受け取る
+  if (prompt !== undefined && typeof prompt !== "string") {
+    return res
+      .status(400)
+      .json({ message: "prompt は文字列で指定してください。" });
+  }
+  if (model !== undefined && model !== null && typeof model !== "string") {
+    return res
+      .status(400)
+      .json({ message: "model は文字列か null で指定してください。" });
   }
 
   // model と prompt の少なくとも一方は必須
