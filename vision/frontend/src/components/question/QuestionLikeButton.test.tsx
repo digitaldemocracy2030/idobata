@@ -129,6 +129,44 @@ describe("QuestionLikeButton", () => {
     expect(button.getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("応答だけが失われて失敗しても、付け外しが届いていれば、読み直した状態を表示して、失敗と知らせないこと", async () => {
+    // 前提: サーバーは「気になる」を付けたが、応答が回線で失われた。読み直すと、付いている
+    mocks.getLikeStatus
+      .mockResolvedValueOnce(ok({ liked: false, count: 4 }))
+      .mockResolvedValueOnce(ok({ liked: true, count: 5 }));
+    mocks.toggleLike.mockResolvedValue(err(new Error("Failed to fetch")));
+
+    const button = await renderButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(mocks.toggleLike).toHaveBeenCalledTimes(1);
+    expect(mocks.getLikeStatus).toHaveBeenCalledTimes(2);
+    expect(button.textContent).toContain("5");
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("失敗した後の読み直しも失敗したら、件数を変えずに、失敗したことを知らせること", async () => {
+    // 前提: 回線が切れていて、付け外しも、その後の読み直しも届かない
+    mocks.getLikeStatus
+      .mockResolvedValueOnce(ok({ liked: false, count: 4 }))
+      .mockResolvedValueOnce(err(new Error("Failed to fetch")));
+    mocks.toggleLike.mockResolvedValue(err(new Error("Failed to fetch")));
+
+    const button = await renderButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "変更できませんでした"
+    );
+    expect(button.textContent).toContain("4");
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("disabled を渡すと、件数は表示したまま押せなくすること", async () => {
     // 前提: 意見の募集を終えたテーマの論点
     mocks.getLikeStatus.mockResolvedValue(ok({ liked: false, count: 4 }));

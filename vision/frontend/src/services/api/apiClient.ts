@@ -488,16 +488,21 @@ export class ApiClient {
     );
   }
 
+  /**
+   * 「気になる」を付け外しする
+   *
+   * 注意: 付いていれば外し、無ければ付ける API なので、自動ではやり直さない。サーバーが処理した後に
+   *       応答だけが失われたときにやり直すと、もう一度切り替わって元に戻る。
+   *       失敗したときは、呼び出し側が getLikeStatus で今の状態を読み直す（hooks/useLike.ts）。
+   */
   async toggleLike(
     targetType: string,
     targetId: string,
     userId: string
   ): Promise<HttpResult<{ liked: boolean; count: number }>> {
-    return this.withRetry(() =>
-      this.httpClient.post<{ liked: boolean; count: number }>(
-        `/likes/${targetType}/${targetId}`,
-        { userId }
-      )
+    return this.httpClient.post<{ liked: boolean; count: number }>(
+      `/likes/${targetType}/${targetId}`,
+      { userId }
     );
   }
 

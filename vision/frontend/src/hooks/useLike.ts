@@ -45,8 +45,20 @@ export function useLike(targetType: string, targetId: string) {
 
     if (result.isErr()) {
       console.error("Failed to toggle like:", result.error);
-      setError("Failed to toggle like");
-      setHasToggleFailed(true);
+      // サーバーが処理した後に応答だけが失われた場合があるので、今の状態を読み直して画面を合わせる。
+      // 読み直した状態が押す前と逆になっていれば、付け外しは届いているので、失敗として知らせない
+      const status = await apiClient.getLikeStatus(
+        targetType,
+        targetId,
+        user.id
+      );
+      if (status.isOk()) {
+        setIsLiked(status.value.liked);
+        setLikeCount(status.value.count);
+      }
+      const wasApplied = status.isOk() && status.value.liked !== isLiked;
+      setError(wasApplied ? null : "Failed to toggle like");
+      setHasToggleFailed(!wasApplied);
       setIsLoading(false);
       return;
     }
