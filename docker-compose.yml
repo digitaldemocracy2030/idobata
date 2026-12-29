@@ -54,7 +54,8 @@ services:
     container_name: mongo-dev
     image: mongo:latest
     ports:
-      - "27017:27017" # Expose MongoDB port to host (optional, for external tools)
+      # MongoDB Compass などの道具用。認証が無いので、ホストの外からは届かないように 127.0.0.1 にだけ公開する
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db # Persist data using a named volume
 

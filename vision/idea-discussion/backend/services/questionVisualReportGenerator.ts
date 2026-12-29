@@ -20,6 +20,7 @@ import QuestionLink from "../models/QuestionLink.js";
 import QuestionVisualReport from "../models/QuestionVisualReport.js";
 import SharpQuestion from "../models/SharpQuestion.js";
 import Solution from "../models/Solution.js";
+import { extractHtmlDocument } from "../utils/extractHtmlDocument.js";
 import { resolveTierModel } from "./llmConnectionService.js";
 import { callLLM } from "./llmService.js";
 import { resolveStageConfig } from "./pipelineConfigService.js";
@@ -160,7 +161,7 @@ ${markdownContent}
     if (!completion) {
       throw new Error("Failed to generate visual report");
     }
-    const overallAnalysis = completion.replace(/^```html|```$/g, "").trim();
+    const overallAnalysis = extractHtmlDocument(completion);
 
     // Find the latest existing report for this questionId to determine the next version
     const latestReport = await QuestionVisualReport.findOne({

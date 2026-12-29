@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { OpinionOrigin, OpinionReaction } from "../../lib/opinionReaction";
 import { apiClient } from "../../services/api/apiClient";
+import { isSafeToResend } from "../../services/chatManagers/chatSendErrorMessage";
 import {
   type HiddenOpinions,
   MessageType,
@@ -67,7 +68,8 @@ interface ThemeDetailTemplateProps {
   showClosedBanner?: boolean;
   /** チャットに、会話の始め方の案内を出してよいか（issue #204） */
   showStarters?: boolean;
-  onSendMessage?: (message: string) => void;
+  /** 参加者の発言を送る。送れず、同じ文を送り直してよいときだけ false を返す */
+  onSendMessage?: (message: string) => Promise<boolean>;
   /**
    * 「寄せられた意見」で反応が押されたときに、起点にした意見と意見の文を受け取る（issue #177）。
    * 渡さなければ反応ボタンを出さない
@@ -143,12 +145,13 @@ const ThemeDetailTemplate = forwardRef<
           }
       : undefined;
 
-    const handleSendMessageInternal = async (message: string) => {
+    const handleSendMessageInternal = async (
+      message: string
+    ): Promise<boolean> => {
       console.log("Message sent:", message);
 
       if (onSendMessage) {
-        onSendMessage(message);
-        return;
+        return onSendMessage(message);
       }
 
       chatRef.current?.addMessage(message, "user");
@@ -166,7 +169,7 @@ const ThemeDetailTemplate = forwardRef<
           `メッセージ送信エラー: ${result.error.message}`,
           "system"
         );
-        return;
+        return !isSafeToResend(result.error);
       }
 
       const responseData = result.value;
@@ -181,6 +184,7 @@ const ThemeDetailTemplate = forwardRef<
         setUserId(responseData.userId);
         userIdManager.setUserId(responseData.userId);
       }
+      return true;
     };
 
     const breadcrumbItems = [

@@ -45,13 +45,14 @@ vi.mock("../../services/socket/socketClient", () => ({
 }));
 
 import { apiClient } from "../../services/api/apiClient";
+import { ApiError } from "../../services/api/apiError";
 import { QuestionChatManager } from "./QuestionChatManager";
 import { ThemeDetailChatManager } from "./ThemeDetailChatManager";
 
 const createdThreadId = "650000000000000000000100";
 
 type ManagerLike = {
-  addMessage: (content: string, type: "user") => Promise<void>;
+  addMessage: (content: string, type: "user") => Promise<unknown>;
 };
 
 /** 検証対象のマネージャーと、その送信 API のモックの組 */
@@ -135,6 +136,24 @@ describe.each(cases)(
       await manager.addMessage("結論が出ません", "user");
 
       expect(threadIdOfCall(sendMock, 1)).toBeUndefined();
+    });
+
+    it("サーバーがエラーを返したら、送り直してよいと伝えること", async () => {
+      sendMock.mockResolvedValue(
+        err(ApiError.fromHttpError({ status: 500 } as Response))
+      );
+      const manager = createManager();
+      await flushPromises();
+
+      expect(await manager.addMessage("会議が長引きます", "user")).toBe(false);
+    });
+
+    it("返事を待ちきれなかったら、発言が届いていることがあるので、送り直してよいとは伝えないこと", async () => {
+      sendMock.mockResolvedValue(err(ApiError.fromTimeoutError()));
+      const manager = createManager();
+      await flushPromises();
+
+      expect(await manager.addMessage("会議が長引きます", "user")).toBe(true);
     });
   }
 );

@@ -7,7 +7,8 @@ import { ChatProvider, useChat } from "./ChatProvider";
 import { ChatSheet } from "./ChatSheet";
 
 interface FloatingChatProps {
-  onSendMessage?: (message: string) => void;
+  /** 参加者の発言を送る。送れず、同じ文を送り直してよいときだけ false を返す */
+  onSendMessage?: (message: string) => Promise<boolean>;
   onClose?: () => void;
   onOpen?: () => void;
   disabled?: boolean;
@@ -84,10 +85,6 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
       }
     };
 
-    const handleSendMessage = (message: string) => {
-      onSendMessage?.(message);
-    };
-
     useImperativeHandle(ref, () => ({
       addMessage: (
         content: string,
@@ -128,7 +125,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
             <ChatSheet
               isOpen={isOpen}
               onClose={handleClose}
-              onSendMessage={handleSendMessage}
+              onSendMessage={onSendMessage}
               isDesktop={isDesktop}
               disabled={disabled}
               disabledMessage={disabledMessage}

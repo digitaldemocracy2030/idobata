@@ -56,4 +56,21 @@ describe("HowTo の「レポートを見る」", () => {
     expect(text).toContain("PDFとして保存");
     expect(text).not.toContain("画像");
   });
+
+  it("レポートは自動ではなく、主催者が作ると表示されると案内すること", () => {
+    act(() => {
+      root.render(
+        <MemoryRouter>
+          <MockProvider>
+            <HowTo />
+          </MockProvider>
+        </MemoryRouter>
+      );
+    });
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("レポートは、主催者が作ると");
+    expect(text).not.toContain("レポートが自動生成");
+    expect(text).not.toContain("自動でレポート");
+  });
 });

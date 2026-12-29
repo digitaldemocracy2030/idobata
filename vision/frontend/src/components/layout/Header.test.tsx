@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Header from "./Header";
 
 vi.mock("../../contexts/SiteConfigContext", () => ({
+  DEFAULT_TITLE: "いどばたビジョン",
   useSiteConfig: () => ({ siteConfig: null, loading: false, error: null }),
 }));
 

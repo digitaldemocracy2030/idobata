@@ -188,9 +188,9 @@ curl -s https://idobata.example.org/ | grep 'property="og:image"'
 
 LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI なら、システム設定の「LLM プロバイダー」で「Azure OpenAI」を選び、URL を `https://<リソース名>.openai.azure.com` にし、API キーにはそのリソースのキー、用途ごとのモデルの 3 つにはデプロイ名を入れます。
 
-backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
+backend は、LLM に送った内容と応答の本文を、既定ではログに出しません（v2.0.0 までは、すべて出していました。それまでのログには参加者の発言が残っています）。プロンプトの不具合などを調べるときだけ、`.env` に `LLM_LOG_CONTENT=true` と書いてコンテナを作り直すと、標準出力に出ます（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めてから使い、調べ終わったら外してください。
 
-LLM を呼ぶたびに、使ったトークン数も `[LLM usage]` で始まる 1 行で出します（処理、モデル、入力・入力のうちキャッシュが効いた分・出力のトークン数。発言の本文は含みません）。どの処理が多く使っているかは、次のように集計できます（`jq` が要ります）。
+LLM を呼ぶたびに、使ったトークン数も `[LLM usage]` で始まる 1 行で出します（処理、モデル、入力・入力のうちキャッシュが効いた分・出力のトークン数、応答の終わり方 `finishReason`、かかった時間 `durationMs`。発言の本文は含みません）。応答が途中で切れたときは、`finishReason` が `length` になります。どの処理が多く使っているかは、次のように集計できます（`jq` が要ります）。
 
 ```bash
 docker compose -f deploy/vision/compose.yml logs --no-log-prefix idea-backend \
@@ -287,11 +287,62 @@ v1.0 の画面には出なかったプロンプトが、v2.0 では既定で、�
 - `mongo_data`: テーマ・意見・論点・管理者など、すべてのデータ
 - `uploads`: 利用者のプロフィール画像
 
-MongoDB は、たとえば次のように書き出せます。
+次のように書き出せます。
 
 ```bash
-docker compose -f deploy/vision/compose.yml exec mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
+docker compose -f deploy/vision/compose.yml exec -T mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
+docker compose -f deploy/vision/compose.yml cp idea-backend:/app/vision/idea-discussion/backend/uploads ./idobata-uploads-$(date +%Y%m%d)
 ```
+
+書き出したファイルには、参加者の発言が入っています。置き場所と、読める人を決めておいてください。
+
+`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` も、別の場所に控えておきます。この値が無いと、戻した後に、管理画面で登録した API キーを読めません（管理画面で登録し直すことになります）。
+
+### 戻せるかを確かめる
+
+壊れたファイルを取り続けていても、戻すときまで気づけません。ときどき、別の名前のデータベース（`restore_check`）に戻してみてください。動いているデータは変わりません。
+
+1. 別の名前のデータベースに戻す（ファイル名は、書き出したものに変える）
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongorestore --archive --gzip \
+     --nsInclude 'idea_discussion_db.*' --nsFrom 'idea_discussion_db.*' --nsTo 'restore_check.*' < idobata-20270101.archive.gz
+   ```
+   最後に「`0 document(s) failed to restore.`」と出ることを確かめます
+2. テーマ・課題・解決策・会話の件数を、動いているデータと比べる
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongosh --quiet --eval '
+     for (const name of ["idea_discussion_db", "restore_check"]) {
+       const d = db.getSiblingDB(name);
+       print(name, d.themes.countDocuments(), d.problems.countDocuments(), d.solutions.countDocuments(), d.chatthreads.countDocuments());
+     }'
+   ```
+   書き出した後に増えた分だけ、`restore_check` のほうが少なくなります
+3. 確かめ終わったら、`restore_check` を消す
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongosh --quiet restore_check --eval 'db.dropDatabase()'
+   ```
+
+### 戻す
+
+**今のデータは、書き出した時点のものに置き換わります。** その後に書かれた意見や会話は消えるので、先に今のデータも書き出しておいてください。
+
+1. 書き込みを止める
+   ```bash
+   docker compose -f deploy/vision/compose.yml stop idea-backend
+   ```
+2. データベースを戻す（`--drop` は、戻す前に、同じ名前のコレクションの今の中身を消す指定です）
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongorestore --archive --gzip --drop \
+     --nsInclude 'idea_discussion_db.*' < idobata-20270101.archive.gz
+   ```
+3. 起動して、プロフィール画像を戻す
+   ```bash
+   docker compose -f deploy/vision/compose.yml up -d
+   docker compose -f deploy/vision/compose.yml cp ./idobata-uploads-20270101/. idea-backend:/app/vision/idea-discussion/backend/uploads
+   ```
+4. 利用者画面と管理画面を開き、テーマと意見が見えることを確かめる
+
+版を上げる前の状態に戻すときは、2 の前に、コードも元の版に戻してビルドし直します（`git switch` などで戻してから `docker compose -f deploy/vision/compose.yml build`）。新しい版が形を変えたデータは、前の版では読めないことがあるので、コードとデータの両方を戻してください。
 
 ## 研修や授業で使うとき
 

@@ -6,15 +6,19 @@
  *       その意見を起点に対話を始められるようにする（issue #177）。
  *       参加者自身の意見（isMine）には、「この意見を直す・足す」だけを出す（issue #186）。
  */
-import { User } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import type { OpinionReaction } from "../../lib/opinionReaction";
 import OpinionReactionButtons from "./OpinionReactionButtons";
 
 interface OtherOpinionCardProps {
   text: string;
-  userName: string;
+  /**
+   * カードに出す見出し（「意見1」など）
+   * 注意: 1 人が何件も書くことがあるので、「ユーザー1」のように人数と読める名前にしない
+   */
+  label: string;
   type: "課題" | "対策";
-  userIconColor: "red" | "blue" | "yellow" | "green";
+  iconColor: "red" | "blue" | "yellow" | "green";
   /** 押された反応の種類を受け取る。渡さなければ反応ボタンを出さない */
   onReact?: (reaction: OpinionReaction) => void;
   /** 反応ボタンを押せなくする（コメントを受け付けないテーマなど） */
@@ -25,9 +29,9 @@ interface OtherOpinionCardProps {
 
 const OtherOpinionCard = ({
   text,
-  userName,
+  label,
   type,
-  userIconColor,
+  iconColor,
   onReact,
   reactionDisabled = false,
   isMine = false,
@@ -39,8 +43,8 @@ const OtherOpinionCard = ({
     return "bg-green-100 border border-green-300 text-green-500";
   };
 
-  const getUserIconStyles = () => {
-    switch (userIconColor) {
+  const getIconStyles = () => {
+    switch (iconColor) {
       case "red":
         return "bg-red-50 text-red-300";
       case "blue":
@@ -71,13 +75,13 @@ const OtherOpinionCard = ({
       <div className="flex items-center gap-2">
         <div className="w-8 h-8 border border-black/36 rounded-full flex items-center justify-center">
           <div
-            className={`w-8 h-8 ${getUserIconStyles()} rounded-full flex items-center justify-center`}
+            className={`w-8 h-8 ${getIconStyles()} rounded-full flex items-center justify-center`}
           >
-            <User className="w-6 h-6 stroke-2" />
+            <MessageCircle className="w-5 h-5 stroke-2" />
           </div>
         </div>
         <span className="text-base font-bold text-gray-800 leading-8 tracking-wide">
-          {userName}
+          {label}
         </span>
       </div>
       {onReact && (

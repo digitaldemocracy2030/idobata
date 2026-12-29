@@ -36,6 +36,9 @@ import {
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
 import { type MessageType, SystemMessage, SystemNotification } from "../types";
 
+/** 「ほかの人の意見」のアイコンの色。表示している順に繰り返す */
+const OPINION_ICON_COLORS = ["red", "blue", "yellow", "green"] as const;
+
 const QuestionDetail = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
   const { user } = useAuth();
@@ -188,11 +191,8 @@ const QuestionDetail = () => {
     !isThemeLoading &&
     !readPendingOpinionStart(location.state);
 
-  const handleSendMessage = (message: string) => {
-    if (chatManager) {
-      chatManager.addMessage(message, "user");
-    }
-  };
+  const handleSendMessage = async (message: string): Promise<boolean> =>
+    chatManager ? chatManager.addMessage(message, "user") : false;
 
   if (isLoading) {
     return (
@@ -391,29 +391,21 @@ const QuestionDetail = () => {
             {(() => {
               // 課題と対策を統合して新しい順に並べる
               const allOpinions = [
-                ...opinions.issues.map((issue, index) => ({
+                ...opinions.issues.map((issue) => ({
                   id: issue.id,
                   text: issue.text,
                   originType: issue.originType,
                   isMine: issue.isMine,
                   type: "課題" as const,
                   relevance: issue.relevance,
-                  userName: `ユーザー${index + 1}`,
-                  userIconColor: ["red", "blue", "yellow", "green"][
-                    index % 4
-                  ] as "red" | "blue" | "yellow" | "green",
                 })),
-                ...opinions.solutions.map((solution, index) => ({
+                ...opinions.solutions.map((solution) => ({
                   id: solution.id,
                   text: solution.text,
                   originType: solution.originType,
                   isMine: solution.isMine,
                   type: "対策" as const,
                   relevance: solution.relevance,
-                  userName: `ユーザー${index + opinions.issues.length + 1}`,
-                  userIconColor: ["red", "blue", "yellow", "green"][
-                    (index + opinions.issues.length) % 4
-                  ] as "red" | "blue" | "yellow" | "green",
                 })),
               ];
 
@@ -428,13 +420,18 @@ const QuestionDetail = () => {
                     className={`bg-gray-100 rounded-xl p-3 relative ${isOpinionsExpanded ? "" : "max-h-[200px] overflow-hidden"}`}
                   >
                     <div className="flex flex-col md:flex-row md:flex-wrap gap-4 pt-3">
-                      {displayedOpinions.map((opinion) => (
+                      {displayedOpinions.map((opinion, index) => (
                         <OtherOpinionCard
                           key={opinion.id}
                           text={opinion.text}
-                          userName={opinion.userName}
+                          // 表示している順の、意見の番号。人の番号ではない
+                          label={`意見${index + 1}`}
                           type={opinion.type}
-                          userIconColor={opinion.userIconColor}
+                          iconColor={
+                            OPINION_ICON_COLORS[
+                              index % OPINION_ICON_COLORS.length
+                            ]
+                          }
                           onReact={
                             isWithdrawn
                               ? undefined

@@ -22,7 +22,7 @@ describe.each([
 
   beforeEach(async () => {
     Element.prototype.scrollIntoView = vi.fn();
-    onSendMessage.mockReset();
+    onSendMessage.mockReset().mockResolvedValue(true);
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -77,9 +77,7 @@ describe.each([
   it("2,000 字を超えると、文を残したまま知らせを出し、ボタンでも Enter でも送らない", async () => {
     await input("あ".repeat(2001));
 
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
-      NOTICE
-    );
+    expect(document.querySelector("output")?.textContent).toContain(NOTICE);
     expect(sendButton().disabled).toBe(true);
     await pressEnter();
     expect(onSendMessage).not.toHaveBeenCalled();

@@ -18,7 +18,11 @@ import ExtendedChatHistory from "./ExtendedChatHistory";
 interface ChatSheetProps {
   isOpen: boolean;
   onClose: () => void;
-  onSendMessage?: (message: string) => void;
+  /**
+   * 参加者の発言を送る。送れず、同じ文を送り直してよいときだけ false を返す
+   * （その文を入力欄に戻し、打ち直さずに送れるようにする）
+   */
+  onSendMessage?: (message: string) => Promise<boolean>;
   isDesktop?: boolean;
   disabled?: boolean;
   disabledMessage?: string;
@@ -47,6 +51,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     initialHeight: window.innerHeight * 0.75,
   });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const noticeId = useId();
   const lengthNoticeId = useId();
   const isTooLong = inputValue.length > MAX_CHAT_MESSAGE_LENGTH;
 
@@ -56,24 +61,38 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     }
   }, [isSending, isOpen, disabled]);
 
-  const sendMessage = (message: string) => {
-    setIsSending(true);
+  /** 入力欄の高さを、中の文に合わせる */
+  const resizeInput = () => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+  };
 
-    if (onSendMessage) {
-      try {
-        onSendMessage(message);
-        setTimeout(() => {
-          setIsSending(false);
-        }, 1000);
-      } catch (error) {
-        console.error("Error sending message:", error);
-        setIsSending(false);
-      }
-    } else {
+  /** 送れなかった文を入力欄に戻す。待っている間に次の文を打ち始めていたら、そちらを残す */
+  const restoreInput = (message: string) => {
+    if (inputRef.current?.value) return;
+    setInputValue(message);
+    requestAnimationFrame(resizeInput);
+  };
+
+  const sendMessage = async (message: string) => {
+    setIsSending(true);
+    // AI の返事を待つ間も、次の文を打てるようにする
+    setTimeout(() => {
+      setIsSending(false);
+    }, 1000);
+
+    if (!onSendMessage) {
       addMessage(message, "user");
-      setTimeout(() => {
-        setIsSending(false);
-      }, 1000);
+      return;
+    }
+    try {
+      const isSent = await onSendMessage(message);
+      if (!isSent) restoreInput(message);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      restoreInput(message);
     }
   };
 
@@ -93,10 +112,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputValue(e.target.value);
-    // Auto-resize textarea
-    const textarea = e.target;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+    resizeInput();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -113,21 +129,21 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
   };
 
   // 長すぎる文は、切り詰めずに残して知らせる（貼り付けた文の後ろが、気づかないうちに消えないように。issue #653）
-  const renderLengthNotice = () =>
-    isTooLong && (
-      <p
-        id={lengthNoticeId}
-        role="alert"
-        className="px-4 pb-2 text-sm text-red-600"
-      >
-        1回に送れるのは{MAX_CHAT_MESSAGE_LENGTH.toLocaleString("ja-JP")}
-        字までです。短くするか、分けて送ってください。
-        {/* 1 文字ごとに読み上げられないよう、いまの文字数は読み上げの対象から外す */}
-        <span aria-hidden="true">
-          （いま{inputValue.length.toLocaleString("ja-JP")}字）
-        </span>
-      </p>
-    );
+  // 文が出たときに読み上げられるよう、外側の要素（output。role は status）はいつも置いておく
+  const renderLengthNotice = () => (
+    <output id={lengthNoticeId} className="block">
+      {isTooLong && (
+        <p className="px-4 pb-2 text-sm text-red-600">
+          1回に送れるのは{MAX_CHAT_MESSAGE_LENGTH.toLocaleString("ja-JP")}
+          字までです。短くするか、分けて送ってください。
+          {/* 1 文字ごとに読み上げられないよう、いまの文字数は読み上げの対象から外す */}
+          <span aria-hidden="true">
+            （いま{inputValue.length.toLocaleString("ja-JP")}字）
+          </span>
+        </p>
+      )}
+    </output>
+  );
 
   const renderDisabledState = () => (
     <div className="p-4 bg-gray-100 text-gray-500 text-center border-t">
@@ -142,6 +158,14 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     !messages.some((message) => message instanceof UserMessage) && (
       <ChatStarters onSelect={sendMessage} disabled={isSending} />
     );
+
+  // 書く前に、抜き出された意見がほかの人にも見えることを知らせる（Issue #512）
+  // 会話そのものはほかの参加者に見えないので、「内容が公開される」とは書かない
+  const renderPublicationNotice = () => (
+    <p id={noticeId} className="mt-2 px-1 text-xs text-gray-600">
+      AIが抜き出した短い意見は、このサイトを見る人に表示されます。名前や連絡先は書かないでください。
+    </p>
+  );
 
   // For desktop view, we don't use the sheet component
   if (isDesktop) {
@@ -177,7 +201,9 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
                   aria-invalid={isTooLong}
-                  aria-describedby={isTooLong ? lengthNoticeId : undefined}
+                  aria-describedby={
+                    isTooLong ? `${lengthNoticeId} ${noticeId}` : noticeId
+                  }
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -218,6 +244,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   </Button>
                 </div>
               </div>
+              {renderPublicationNotice()}
             </div>
           )}
         </div>
@@ -267,7 +294,9 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
                   aria-invalid={isTooLong}
-                  aria-describedby={isTooLong ? lengthNoticeId : undefined}
+                  aria-describedby={
+                    isTooLong ? `${lengthNoticeId} ${noticeId}` : noticeId
+                  }
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -308,6 +337,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   </Button>
                 </div>
               </div>
+              {renderPublicationNotice()}
             </div>
           )}
         </div>

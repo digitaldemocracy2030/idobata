@@ -304,11 +304,8 @@ const ThemeDetail = () => {
     void chatManager.startFromOpinion(origin, opinionText);
   };
 
-  const handleSendMessage = async (message: string) => {
-    if (chatManager) {
-      await chatManager.addMessage(message, "user");
-    }
-  };
+  const handleSendMessage = async (message: string): Promise<boolean> =>
+    chatManager ? chatManager.addMessage(message, "user") : false;
 
   if (!isMockMode && isLoading) {
     return (
