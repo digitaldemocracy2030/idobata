@@ -939,12 +939,11 @@ const getThreadMessagesByTheme = async (req: Request, res: Response) => {
 // Controller function for getting a thread by user and question
 const getThreadByUserAndQuestion = async (req: Request, res: Response) => {
   const { themeId } = req.params;
-  const { userId, questionId } = req.query as {
-    userId?: string;
-    questionId?: string;
-  };
+  const { userId } = req.query;
+  const { questionId } = req.query as { questionId?: string };
 
-  if (!userId) {
+  // 同じ名前のクエリが2つ以上あると配列になり、そのまま検索に渡すと、どれかに合うスレッドが返る
+  if (typeof userId !== "string" || userId === "") {
     return res.status(400).json({ error: "User ID is required" });
   }
 
@@ -1013,13 +1012,13 @@ const getThreadByUserAndQuestion = async (req: Request, res: Response) => {
 // Controller function for getting a thread by user and theme (for theme-level chats)
 const getThreadByUserAndTheme = async (req: Request, res: Response) => {
   const { themeId } = req.params;
-  const { userId } = req.query as { userId?: string };
+  const { userId } = req.query;
 
   if (!mongoose.Types.ObjectId.isValid(themeId)) {
     return res.status(400).json({ error: "Invalid theme ID format" });
   }
 
-  if (!userId) {
+  if (typeof userId !== "string" || userId === "") {
     return res.status(400).json({ error: "User ID is required" });
   }
 
