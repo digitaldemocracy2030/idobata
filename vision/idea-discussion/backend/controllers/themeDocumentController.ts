@@ -25,6 +25,7 @@ import {
   MAX_SOURCE_GUIDE_TOPICS,
   MAX_THEME_DOCUMENT_TOTAL_CHARS,
   countThemeDocumentChars,
+  currentSourceGuideStatus,
   parseThemeDocumentSourceGuide,
 } from "../constants/themeDocuments.js";
 import Theme from "../models/Theme.js";
@@ -92,7 +93,7 @@ const toResponse = (
   text: doc.text,
   charCount: countThemeDocumentChars(doc.text),
   sourceGuide: doc.sourceGuide ?? null,
-  sourceGuideStatus: doc.sourceGuideStatus ?? "none",
+  sourceGuideStatus: currentSourceGuideStatus(doc),
   sourceGuideEstimate: estimateSourceGuideGeneration(doc.text),
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt,
@@ -659,7 +660,7 @@ export const updateThemeDocumentSourceGuide = async (
     if (found === null) return;
     const { normalizedDocumentId, target } = found;
 
-    if (target.sourceGuideStatus === "generating") {
+    if (currentSourceGuideStatus(target) === "generating") {
       return res.status(409).json({ message: GENERATING_CONFLICT_MESSAGE });
     }
 
@@ -753,7 +754,7 @@ export const regenerateThemeDocumentSourceGuide = async (
     if (found === null) return;
     const { normalizedDocumentId, target } = found;
 
-    if (target.sourceGuideStatus === "generating") {
+    if (currentSourceGuideStatus(target) === "generating") {
       return res.status(409).json({ message: GENERATING_CONFLICT_MESSAGE });
     }
     if (status === "active" && target.sourceGuideStatus === "ready") {
@@ -798,7 +799,7 @@ export const regenerateThemeDocumentSourceGuide = async (
   }
 };
 
-/** 一括作成の対象にする、ソースガイドの状態（未作成・古い・失敗） */
+/** 一括作成の対象にする、ソースガイドの状態（未作成・古い・失敗。生成中のまま止まった資料は失敗に含む） */
 const STATUSES_TO_GENERATE: readonly ThemeDocumentSourceGuideStatus[] = [
   "none",
   "stale",
@@ -830,7 +831,7 @@ export const generateThemeDocumentSourceGuides = async (
 
     const docs = await findDocumentsByTheme(themeId);
     const targets = docs.filter((doc) =>
-      STATUSES_TO_GENERATE.includes(doc.sourceGuideStatus ?? "none")
+      STATUSES_TO_GENERATE.includes(currentSourceGuideStatus(doc))
     );
     if (targets.length === 0) {
       return res.status(400).json({

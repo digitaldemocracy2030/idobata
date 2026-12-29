@@ -239,7 +239,11 @@ const givenDocument = (
     fileType: "md",
     text: "在宅勤務は週2日まで認められています。",
     createdAt: new Date("2026-12-01T09:00:00.000Z"),
-    updatedAt: new Date("2026-12-01T09:00:00.000Z"),
+    // 生成中の資料は、生成を始めたばかりとする（長く生成中のままの資料は、失敗として扱われる）
+    updatedAt:
+      overrides.sourceGuideStatus === "generating"
+        ? new Date()
+        : new Date("2026-12-01T09:00:00.000Z"),
     ...overrides,
   };
   fakeDb.documents.push(doc);
