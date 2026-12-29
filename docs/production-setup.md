@@ -287,11 +287,62 @@ v1.0 の画面には出なかったプロンプトが、v2.0 では既定で、�
 - `mongo_data`: テーマ・意見・論点・管理者など、すべてのデータ
 - `uploads`: 利用者のプロフィール画像
 
-MongoDB は、たとえば次のように書き出せます。
+次のように書き出せます。
 
 ```bash
-docker compose -f deploy/vision/compose.yml exec mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
+docker compose -f deploy/vision/compose.yml exec -T mongo mongodump --archive --gzip > idobata-$(date +%Y%m%d).archive.gz
+docker compose -f deploy/vision/compose.yml cp idea-backend:/app/vision/idea-discussion/backend/uploads ./idobata-uploads-$(date +%Y%m%d)
 ```
+
+書き出したファイルには、参加者の発言が入っています。置き場所と、読める人を決めておいてください。
+
+`.env` の `SYSTEM_CONFIG_ENCRYPTION_KEY` も、別の場所に控えておきます。この値が無いと、戻した後に、管理画面で登録した API キーを読めません（管理画面で登録し直すことになります）。
+
+### 戻せるかを確かめる
+
+壊れたファイルを取り続けていても、戻すときまで気づけません。ときどき、別の名前のデータベース（`restore_check`）に戻してみてください。動いているデータは変わりません。
+
+1. 別の名前のデータベースに戻す（ファイル名は、書き出したものに変える）
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongorestore --archive --gzip \
+     --nsInclude 'idea_discussion_db.*' --nsFrom 'idea_discussion_db.*' --nsTo 'restore_check.*' < idobata-20270101.archive.gz
+   ```
+   最後に「`0 document(s) failed to restore.`」と出ることを確かめます
+2. テーマ・課題・解決策・会話の件数を、動いているデータと比べる
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongosh --quiet --eval '
+     for (const name of ["idea_discussion_db", "restore_check"]) {
+       const d = db.getSiblingDB(name);
+       print(name, d.themes.countDocuments(), d.problems.countDocuments(), d.solutions.countDocuments(), d.chatthreads.countDocuments());
+     }'
+   ```
+   書き出した後に増えた分だけ、`restore_check` のほうが少なくなります
+3. 確かめ終わったら、`restore_check` を消す
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongosh --quiet restore_check --eval 'db.dropDatabase()'
+   ```
+
+### 戻す
+
+**今のデータは、書き出した時点のものに置き換わります。** その後に書かれた意見や会話は消えるので、先に今のデータも書き出しておいてください。
+
+1. 書き込みを止める
+   ```bash
+   docker compose -f deploy/vision/compose.yml stop idea-backend
+   ```
+2. データベースを戻す（`--drop` は、戻す前に、同じ名前のコレクションの今の中身を消す指定です）
+   ```bash
+   docker compose -f deploy/vision/compose.yml exec -T mongo mongorestore --archive --gzip --drop \
+     --nsInclude 'idea_discussion_db.*' < idobata-20270101.archive.gz
+   ```
+3. 起動して、プロフィール画像を戻す
+   ```bash
+   docker compose -f deploy/vision/compose.yml up -d
+   docker compose -f deploy/vision/compose.yml cp ./idobata-uploads-20270101/. idea-backend:/app/vision/idea-discussion/backend/uploads
+   ```
+4. 利用者画面と管理画面を開き、テーマと意見が見えることを確かめる
+
+版を上げる前の状態に戻すときは、2 の前に、コードも元の版に戻してビルドし直します（`git switch` などで戻してから `docker compose -f deploy/vision/compose.yml build`）。新しい版が形を変えたデータは、前の版では読めないことがあるので、コードとデータの両方を戻してください。
 
 ## 研修や授業で使うとき
 
