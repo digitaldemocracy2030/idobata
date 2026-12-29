@@ -1322,6 +1322,9 @@ describe("管理者の操作", () => {
       statement: `${SECRET}（課題）が心配。`,
       createdAt: expect.any(String),
       visibility: "public",
+      // 非公開の間に文が変わっていないので、作り直しが要るものは無い
+      staleOutputs: [],
+      otherOpinionsStale: false,
     });
     const admin = await mongoose.connection.collection("adminusers").findOne();
     const stored = await Problem.findById(secretIds.problem).lean();
@@ -1329,9 +1332,11 @@ describe("管理者の操作", () => {
       reason: "defamation",
       hiddenAt: expect.any(Date),
       hiddenBy: admin?._id,
+      hiddenVersion: 1,
       restoredAt: expect.any(Date),
       restoredBy: admin?._id,
     });
+    expect(stored?.outputsStaleBefore).toBeUndefined();
 
     await hide("problem", secretIds.problem, "other");
     const again = await Problem.findById(secretIds.problem).lean();
@@ -1508,6 +1513,13 @@ describe("書き出しと取り込み", () => {
       { hiding: { reason: "x", hiddenAt: "2026-12-28" } },
     ],
     ["記録の日時が不正", { hiding: { reason: "other", hiddenAt: "いつか" } }],
+    [
+      "非公開にしたときの文の版が数値でない",
+      {
+        hiding: { reason: "other", hiddenAt: "2026-12-28", hiddenVersion: "1" },
+      },
+    ],
+    ["生成物を止める印の日時が不正", { outputsStaleBefore: "いつか" }],
     [
       "非公開なのに戻した日時がある",
       {

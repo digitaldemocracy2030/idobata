@@ -16,6 +16,7 @@ import type {
   HiddenOpinionResult,
   Opinion,
   OpinionHidingReason,
+  RestoredOpinionResult,
 } from "../../services/api/types";
 import { Button } from "../ui/button";
 import {
@@ -37,7 +38,7 @@ interface OpinionVisibilityDialogProps {
   opinion: Opinion;
   onClose: () => void;
   onHidden: (result: HiddenOpinionResult) => void;
-  onRestored: (opinion: Opinion) => void;
+  onRestored: (result: RestoredOpinionResult) => void;
 }
 
 /**
@@ -106,7 +107,7 @@ const OpinionVisibilityDialog: FC<OpinionVisibilityDialogProps> = ({
           <DialogDescription>
             {isHiding
               ? "参加者の画面に、この意見が出なくなります。文は消えません。管理者はこの一覧で文を確かめられ、元に戻せます。"
-              : "この意見が、参加者にまた見えるようになります。この意見を材料にした論点まとめなども、非公開にした後に作り直していなければ、また見えるようになります。重要論点への結び付けをやり直すため、AI を使います。"}
+              : "この意見が、参加者にまた見えるようになります。この意見を材料にした論点まとめなども、非公開にした後に作り直していなければ、また見えるようになります。ただし、非公開の間にこの意見の文が変わっていたときは、作り直すまで見えません。重要論点への結び付けをやり直すため、AI を使います。"}
           </DialogDescription>
         </DialogHeader>
 

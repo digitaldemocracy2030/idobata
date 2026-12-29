@@ -183,7 +183,43 @@ it("材料の記録が欠けている以前の「その他の意見」は、1件
   ).toBeNull();
 });
 
-it("材料をすべて記録した「その他の意見」は、関係する要約だけを止め、書き出して取り込んだ先でも同じにする", async () => {
+it("AI に渡した意見を記録した「その他の意見」は、どの要約にも記録の無い意見を非公開にしても、すべての要約を止め、書き出して取り込んだ先でも同じにする", async () => {
+  const hiddenId = await createProblem("山田さんの病歴が心配。");
+  const benchId = await createProblem("ベンチが足りない。");
+  const version = await OtherOpinions.create({
+    themeId,
+    // AI は 2 件とも読んで要約を書いたが、材料としてベンチの意見だけを返した
+    groups: [{ summary: "ベンチと病歴の要約", problemIds: [benchId] }],
+    recordsAllSources: true,
+    sourceProblemIds: [hiddenId, benchId],
+    sourceSolutionIds: [],
+    version: 1,
+  });
+  await createProblem("私も病歴が心配。", {
+    originOpinion: { type: "otherOpinion", id: version.groups[0]._id },
+  });
+  expect(await readSummaries()).toEqual(["ベンチと病歴の要約"]);
+
+  const followUps = await hide(hiddenId);
+
+  expect(followUps.otherOpinionsStale).toBe(true);
+  expect(followUps.derivedOpinions).toEqual([
+    expect.objectContaining({ statement: "私も病歴が心配。" }),
+  ]);
+  expect(await readSummaries()).toEqual([]);
+
+  const imported = await (await api(app))
+    .post("/api/themes/import")
+    .set("Authorization", auth)
+    .send(await exportTheme());
+
+  expect(imported.status).toBe(201);
+  const { default: Theme } = await import("../../models/Theme.js");
+  await Theme.updateOne({ _id: imported.body.themeId }, { status: "active" });
+  expect(await readSummaries(imported.body.themeId)).toEqual([]);
+});
+
+it("要約ごとの材料だけを記録した以前の「その他の意見」は、関係する要約だけを止め、書き出して取り込んだ先でも同じにする", async () => {
   const hiddenId = await createProblem("山田さんの病歴が心配。");
   await createOtherOpinions(hiddenId, { recordsAllSources: true });
   await hide(hiddenId);
@@ -200,7 +236,7 @@ it("材料をすべて記録した「その他の意見」は、関係する要�
   expect(await readSummaries(imported.body.themeId)).toEqual(["二つ目の要約"]);
 });
 
-it("解決策を材料にした「その他の意見」も、非公開にすると、関係する要約と、そこへの反応から抽出した意見を知らせ、取り込んだ先でも止める", async () => {
+it("解決策を材料にした「その他の意見」（要約ごとの材料だけを記録した版）も、非公開にすると、関係する要約と、そこへの反応から抽出した意見を知らせ、取り込んだ先でも止める", async () => {
   const hiddenId = await createSolution("山田さんの店の前で祭りをやめる。");
   const keepId = await createSolution("祭りは続ける。");
   const version = await OtherOpinions.create({

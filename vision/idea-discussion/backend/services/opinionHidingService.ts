@@ -7,9 +7,12 @@
  *   - 操作したら、テーマのページを開いている参加者に、読み直すよう知らせる（文も ID も送らない）
  *   - 元に戻したら、重要論点への結び付けをやり直す。非公開の間は結び付けをしないため、その間に作った論点や
  *     書き換わった文が結び付きに反映されていないことがある
+ *   - 非公開の間も、書いた本人の発言の続きで、意見の文は変わりうる（workers/extractionWorker.ts）。
+ *     非公開にしたときの文の版を記録し、元に戻すときに版が進んでいたら、戻す前に作った生成物を、作り直すまで
+ *     参加者に見せない（outputsStaleBefore。services/opinionOutputs.ts）。直す前の文から作られているため
  * 注意: 条件付きの1回の更新で状態を変えるため、同時に操作しても、記録は1つだけ残る。
  */
-import { Types } from "mongoose";
+import { type PipelineStage, Types } from "mongoose";
 import type {
   OpinionHidingReason,
   OpinionVisibility,
@@ -24,7 +27,10 @@ import Solution from "../models/Solution.js";
 import type { IProblem, ISolution } from "../types/index.js";
 import { linkItemToQuestions } from "../workers/linkingWorker.js";
 import { findOutputsMadeFromOpinion } from "./opinionOutputs.js";
-import { findGroupSourceIds } from "./otherOpinionSources.js";
+import {
+  findGroupSourceIds,
+  versionMadeFromOpinionCondition,
+} from "./otherOpinionSources.js";
 import { emitOpinionsChanged } from "./socketService.js";
 
 /** 意見の種類の一覧 */
@@ -44,6 +50,12 @@ interface AdminOpinion {
   visibility: OpinionVisibility;
   /** いま非公開の意見だけが持つ */
   hiding?: { reason: OpinionHidingReason; hiddenAt: Date };
+}
+
+/** 作り直しが要る生成物 */
+interface StaleOutputs {
+  staleOutputs: Awaited<ReturnType<typeof findOutputsMadeFromOpinion>>;
+  otherOpinionsStale: boolean;
 }
 
 /** 操作の結果。statusMismatch は、すでに非公開・すでに公開で、操作できない */
@@ -112,26 +124,33 @@ export const listOpinions = async (
  * 状態の条件に当たる意見を1件だけ更新し、テーマのページを開いている参加者に知らせる
  *
  * 注意: 更新日時は変えない（元に戻したときに、参加者への応答を非公開にする前と同じにするため）。
+ *       更新は集約パイプラインで書く。意見のいまの文の版（$version）を、同じ1回の更新の中で読むため。
+ *       パイプラインの値は Mongoose が型を変換しないので、日時と ID は、呼び出し側で Date・ObjectId にして渡す。
+ * @param pipeline 更新の段の一覧
  */
 const updateOpinion = async (
   themeId: string,
   type: OpinionType,
   opinionId: string,
   condition: object,
-  $set: object
+  pipeline: PipelineStage[]
 ): Promise<OpinionOperationResult> => {
   const own = { _id: opinionId, themeId };
-  const options = { returnDocument: "after", timestamps: false } as const;
+  const options = {
+    returnDocument: "after",
+    timestamps: false,
+    updatePipeline: true,
+  } as const;
   const updated =
     type === "problem"
       ? await Problem.findOneAndUpdate(
           { ...own, ...condition },
-          { $set },
+          pipeline,
           options
         ).lean()
       : await Solution.findOneAndUpdate(
           { ...own, ...condition },
-          { $set },
+          pipeline,
           options
         ).lean();
   if (updated === null) {
@@ -157,6 +176,7 @@ const updateOpinion = async (
 /**
  * 意見を1件だけ、理由の区分とともに非公開にする
  *
+ * 仕様: そのときの文の版を記録する（元に戻すときに、非公開の間に文が変わったかを確かめるため）。
  * 注意: 前に非公開にして元に戻した記録があれば、新しい記録で置き換える。
  * @param themeId 意見が属するテーマの ID（呼び出し側で ObjectId 形式であることを検証済みであること）
  * @param opinionId 意見の ID（同上）
@@ -169,14 +189,29 @@ export const hideOpinion = (
   reason: OpinionHidingReason,
   hiddenBy: Types.ObjectId
 ): Promise<OpinionOperationResult> =>
-  updateOpinion(themeId, type, opinionId, shownOpinionCondition, {
-    visibility: "hidden",
-    hiding: { reason, hiddenAt: new Date(), hiddenBy },
-  });
+  updateOpinion(themeId, type, opinionId, shownOpinionCondition, [
+    {
+      $set: {
+        visibility: "hidden",
+        // $literal で、前の記録に足さずに置き換える
+        hiding: { $literal: { reason, hiddenAt: new Date(), hiddenBy } },
+      },
+    },
+    { $set: { "hiding.hiddenVersion": "$version" } },
+  ]);
+
+/** 非公開の間に、意見の文が変わったか（版を記録する前に非公開にした意見は、分からないので、変わったものとする） */
+const hasChangedWhileHidden = ({
+  version,
+  hiding,
+}: Pick<IProblem | ISolution, "version" | "hiding">): boolean =>
+  hiding?.hiddenVersion !== version;
 
 /**
  * 非公開にした意見を、1件だけ元に戻す。非公開にした記録は消さず、戻した日時と管理者を足す
  *
+ * 仕様: 非公開の間に文が変わっていたら、戻す前に作った生成物を、作り直すまで参加者に見せない
+ *       （outputsStaleBefore に、戻した日時を記録する）。変わっていなければ、前の記録のままにする。
  * @param restoredBy 操作する管理者の ID
  */
 export const restoreOpinion = async (
@@ -185,16 +220,29 @@ export const restoreOpinion = async (
   opinionId: string,
   restoredBy: Types.ObjectId
 ): Promise<OpinionOperationResult> => {
+  const restoredAt = new Date();
   const result = await updateOpinion(
     themeId,
     type,
     opinionId,
     { visibility: "hidden" },
-    {
-      visibility: "public",
-      "hiding.restoredAt": new Date(),
-      "hiding.restoredBy": restoredBy,
-    }
+    [
+      {
+        $set: {
+          visibility: "public",
+          "hiding.restoredAt": restoredAt,
+          "hiding.restoredBy": restoredBy,
+          // hasChangedWhileHidden と同じ規則を、同じ1回の更新の中で当てる
+          outputsStaleBefore: {
+            $cond: [
+              { $eq: ["$version", "$hiding.hiddenVersion"] },
+              { $ifNull: ["$outputsStaleBefore", "$$REMOVE"] },
+              restoredAt,
+            ],
+          },
+        },
+      },
+    ]
   );
   if (result.kind === "done") {
     setTimeout(() => linkItemToQuestions(opinionId, type), 0);
@@ -216,8 +264,7 @@ const findDerivedOpinions = async (
 ): Promise<AdminOpinion[]> => {
   const versions = await OtherOpinions.find({
     themeId,
-    [type === "problem" ? "groups.problemIds" : "groups.solutionIds"]:
-      opinionId,
+    ...versionMadeFromOpinionCondition(type, opinionId),
   }).lean();
   const groupIds = versions.flatMap((version) =>
     version.groups
@@ -249,29 +296,71 @@ const findDerivedOpinions = async (
   return toNewestFirst(problems, solutions);
 };
 
+/**
+ * 指定した意見を材料にした、最新の生成物と「その他の意見」の最新の版を調べる
+ *
+ * @param madeBefore - 指定すると、この日時までに作ったものだけを数える
+ */
+const findStaleOutputs = async (
+  themeId: string,
+  opinionId: string,
+  madeBefore?: Date
+): Promise<StaleOutputs> => {
+  const [staleOutputs, otherOpinions] = await Promise.all([
+    findOutputsMadeFromOpinion(themeId, opinionId, madeBefore),
+    OtherOpinions.findOne({ themeId }).sort({ version: -1 }).lean(),
+  ]);
+  return {
+    staleOutputs,
+    otherOpinionsStale:
+      otherOpinions !== null &&
+      (madeBefore === undefined || otherOpinions.createdAt <= madeBefore) &&
+      otherOpinions.groups.some((group) =>
+        findGroupSourceIds(otherOpinions, group).some(
+          (id) => String(id) === opinionId
+        )
+      ),
+  };
+};
+
 /** 意見を非公開にしても内容が残りうるもの（作り直しが要る生成物と、反応から抽出した意見）を調べる */
 export const findHidingFollowUps = async (
   themeId: string,
   type: OpinionType,
   opinionId: string
-): Promise<{
-  staleOutputs: Awaited<ReturnType<typeof findOutputsMadeFromOpinion>>;
-  otherOpinionsStale: boolean;
-  derivedOpinions: AdminOpinion[];
-}> => {
-  const [staleOutputs, otherOpinions, derivedOpinions] = await Promise.all([
-    findOutputsMadeFromOpinion(themeId, opinionId),
-    OtherOpinions.findOne({ themeId }).sort({ version: -1 }).lean(),
+): Promise<StaleOutputs & { derivedOpinions: AdminOpinion[] }> => {
+  const [stale, derivedOpinions] = await Promise.all([
+    findStaleOutputs(themeId, opinionId),
     findDerivedOpinions(themeId, type, opinionId),
   ]);
-  return {
-    staleOutputs,
-    derivedOpinions,
-    otherOpinionsStale:
-      otherOpinions?.groups.some((group) =>
-        findGroupSourceIds(otherOpinions, group).some(
-          (id) => String(id) === opinionId
-        )
-      ) ?? false,
-  };
+  return { ...stale, derivedOpinions };
+};
+
+/**
+ * 意見を元に戻しても、作り直すまで参加者に見えない生成物を調べる
+ *
+ * 仕様: 非公開の間に文が変わった意見を材料にした生成物が当たる。文が変わっていなければ、何も返さない。
+ * 注意: 元に戻す操作の前に呼ぶ。操作と同じ規則（hasChangedWhileHidden）で、これから付く記録を先に見積もる。
+ */
+export const findRestoreFollowUps = async (
+  themeId: string,
+  type: OpinionType,
+  opinionId: string
+): Promise<StaleOutputs> => {
+  const own = { _id: opinionId, themeId, visibility: "hidden" } as const;
+  const fields = "version hiding outputsStaleBefore";
+  const opinion =
+    type === "problem"
+      ? await Problem.findOne(own).select(fields).lean()
+      : await Solution.findOne(own).select(fields).lean();
+  // 非公開でない意見は、操作が断られる
+  if (opinion === null) {
+    return { staleOutputs: [], otherOpinionsStale: false };
+  }
+  const staleBefore = hasChangedWhileHidden(opinion)
+    ? new Date()
+    : opinion.outputsStaleBefore;
+  return staleBefore === undefined
+    ? { staleOutputs: [], otherOpinionsStale: false }
+    : findStaleOutputs(themeId, opinionId, staleBefore);
 };

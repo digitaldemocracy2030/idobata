@@ -151,6 +151,11 @@ interface IOpinionHiding {
   restoredAt?: Date;
   /** 元に戻した管理者（AdminUser の ID）。インポートで取り込んだ意見では持たない */
   restoredBy?: Types.ObjectId;
+  /**
+   * 非公開にしたときの、文の版（version）。元に戻すときに、非公開の間に文が変わったかを確かめるために使う。
+   * この項目を加える前に非公開にした意見には無い（変わったかが分からないため、変わったものとして扱う）
+   */
+  hiddenVersion?: number;
 }
 
 /** 課題モデル */
@@ -169,6 +174,11 @@ export interface IProblem extends BaseDocument {
   visibility?: OpinionVisibility;
   /** 管理者が非公開にした記録（Issue #512）。いま非公開かは visibility で判定する */
   hiding?: IOpinionHiding;
+  /**
+   * この日時までに作った生成物は、この意見のいまと違う文を材料にしている（services/opinionOutputs.ts）。
+   * 非公開の間に文が変わった意見を、元に戻したときに記録する。もう一度非公開にしても消さない
+   */
+  outputsStaleBefore?: Date;
 }
 
 // =====================
@@ -191,6 +201,11 @@ export interface ISolution extends BaseDocument {
   visibility?: OpinionVisibility;
   /** 管理者が非公開にした記録（Issue #512）。いま非公開かは visibility で判定する */
   hiding?: IOpinionHiding;
+  /**
+   * この日時までに作った生成物は、この意見のいまと違う文を材料にしている（services/opinionOutputs.ts）。
+   * 非公開の間に文が変わった意見を、元に戻したときに記録する。もう一度非公開にしても消さない
+   */
+  outputsStaleBefore?: Date;
 }
 
 // =====================
@@ -501,6 +516,14 @@ export interface IOtherOpinions extends BaseDocument {
    *       材料は services/otherOpinionSources.ts で読む
    */
   recordsAllSources?: boolean;
+  /**
+   * LLM に渡した課題・解決策の ID のすべて。どのグループにも入らなかった意見も含む。
+   * 注意: この項目を加える前の版には無い。LLM は渡された意見をすべて読んで要約を書くため、
+   *       LLM の返した ID から作るグループごとの記録（problemIds・solutionIds）は、要約の中身とずれることがある。
+   *       材料は services/otherOpinionSources.ts で読む
+   */
+  sourceProblemIds?: Types.ObjectId[];
+  sourceSolutionIds?: Types.ObjectId[];
   version: number;
 }
 

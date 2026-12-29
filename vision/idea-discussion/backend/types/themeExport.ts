@@ -156,6 +156,8 @@ interface ExportOpinionHiding {
   hiddenAt: string;
   /** 元に戻した日時。いまも非公開なら null */
   restoredAt: string | null;
+  /** 非公開にしたときの、文の版。この項目より前に書き出したファイルには無い（文が変わったかが分からないものとして扱う） */
+  hiddenVersion?: number;
 }
 
 /** エクスポートされた課題（embeddingGeneratedCollections は除外） */
@@ -175,6 +177,8 @@ export interface ExportProblem {
   visibility?: OpinionVisibility;
   /** 管理者が非公開にした記録（Issue #512）。非公開にしたことのある意見だけが持つ */
   hiding?: ExportOpinionHiding;
+  /** この日時までに作った生成物は、作り直すまで参加者に見せない。非公開の間に文が変わった意見を、元に戻したときに付く */
+  outputsStaleBefore?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -196,6 +200,8 @@ export interface ExportSolution {
   visibility?: OpinionVisibility;
   /** 管理者が非公開にした記録（Issue #512）。非公開にしたことのある意見だけが持つ */
   hiding?: ExportOpinionHiding;
+  /** この日時までに作った生成物は、作り直すまで参加者に見せない。非公開の間に文が変わった意見を、元に戻したときに付く */
+  outputsStaleBefore?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -412,6 +418,9 @@ export interface ExportOtherOpinions {
   groups: ExportOtherOpinionsGroup[];
   /** 要約の材料をすべて記録したか（Issue #512）。この項目より前に書き出したファイルには無い */
   recordsAllSources?: boolean;
+  /** LLM に渡した Problem・Solution の _exportId 配列（どのグループにも入らなかった意見も含む）。この項目より前に書き出したファイルには無い */
+  sourceProblemIds?: string[];
+  sourceSolutionIds?: string[];
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -791,7 +800,16 @@ function findInvalidOpinionVisibility(
         `${field}[${index}] がオブジェクトではありません`
       );
     }
-    const { visibility, hiding } = opinion as Record<string, unknown>;
+    const { visibility, hiding, outputsStaleBefore } = opinion as Record<
+      string,
+      unknown
+    >;
+    // 壊れた値を無いものとして取り込むと、止めていた生成物が参加者に見えるため、取り込まない
+    if (outputsStaleBefore !== undefined && !isDateString(outputsStaleBefore)) {
+      return new ExportValidationError(
+        `${field}[${index}] の outputsStaleBefore が不正です`
+      );
+    }
     if (
       visibility !== undefined &&
       !OPINION_VISIBILITIES.some((known) => known === visibility)
@@ -802,14 +820,13 @@ function findInvalidOpinionVisibility(
     }
     const isHidden = visibility === "hidden";
     if (hiding === undefined && !isHidden) continue;
-    const { reason, hiddenAt, restoredAt } = (hiding ?? {}) as Record<
-      string,
-      unknown
-    >;
+    const { reason, hiddenAt, restoredAt, hiddenVersion } = (hiding ??
+      {}) as Record<string, unknown>;
     const isRestored = restoredAt !== undefined && restoredAt !== null;
     if (
       !isOpinionHidingReason(reason) ||
       !isDateString(hiddenAt) ||
+      (hiddenVersion !== undefined && typeof hiddenVersion !== "number") ||
       (isRestored && !isDateString(restoredAt)) ||
       isHidden === isRestored
     ) {
@@ -1290,6 +1307,29 @@ function validateReferences(
 
   // 「その他の意見」の参照チェック（材料にした課題と解決策）
   for (const oo of data.otherOpinions) {
+    for (const [field, known] of [
+      ["sourceProblemIds", problemIds],
+      ["sourceSolutionIds", solutionIds],
+    ] as const) {
+      const ids: unknown = oo[field];
+      if (ids === undefined) continue;
+      // 壊れた記録を無いものとして取り込むと、非公開にした意見の入った要約が参加者に見えるため、取り込まない
+      if (!Array.isArray(ids)) {
+        return err(
+          new ExportValidationError(
+            `otherOpinions(${oo._exportId}).${field} は配列である必要があります`
+          )
+        );
+      }
+      for (const id of ids) {
+        const r = checkRef(
+          id,
+          known,
+          `otherOpinions(${oo._exportId}).${field}`
+        );
+        if (r.isErr()) return r;
+      }
+    }
     for (const group of oo.groups) {
       for (const pid of group.problemIds) {
         const r = checkRef(

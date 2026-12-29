@@ -79,10 +79,11 @@ export class ExportError extends Error {
 const toExportOpinionVisibility = ({
   visibility,
   hiding,
-}: Pick<IProblem | ISolution, "visibility" | "hiding">): Pick<
-  ExportProblem,
-  "visibility" | "hiding"
-> => ({
+  outputsStaleBefore,
+}: Pick<
+  IProblem | ISolution,
+  "visibility" | "hiding" | "outputsStaleBefore"
+>): Pick<ExportProblem, "visibility" | "hiding" | "outputsStaleBefore"> => ({
   visibility: resolveOpinionVisibility(visibility),
   ...(hiding
     ? {
@@ -90,8 +91,14 @@ const toExportOpinionVisibility = ({
           reason: hiding.reason,
           hiddenAt: hiding.hiddenAt.toISOString(),
           restoredAt: hiding.restoredAt?.toISOString() ?? null,
+          ...(hiding.hiddenVersion !== undefined
+            ? { hiddenVersion: hiding.hiddenVersion }
+            : {}),
         },
       }
+    : {}),
+  ...(outputsStaleBefore
+    ? { outputsStaleBefore: outputsStaleBefore.toISOString() }
     : {}),
 });
 
@@ -648,6 +655,12 @@ export async function buildExportData(
             };
           }),
           ...(oo.recordsAllSources ? { recordsAllSources: true } : {}),
+          ...(oo.sourceProblemIds
+            ? { sourceProblemIds: toExportIdArray(oo.sourceProblemIds) }
+            : {}),
+          ...(oo.sourceSolutionIds
+            ? { sourceSolutionIds: toExportIdArray(oo.sourceSolutionIds) }
+            : {}),
           version: oo.version,
           createdAt: oo.createdAt.toISOString(),
           updatedAt: oo.updatedAt.toISOString(),
@@ -679,8 +692,11 @@ export async function buildExportData(
     );
 
     const exportData: ThemeExportData = {
+      // 生成物を止める印（outputsStaleBefore）を知らない版が取り込むと、止めていた生成物が参加者に見えるため、
+      // 非公開の意見があるときと同じ版にする
       version: [...exportProblems, ...exportSolutions].some(
-        ({ visibility }) => visibility === "hidden"
+        ({ visibility, outputsStaleBefore }) =>
+          visibility === "hidden" || outputsStaleBefore !== undefined
       )
         ? "1.1.0"
         : "1.0.0",

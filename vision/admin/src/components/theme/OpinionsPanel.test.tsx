@@ -17,7 +17,11 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { apiClient } from "../../services/api/apiClient";
 import { ApiError, ApiErrorType } from "../../services/api/apiError";
-import type { HiddenOpinionResult, Opinion } from "../../services/api/types";
+import type {
+  HiddenOpinionResult,
+  Opinion,
+  StaleOutputs,
+} from "../../services/api/types";
 import OpinionsPanel from "./OpinionsPanel";
 
 vi.mock("../../services/api/apiClient", () => ({
@@ -57,6 +61,12 @@ const NOTHING_STALE: Omit<HiddenOpinionResult, keyof Opinion> = {
   staleOutputs: [],
   otherOpinionsStale: false,
   derivedOpinions: [],
+};
+
+/** 元に戻した応答の、作り直しが要るものが無いときの値（非公開の間に文が変わっていない） */
+const NOTHING_STALE_AFTER_RESTORE: StaleOutputs = {
+  staleOutputs: [],
+  otherOpinionsStale: false,
 };
 
 /** 非公開にした後の意見 */
@@ -293,7 +303,9 @@ describe("意見を非公開にする", () => {
           derivedOpinions: [],
         })
       );
-    vi.mocked(apiClient.restoreOpinion).mockResolvedValue(ok(streetlight));
+    vi.mocked(apiClient.restoreOpinion).mockResolvedValue(
+      ok({ ...streetlight, ...NOTHING_STALE_AFTER_RESTORE })
+    );
     renderPanel();
 
     await hide(user, darkStation);
@@ -475,7 +487,7 @@ describe("意見を元に戻す", () => {
   test("確認してから元に戻し、一覧の印を消す", async () => {
     const user = userEvent.setup();
     vi.mocked(apiClient.restoreOpinion).mockResolvedValue(
-      ok(asPublic(neighbour))
+      ok({ ...asPublic(neighbour), ...NOTHING_STALE_AFTER_RESTORE })
     );
     renderPanel();
 
@@ -486,6 +498,9 @@ describe("意見を元に戻す", () => {
     );
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText(/参加者にまた見える/)).toBeInTheDocument();
+    expect(
+      dialog.getByText(/文が変わっていたときは、作り直すまで見えません/)
+    ).toBeInTheDocument();
     expect(dialog.queryByRole("radio")).not.toBeInTheDocument();
     expect(apiClient.restoreOpinion).not.toHaveBeenCalled();
     await user.click(dialog.getByRole("button", { name: "元に戻す" }));
@@ -497,6 +512,51 @@ describe("意見を元に戻す", () => {
     expect(
       within((await findRows())[2]).queryByText("非公開")
     ).not.toBeInTheDocument();
+  });
+
+  test("非公開の間に文が変わっていたら、元に戻した後も、作り直しが必要なものを案内する", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.restoreOpinion).mockResolvedValue(
+      ok({
+        ...asPublic(neighbour),
+        staleOutputs: [
+          {
+            questionId: "question-1",
+            questionText: "どうすれば夜道を安心して歩けるか？",
+            debate: true,
+            report: false,
+            visual: false,
+          },
+        ],
+        otherOpinionsStale: true,
+      })
+    );
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "「隣の山田さんがうるさい」を元に戻す",
+      })
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "元に戻す",
+      })
+    );
+
+    expect(
+      await screen.findByText(
+        "意見を元に戻しました。非公開の間に文が変わったため、作り直しが必要なものがあります。"
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(await findStaleNotice())
+        .getAllByRole("listitem")
+        .map((item) => item.textContent)
+    ).toEqual([
+      "「どうすれば夜道を安心して歩けるか？」の論点まとめ",
+      "「その他の意見」の要約",
+    ]);
   });
 
   test("サーバーの不具合で失敗したら、内部の情報を出さずに失敗を伝える", async () => {

@@ -21,6 +21,7 @@ import { apiClient } from "../../services/api/apiClient";
 import type {
   HiddenOpinionResult,
   Opinion,
+  RestoredOpinionResult,
   StaleOutputs,
 } from "../../services/api/types";
 import { Button } from "../ui/button";
@@ -120,7 +121,7 @@ const StaleOutputsNotice: FC<StaleOutputs & { onClose: () => void }> = ({
     >
       <h3 className="mb-1 font-semibold">作り直しが必要なもの</h3>
       <p>
-        次のものは、非公開にした意見を材料にしているため、作り直すまで参加者に見えません。
+        次のものは、非公開にした意見か、非公開の間に文が変わった意見を材料にしているため、作り直すまで参加者に見えません。
       </p>
       <ul className="my-2 list-disc space-y-1 pl-5">
         {staleOutputs.map((output) => (
@@ -291,10 +292,25 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
     );
   };
 
-  const handleRestored = (opinion: Opinion) => {
-    setStaleByOpinion(({ [opinion._id]: _restored, ...rest }) => rest);
+  const handleRestored = ({
+    staleOutputs,
+    otherOpinionsStale,
+    ...opinion
+  }: RestoredOpinionResult) => {
+    const hasStale = staleOutputs.length > 0 || otherOpinionsStale;
+    // 非公開の間に文が変わった意見は、元に戻しても、戻す前に作ったものが見えないままなので、案内を残す
+    setStaleByOpinion(({ [opinion._id]: _restored, ...rest }) =>
+      hasStale
+        ? { ...rest, [opinion._id]: { staleOutputs, otherOpinionsStale } }
+        : rest
+    );
     setDerivedByOpinion(({ [opinion._id]: _restored, ...rest }) => rest);
-    applyChange(opinion, "意見を元に戻しました。");
+    applyChange(
+      opinion,
+      hasStale
+        ? "意見を元に戻しました。非公開の間に文が変わったため、作り直しが必要なものがあります。"
+        : "意見を元に戻しました。"
+    );
   };
 
   const opinions = loadState.kind === "loaded" ? loadState.opinions : [];

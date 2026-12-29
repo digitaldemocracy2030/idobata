@@ -28,7 +28,7 @@ import {
   type OpinionOriginType,
   type OpinionReaction,
 } from "../types/index.js";
-import { includesOpinionNotShown } from "./opinionVisibilityService.js";
+import { includesOpinionBlockingOutput } from "./opinionVisibilityService.js";
 import { findGroupSourceIds } from "./otherOpinionSources.js";
 
 /** 検証済みの起点（リクエストから読み取ったもの） */
@@ -139,7 +139,10 @@ export const findOriginStatement = async (
       if (
         !version ||
         !group ||
-        (await includesOpinionNotShown(findGroupSourceIds(version, group)))
+        (await includesOpinionBlockingOutput(
+          findGroupSourceIds(version, group),
+          version.createdAt
+        ))
       ) {
         return null;
       }

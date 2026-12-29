@@ -11,6 +11,8 @@
  *     重要論点に結び付かなかった賛否が、どのまとめにも出ない
  *   - LLM で趣旨が近い意見をグループに分け、グループごとに要約させる
  *   - 結果は上書きせず、版を重ねて保存する
+ *   - 版ごとに、LLM に渡した意見をすべて材料として記録する（sourceProblemIds・sourceSolutionIds）。
+ *     1件でも非公開になったら、その版の要約をすべて見せない（services/otherOpinionSources.ts）
  * 注意: プロンプトはパイプライン設定（Theme.pipelineConfig）で上書きできない。
  */
 import { shownOpinionCondition } from "../constants/opinionVisibility.js";
@@ -199,6 +201,14 @@ export const generateOtherOpinions = async (
     themeId,
     groups: acceptedGroups,
     recordsAllSources: true,
+    // 材料の記録は、LLM の返した memberIds ではなく、LLM に渡した一覧から作る。
+    // LLM は渡された意見をすべて読むため、ID を書き落とした意見や、別のグループに書いた意見の中身が、要約に入ることがある
+    sourceProblemIds: opinions
+      .filter(({ kind }) => kind === "課題")
+      .map(({ id }) => id),
+    sourceSolutionIds: opinions
+      .filter(({ kind }) => kind === "解決策")
+      .map(({ id }) => id),
     version: latest ? latest.version + 1 : 1,
   });
   await otherOpinions.save();

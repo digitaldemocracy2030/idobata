@@ -130,7 +130,11 @@ export interface Opinion {
   hiding?: { reason: OpinionHidingReason; hiddenAt: string };
 }
 
-/** 非公開にした意見を材料にしていて、作り直すまで参加者に見えない生成物（Issue #512） */
+/**
+ * 作り直すまで参加者に見えない生成物（Issue #512）
+ *
+ * 非公開にした意見を材料にしたものと、非公開の間に文が変わった意見を元に戻したときの、戻す前に作ったものが当たる。
+ */
 export interface StaleOutputs {
   /** 公開中の論点ごと。debate: 論点まとめ / report: 市民意見レポート / visual: イラストまとめ */
   staleOutputs: {
@@ -150,6 +154,9 @@ export type HiddenOpinionResult = Opinion &
     /** この意見への反応から始めた対話で抽出した、公開中の意見。同じ内容が残っていることがある */
     derivedOpinions: Opinion[];
   };
+
+/** 意見を元に戻す API の応答（Issue #512）。非公開の間に文が変わっていなければ、作り直しが要るものは無い */
+export type RestoredOpinionResult = Opinion & StaleOutputs;
 
 /** 参加者の反応が付いた意見と、その件数（Issue #275） */
 export interface OpinionReactionSummary {

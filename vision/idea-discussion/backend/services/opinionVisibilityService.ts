@@ -31,6 +31,54 @@ export const includesOpinionNotShown = async (
   return problem !== null || solution !== null;
 };
 
+/**
+ * 生成物の材料の意見のうち、その生成物を参加者に見せられなくするものの検索条件
+ *
+ * 仕様: 参加者に見せない意見と、生成物を作った後に「非公開の間に文が変わったまま元に戻した」意見が当たる。
+ *       後者は、生成物が直す前の文から作られているため、作り直すまで見せない。
+ * @param madeAt - 生成物を作った日時（createdAt）
+ */
+const blocksOutputCondition = (madeAt: Date) => ({
+  $or: [notShownOpinionCondition, { outputsStaleBefore: { $gte: madeAt } }],
+});
+
+/**
+ * 意見の ID のうち、指定した日時に作った生成物を参加者に見せられなくするものを返す
+ *
+ * @param opinionIds - 生成物の材料の意見の ID
+ * @param madeAt - 生成物を作った日時（createdAt）
+ */
+export const findOpinionIdsBlockingOutput = async (
+  opinionIds: Types.ObjectId[],
+  madeAt: Date
+): Promise<Set<string>> => {
+  const condition = {
+    _id: { $in: opinionIds },
+    ...blocksOutputCondition(madeAt),
+  };
+  const [problems, solutions] = await Promise.all([
+    Problem.find(condition).select("_id").lean(),
+    Solution.find(condition).select("_id").lean(),
+  ]);
+  return new Set([...problems, ...solutions].map(({ _id }) => String(_id)));
+};
+
+/** 意見の ID のうち、指定した日時に作った生成物を参加者に見せられなくするものが、1件でもあるかを調べる */
+export const includesOpinionBlockingOutput = async (
+  opinionIds: Types.ObjectId[],
+  madeAt: Date
+): Promise<boolean> => {
+  const condition = {
+    _id: { $in: opinionIds },
+    ...blocksOutputCondition(madeAt),
+  };
+  const [problem, solution] = await Promise.all([
+    Problem.exists(condition),
+    Solution.exists(condition),
+  ]);
+  return problem !== null || solution !== null;
+};
+
 /** 管理者が非公開にした意見を、理由の区分ごとに数える（参加者に見せてよい値だけを返す） */
 export const countHiddenOpinions = async (
   themeId: string

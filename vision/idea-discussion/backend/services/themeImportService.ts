@@ -143,7 +143,8 @@ async function cleanupPartialImport(
 const toImportedOpinionVisibility = ({
   visibility,
   hiding,
-}: Pick<ExportProblem, "visibility" | "hiding">) => ({
+  outputsStaleBefore,
+}: Pick<ExportProblem, "visibility" | "hiding" | "outputsStaleBefore">) => ({
   visibility: resolveOpinionVisibility(visibility),
   ...(hiding
     ? {
@@ -153,8 +154,15 @@ const toImportedOpinionVisibility = ({
           ...(hiding.restoredAt
             ? { restoredAt: new Date(hiding.restoredAt) }
             : {}),
+          ...(hiding.hiddenVersion !== undefined
+            ? { hiddenVersion: hiding.hiddenVersion }
+            : {}),
         },
       }
+    : {}),
+  // 生成物の作成日時も書き出したときの値で取り込むため、取り込んだ先でも同じ生成物が止まる
+  ...(outputsStaleBefore
+    ? { outputsStaleBefore: new Date(outputsStaleBefore) }
     : {}),
 });
 
@@ -661,6 +669,12 @@ export async function importThemeData(
             solutionIds: resolveIdArray(group.solutionIds ?? []),
           })),
           ...(oo.recordsAllSources === true ? { recordsAllSources: true } : {}),
+          ...(oo.sourceProblemIds
+            ? { sourceProblemIds: resolveIdArray(oo.sourceProblemIds) }
+            : {}),
+          ...(oo.sourceSolutionIds
+            ? { sourceSolutionIds: resolveIdArray(oo.sourceSolutionIds) }
+            : {}),
           version: oo.version,
           createdAt: new Date(oo.createdAt),
           updatedAt: new Date(oo.updatedAt),

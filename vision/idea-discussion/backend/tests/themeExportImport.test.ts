@@ -901,6 +901,51 @@ describe("validateExportData: その他の意見", () => {
     }
   });
 
+  test.each(["sourceProblemIds", "sourceSolutionIds"] as const)(
+    "版の材料の記録（%s）に存在しない _exportId が含まれる場合は err を返す",
+    (field) => {
+      const [version] = createOtherOpinions(["p_001"]);
+      const data: ThemeExportData = {
+        ...createDataWithProblem(),
+        otherOpinions: [{ ...version, [field]: ["x_999"] }],
+      };
+
+      const result = validateExportData(data);
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error.message).toContain("x_999");
+      }
+    }
+  );
+
+  test("版の材料の記録が配列でない場合は err を返す（無いものとして取り込むと、止めていた要約が見えるため）", () => {
+    const [version] = createOtherOpinions(["p_001"]);
+    const data = {
+      ...createDataWithProblem(),
+      otherOpinions: [{ ...version, sourceProblemIds: "p_001" }],
+    };
+
+    const result = validateExportData(data);
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("sourceProblemIds");
+    }
+  });
+
+  test("版の材料の記録が正しい場合は ok を返す", () => {
+    const [version] = createOtherOpinions(["p_001"]);
+    const data: ThemeExportData = {
+      ...createDataWithProblem(),
+      otherOpinions: [
+        { ...version, sourceProblemIds: ["p_001"], sourceSolutionIds: [] },
+      ],
+    };
+
+    expect(validateExportData(data).isOk()).toBe(true);
+  });
+
   test("グループの solutionIds が配列でない場合は err を返す", () => {
     const [version] = createOtherOpinions(["p_001"]);
     const data = {

@@ -28,6 +28,7 @@ import type {
   Question,
   QuestionClusterMap,
   QuestionRegenerationResponse,
+  RestoredOpinionResult,
   SetupStatusResponse,
   SiteConfig,
   SystemConfig,
@@ -579,12 +580,16 @@ export class ApiClient {
     );
   }
 
-  /** 非公開にした意見を1件だけ元に戻す（管理者用、Issue #512）。非公開でないときは 409 */
+  /**
+   * 非公開にした意見を1件だけ元に戻す（管理者用、Issue #512）。非公開でないときは 409
+   *
+   * @returns 更新後の意見と、元に戻しても作り直すまで参加者に見えない生成物
+   */
   async restoreOpinion(
     themeId: string,
     opinion: Pick<Opinion, "_id" | "type">
-  ): Promise<ApiResult<Opinion>> {
-    return this.request<Opinion>(
+  ): Promise<ApiResult<RestoredOpinionResult>> {
+    return this.request<RestoredOpinionResult>(
       `/themes/${themeId}/opinions/${opinion.type}/${opinion._id}/restore`,
       { method: "POST" }
     );

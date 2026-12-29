@@ -14,6 +14,7 @@ import Theme from "../models/Theme.js";
 import {
   type OpinionType,
   findHidingFollowUps,
+  findRestoreFollowUps,
   hideOpinion,
   isOpinionType,
   listOpinions,
@@ -143,6 +144,9 @@ export const hideOpinionByAdmin = async (req: Request, res: Response) => {
 
 /**
  * POST /api/themes/:themeId/opinions/:type/:opinionId/restore - 非公開にした意見を1件だけ元に戻す
+ *
+ * 応答: 更新後の意見に、元に戻しても作り直すまで参加者に見えない生成物（staleOutputs・otherOpinionsStale）を添える。
+ *       非公開の間に文が変わった意見を材料にしたものが当たる。文が変わっていなければ、どちらも空
  */
 export const restoreOpinionByAdmin = (req: Request, res: Response) =>
   respondToOpinionOperation(
@@ -151,5 +155,6 @@ export const restoreOpinionByAdmin = (req: Request, res: Response) =>
     ({ themeId, type, opinionId, adminId }) =>
       restoreOpinion(themeId, type, opinionId, adminId),
     "この意見は非公開ではありません。一覧を読み直してください。",
-    async () => ({})
+    ({ themeId, type, opinionId }) =>
+      findRestoreFollowUps(themeId, type, opinionId)
   );
