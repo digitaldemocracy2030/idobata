@@ -36,9 +36,9 @@ export const getOrCreateSiteConfig = async () => {
   try {
     return await SiteConfig.create({
       _id: SITE_CONFIG_ID,
-      title: "XX党 みんなの政策フォーラム",
+      title: "いどばたビジョン",
       aboutMessage:
-        "# このサイトについて\n\nこちらは政策フォーラムのサイトです。",
+        "# このサイトについて\n\nAIと対話しながら意見を書き、集まった意見をみんなで読むためのサイトです。",
     });
   } catch (error) {
     if (!isDuplicateKeyError(error)) {
