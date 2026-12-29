@@ -63,7 +63,7 @@ const cases: Array<
   [
     string,
     (onNewMessage: (message: Message) => void) => {
-      addMessage: (content: string, type: "user") => Promise<void>;
+      addMessage: (content: string, type: "user") => Promise<unknown>;
     },
     typeof mocks.sendMessage,
     typeof mocks.getThreadByUserAndTheme,

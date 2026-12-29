@@ -14,7 +14,10 @@ import {
   SystemNotification,
   UserMessage,
 } from "../../types";
-import { getChatSendErrorMessage } from "./chatSendErrorMessage";
+import {
+  getChatSendErrorMessage,
+  isSafeToResend,
+} from "./chatSendErrorMessage";
 import { formatExtractionNotification } from "./formatExtractionNotification";
 
 export interface ThemeDetailChatManagerOptions {
@@ -72,7 +75,11 @@ export class ThemeDetailChatManager {
     this.hasShownNotification = true;
   }
 
-  async addMessage(content: string, type: MessageType): Promise<void> {
+  /**
+   * メッセージを追加する。参加者の発言（user）は、サーバーに送る
+   * @returns 発言を送れず、同じ文を送り直してよいときだけ false
+   */
+  async addMessage(content: string, type: MessageType): Promise<boolean> {
     switch (type) {
       case "user": {
         this.subscribeToExtraction();
@@ -81,8 +88,7 @@ export class ThemeDetailChatManager {
         this.messages.push(userMessage);
         this.onNewMessage?.(userMessage);
 
-        await this.sendMessageToBackend(content);
-        return;
+        return await this.sendMessageToBackend(content);
       }
       case "system": {
         const systemMessage = new SystemMessage(content);
@@ -102,6 +108,7 @@ export class ThemeDetailChatManager {
         this.onNewMessage?.(defaultMessage);
       }
     }
+    return true;
   }
 
   /**
@@ -177,7 +184,7 @@ export class ThemeDetailChatManager {
     }
   }
 
-  private async sendMessageToBackend(userMessage: string): Promise<void> {
+  private async sendMessageToBackend(userMessage: string): Promise<boolean> {
     try {
       const result = await apiClient.sendMessage(
         this.userId,
@@ -213,6 +220,8 @@ export class ThemeDetailChatManager {
         this.onNewMessage?.(errorMessage);
         console.error("Error sending message:", result.error);
       }
+      // 待っている間にページを離れたら、戻す入力欄はもう無い
+      return this.isDisposed || result.isOk() || !isSafeToResend(result.error);
     } catch (error) {
       console.error("Error in sendMessageToBackend:", error);
       const errorMessage = new SystemMessage(
@@ -220,6 +229,7 @@ export class ThemeDetailChatManager {
       );
       this.messages.push(errorMessage);
       this.onNewMessage?.(errorMessage);
+      return false;
     }
   }
 

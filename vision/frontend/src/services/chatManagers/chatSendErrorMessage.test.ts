@@ -41,4 +41,10 @@ describe("getChatSendErrorMessage", () => {
       "メッセージの送信中にエラーが発生しました。"
     );
   });
+
+  it("返事を待ちきれなかったときは、発言が届いていることがあると伝える", () => {
+    expect(getChatSendErrorMessage(ApiError.fromTimeoutError())).toMatch(
+      /届いていることがある/
+    );
+  });
 });

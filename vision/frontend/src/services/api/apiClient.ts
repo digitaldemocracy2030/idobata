@@ -156,6 +156,17 @@ const defaultRetryOptions: RetryOptions = {
   },
 };
 
+/**
+ * チャットの送信のやり直しの条件
+ *
+ * サーバーがエラーを返したときは、自動でやり直さない。1 回の送信ごとに AI を呼ぶので、
+ * AI の接続先が不調なときに、待ち時間と費用だけが最大 4 倍になるため。
+ * 通信できなかったとき（多くはサーバーに届いていない）だけやり直す。
+ */
+const chatSendRetryOptions: Partial<RetryOptions> = {
+  shouldRetry: (error: ApiError) => error.type === ApiErrorType.NETWORK_ERROR,
+};
+
 export class ApiClient {
   private httpClient: HttpClient;
   private retryOptions: RetryOptions;
@@ -267,15 +278,17 @@ export class ApiClient {
     themeId: string,
     threadId?: string
   ): Promise<HttpResult<ChatSendResponse & { userId: string }>> {
-    return this.withRetry(() =>
-      this.httpClient.post<ChatSendResponse & { userId: string }>(
-        `/themes/${themeId}/chat/messages`,
-        {
-          userId,
-          message,
-          threadId,
-        }
-      )
+    return this.withRetry(
+      () =>
+        this.httpClient.post<ChatSendResponse & { userId: string }>(
+          `/themes/${themeId}/chat/messages`,
+          {
+            userId,
+            message,
+            threadId,
+          }
+        ),
+      chatSendRetryOptions
     );
   }
 
@@ -286,17 +299,19 @@ export class ApiClient {
     questionId: string,
     threadId?: string
   ): Promise<HttpResult<ChatSendResponse & { userId: string }>> {
-    return this.withRetry(() =>
-      this.httpClient.post<ChatSendResponse & { userId: string }>(
-        `/themes/${themeId}/chat/messages`,
-        {
-          userId,
-          message,
-          threadId,
-          questionId, // Pass questionId as part of the request body
-          context: "question", // Add context to indicate this is a question-specific message
-        }
-      )
+    return this.withRetry(
+      () =>
+        this.httpClient.post<ChatSendResponse & { userId: string }>(
+          `/themes/${themeId}/chat/messages`,
+          {
+            userId,
+            message,
+            threadId,
+            questionId, // Pass questionId as part of the request body
+            context: "question", // Add context to indicate this is a question-specific message
+          }
+        ),
+      chatSendRetryOptions
     );
   }
 
@@ -313,15 +328,17 @@ export class ApiClient {
     origin: OpinionOrigin,
     threadId?: string
   ): Promise<HttpResult<ChatSendResponse & { userId?: string }>> {
-    return this.withRetry(() =>
-      this.httpClient.post<ChatSendResponse & { userId?: string }>(
-        `/themes/${themeId}/chat/messages`,
-        {
-          userId,
-          threadId,
-          origin,
-        }
-      )
+    return this.withRetry(
+      () =>
+        this.httpClient.post<ChatSendResponse & { userId?: string }>(
+          `/themes/${themeId}/chat/messages`,
+          {
+            userId,
+            threadId,
+            origin,
+          }
+        ),
+      chatSendRetryOptions
     );
   }
 
@@ -338,17 +355,19 @@ export class ApiClient {
     origin: OpinionOrigin,
     threadId?: string
   ): Promise<HttpResult<ChatSendResponse & { userId?: string }>> {
-    return this.withRetry(() =>
-      this.httpClient.post<ChatSendResponse & { userId?: string }>(
-        `/themes/${themeId}/chat/messages`,
-        {
-          userId,
-          threadId,
-          questionId,
-          context: "question",
-          origin,
-        }
-      )
+    return this.withRetry(
+      () =>
+        this.httpClient.post<ChatSendResponse & { userId?: string }>(
+          `/themes/${themeId}/chat/messages`,
+          {
+            userId,
+            threadId,
+            questionId,
+            context: "question",
+            origin,
+          }
+        ),
+      chatSendRetryOptions
     );
   }
 

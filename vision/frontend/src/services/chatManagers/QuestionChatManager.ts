@@ -14,7 +14,10 @@ import {
   SystemNotification,
   UserMessage,
 } from "../../types";
-import { getChatSendErrorMessage } from "./chatSendErrorMessage";
+import {
+  getChatSendErrorMessage,
+  isSafeToResend,
+} from "./chatSendErrorMessage";
 import { formatExtractionNotification } from "./formatExtractionNotification";
 
 export interface QuestionChatManagerOptions {
@@ -78,7 +81,11 @@ export class QuestionChatManager {
     this.hasShownNotification = true; // Mark notification as shown
   }
 
-  async addMessage(content: string, type: MessageType): Promise<void> {
+  /**
+   * メッセージを追加する。参加者の発言（user）は、サーバーに送る
+   * @returns 発言を送れず、同じ文を送り直してよいときだけ false
+   */
+  async addMessage(content: string, type: MessageType): Promise<boolean> {
     switch (type) {
       case "user": {
         this.subscribeToExtraction();
@@ -87,8 +94,7 @@ export class QuestionChatManager {
         this.messages.push(userMessage);
         this.onNewMessage?.(userMessage);
 
-        await this.sendMessageToBackend(content);
-        return;
+        return await this.sendMessageToBackend(content);
       }
       case "system": {
         const systemMessage = new SystemMessage(content);
@@ -108,6 +114,7 @@ export class QuestionChatManager {
         this.onNewMessage?.(defaultMessage);
       }
     }
+    return true;
   }
 
   /**
@@ -150,7 +157,7 @@ export class QuestionChatManager {
     this.handleSendResult(result);
   }
 
-  private async sendMessageToBackend(userMessage: string): Promise<void> {
+  private async sendMessageToBackend(userMessage: string): Promise<boolean> {
     const result = await apiClient.sendQuestionMessage(
       this.userId,
       userMessage,
@@ -159,6 +166,8 @@ export class QuestionChatManager {
       this.threadId
     );
     this.handleSendResult(result);
+    // 待っている間にページを離れたら、戻す入力欄はもう無い
+    return this.isDisposed || result.isOk() || !isSafeToResend(result.error);
   }
 
   /**
