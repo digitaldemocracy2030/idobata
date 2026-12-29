@@ -440,3 +440,43 @@ describe("取り下げた重要論点（issue #272）", () => {
     expect(callLLM).toHaveBeenCalled();
   });
 });
+
+describe("1 回の発言の長さ（issue #653）", () => {
+  // 1 人 1 分あたりの回数制限に当たらないよう、送るたびに別の参加者にする
+  let participantCount = 0;
+  const send = async (message: unknown) => {
+    participantCount += 1;
+    return request(await listenOnLoopback(createApp()))
+      .post(`${basePath}/messages`)
+      .send({ userId: `長さのテストの参加者${participantCount}`, message });
+  };
+
+  beforeEach(() => {
+    vi.mocked(ChatThread.findOne).mockResolvedValue(null as never);
+  });
+
+  test("2,000 字ちょうどの発言は受け付ける", async () => {
+    const res = await send("あ".repeat(2000));
+
+    expect(res.status).toBe(200);
+    expect(callLLM).toHaveBeenCalled();
+  });
+
+  test("2,000 字を超える発言は 400 で断り、保存も LLM の呼び出しもしない", async () => {
+    const res = await send("あ".repeat(2001));
+
+    expect(res.status).toBe(400);
+    expect(chatThreadMock.constructed).toHaveLength(0);
+    expect(callLLM).not.toHaveBeenCalled();
+  });
+
+  test.each([[["あ".repeat(2001)]], [{ text: "相談です" }], [123]])(
+    "文字列でない発言は 400 で断る（文字数の上限を逃れさせない）",
+    async (message) => {
+      const res = await send(message);
+
+      expect(res.status).toBe(400);
+      expect(callLLM).not.toHaveBeenCalled();
+    }
+  );
+});

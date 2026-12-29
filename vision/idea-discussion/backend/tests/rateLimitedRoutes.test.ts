@@ -13,7 +13,7 @@
  *       別のIPからのリクエストは、trust proxy を有効にして X-Forwarded-For で再現する。
  */
 import express from "express";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listenOnLoopback, request } from "./helpers/loopbackServer.js";
 
 const fixtures = vi.hoisted(() => {
@@ -426,6 +426,29 @@ const callAs = async (
   request(await listenOnLoopback(app))
     [endpoint.method](endpoint.path)
     .set("Authorization", `Bearer ${token}`);
+
+describe("チャット送信の 1 人の 1 日の上限（issue #653）", () => {
+  afterEach(() => {
+    // process.env に undefined を入れると文字列の "undefined" になるため、空（未設定と同じ扱い）にする
+    process.env.RATE_LIMIT_CHAT_PER_USER_PER_DAY = "";
+  });
+
+  test("送信のルートに付いていて、上限を超えると 429 を返す", async () => {
+    // 前提: 1 分の上限（2 回）より先に当たるよう、1 日の上限を 1 回にする
+    process.env.RATE_LIMIT_CHAT_PER_USER_PER_DAY = "1";
+    const app = await createApp();
+    const send = async () =>
+      request(await listenOnLoopback(app))
+        .post(`/api/themes/${fixtures.themeId}/chat/messages`)
+        .send({ userId: "佐藤さんの端末", message: "相談です" });
+    expect((await send()).status).toBe(200);
+
+    const res = await send();
+
+    expect(res.status).toBe(429);
+    expect(res.body.message).toContain("1日に送れる回数の上限");
+  });
+});
 
 describe("管理者専用の生成系ルート", () => {
   /** 生成・外部APIの呼び出しを起動するルート */

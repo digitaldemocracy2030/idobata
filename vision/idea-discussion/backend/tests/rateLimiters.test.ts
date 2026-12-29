@@ -20,8 +20,9 @@ describe("parseRateLimitConfig", () => {
       apiPerIpPerMinute: 3000,
       loginPerIpPer15Minutes: 10,
       chatPerUserPerMinute: 10,
-      chatPerIpPerMinute: 600,
       // 1 日の上限は、既定ではない（0 = 外れている）
+      chatPerUserPerDay: 0,
+      chatPerIpPerMinute: 600,
       chatPerIpPerDay: 0,
       generationPerAdminPer15Minutes: 60,
       searchPerAdminPer15Minutes: 300,
@@ -35,6 +36,7 @@ describe("parseRateLimitConfig", () => {
       RATE_LIMIT_API_PER_IP_PER_MINUTE: "6000",
       RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES: "5",
       RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "20",
+      RATE_LIMIT_CHAT_PER_USER_PER_DAY: "50",
       RATE_LIMIT_CHAT_PER_IP_PER_MINUTE: "1200",
       RATE_LIMIT_CHAT_PER_IP_PER_DAY: "5000",
       RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES: "30",
@@ -47,6 +49,7 @@ describe("parseRateLimitConfig", () => {
       apiPerIpPerMinute: 6000,
       loginPerIpPer15Minutes: 5,
       chatPerUserPerMinute: 20,
+      chatPerUserPerDay: 50,
       chatPerIpPerMinute: 1200,
       chatPerIpPerDay: 5000,
       generationPerAdminPer15Minutes: 30,
@@ -77,6 +80,7 @@ describe("parseRateLimitConfig", () => {
         RATE_LIMIT_API_PER_IP_PER_MINUTE: "",
         RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES: "",
         RATE_LIMIT_CHAT_PER_USER_PER_MINUTE: "",
+        RATE_LIMIT_CHAT_PER_USER_PER_DAY: "",
         RATE_LIMIT_CHAT_PER_IP_PER_MINUTE: "",
         RATE_LIMIT_CHAT_PER_IP_PER_DAY: "",
         RATE_LIMIT_GENERATION_PER_ADMIN_PER_15_MINUTES: "",
@@ -174,6 +178,74 @@ describe("上限を外したとき・1 日の上限", () => {
     const res = await request(await listenOnLoopback(app)).post("/api/chat");
 
     expect(res.status).toBe(429);
+  });
+});
+
+describe("1 人の 1 日の上限（issue #653）", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** 1 人の 1 日の上限を 2 回にしたアプリを作る。respond で送信の結果を決める */
+  const createChatApp = (
+    respond: express.RequestHandler = (_req, res) => {
+      res.status(200).json({ message: "AI の返事です" });
+    }
+  ) => {
+    const { chatPerUserPerDay } = createRateLimiters({
+      ...parseRateLimitConfig({}),
+      chatPerUserPerDay: 2,
+    });
+    const app = express();
+    app.use(express.json());
+    app.post("/api/chat", chatPerUserPerDay, respond);
+    return app;
+  };
+  const send = async (app: express.Express, userId: string) =>
+    request(await listenOnLoopback(app))
+      .post("/api/chat")
+      .send({ userId });
+
+  test("上限を超えると、いつ送れるようになるかを伝える文で断り、どの上限かをログに出す", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = createChatApp();
+    for (let i = 0; i < 2; i++) {
+      expect((await send(app, "佐藤さんの端末")).status).toBe(200);
+    }
+
+    const res = await send(app, "佐藤さんの端末");
+
+    expect(res.status).toBe(429);
+    expect(res.body.message).toBe(
+      "1日に送れる回数の上限に達しました。最初に送ってから24時間たつと、また送れます。"
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "[RateLimit] RATE_LIMIT_CHAT_PER_USER_PER_DAY の上限（2）に達しました"
+    );
+  });
+
+  test("同じ IP の別の参加者は、上限に達した参加者の巻き添えにならない", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const app = createChatApp();
+    for (let i = 0; i < 3; i++) await send(app, "佐藤さんの端末");
+
+    expect((await send(app, "鈴木さんの端末")).status).toBe(200);
+  });
+
+  test("AI の返事が返らなかった送信は、回数に数えない", async () => {
+    // 前提: 最初の 3 回は、LLM のエラーで失敗する
+    let calls = 0;
+    const app = createChatApp((_req, res) => {
+      calls += 1;
+      res.status(calls <= 3 ? 500 : 200).json({});
+    });
+    for (let i = 0; i < 3; i++) {
+      expect((await send(app, "佐藤さんの端末")).status).toBe(500);
+    }
+
+    expect((await send(app, "佐藤さんの端末")).status).toBe(200);
+    expect((await send(app, "佐藤さんの端末")).status).toBe(200);
+    expect((await send(app, "佐藤さんの端末")).status).toBe(429);
   });
 });
 

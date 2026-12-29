@@ -8,6 +8,8 @@
  *       - login: ログイン・初期管理者作成。IP ごと・15分あたり。失敗したリクエストだけを数える
  *       - chatPerUser / chatPerIp: チャット送信。参加者ごとと IP ごとの二段で数える。
  *         参加者ごとの制限を先に通し、そこで断った送信は IP ごとの上限に数えない
+ *       - chatPerUserPerDay: チャット送信。参加者ごと・1日あたり。既定では外れている（1人が使う量を抑えたいとき用。issue #653）。
+ *         失敗した送信（LLM のエラーや、ほかの制限で断られたもの）は数えない
  *       - chatPerIpPerDay: チャット送信。IP ごと・1日あたり。既定では外れている（公開運用で費用を抑えたいとき用）
  *       - participantWrite: 参加者の書き込み（表示名・プロフィール画像・いいね）。参加者ごと・1分あたり
  *       - profileImagePerIp: プロフィール画像のアップロード。IP ごと・1時間あたり。
@@ -46,6 +48,8 @@ export type RateLimitConfig = {
   loginPerIpPer15Minutes: number;
   /** チャット送信: 参加者（userId）ごと・1分あたりの送信数 */
   chatPerUserPerMinute: number;
+  /** チャット送信: 参加者（userId）ごと・1日あたりの送信数（既定は 0 = 上限なし） */
+  chatPerUserPerDay: number;
   /** チャット送信: IP ごと・1分あたりの送信数（参加者全員の合計） */
   chatPerIpPerMinute: number;
   /** チャット送信: IP ごと・1日あたりの送信数（既定は 0 = 上限なし） */
@@ -74,6 +78,10 @@ const CONFIG_SOURCES = {
   chatPerUserPerMinute: {
     envName: "RATE_LIMIT_CHAT_PER_USER_PER_MINUTE",
     defaultValue: 10,
+  },
+  chatPerUserPerDay: {
+    envName: "RATE_LIMIT_CHAT_PER_USER_PER_DAY",
+    defaultValue: 0,
   },
   chatPerIpPerMinute: {
     envName: "RATE_LIMIT_CHAT_PER_IP_PER_MINUTE",
@@ -156,6 +164,7 @@ export const parseRateLimitConfig = (
     apiPerIpPerMinute: read("apiPerIpPerMinute"),
     loginPerIpPer15Minutes: read("loginPerIpPer15Minutes"),
     chatPerUserPerMinute: read("chatPerUserPerMinute"),
+    chatPerUserPerDay: read("chatPerUserPerDay"),
     chatPerIpPerMinute: read("chatPerIpPerMinute"),
     chatPerIpPerDay: read("chatPerIpPerDay"),
     generationPerAdminPer15Minutes: read("generationPerAdminPer15Minutes"),
@@ -220,6 +229,12 @@ const TOO_MANY_CHAT_MESSAGES_BODY = {
   message: "メッセージの送信が多すぎます。しばらく待ってから送ってください。",
 };
 
+/** 1 人の 1 日の上限に当たったときに返す本文。数分待っても送れないので、いつ送れるようになるかを伝える */
+const DAILY_CHAT_LIMIT_BODY = {
+  message:
+    "1日に送れる回数の上限に達しました。最初に送ってから24時間たつと、また送れます。",
+};
+
 /** 上限を外したときに使う、何もせずに次へ進むミドルウェア */
 const passThrough: RequestHandler = (
   _req: Request,
@@ -234,6 +249,7 @@ type LimiterOptions = {
   windowMs: number;
   keyGenerator: (req: Request) => string;
   skipSuccessfulRequests?: boolean;
+  skipFailedRequests?: boolean;
   /** 上限に当たったときに返す本文（省略時は TOO_MANY_REQUESTS_BODY） */
   body?: { message: string };
 };
@@ -289,6 +305,13 @@ export const createRateLimiters = (config: RateLimitConfig) => ({
     windowMs: ONE_MINUTE_MS,
     keyGenerator: participantKey,
     body: TOO_MANY_CHAT_MESSAGES_BODY,
+  }),
+  chatPerUserPerDay: buildLimiter(config, "chatPerUserPerDay", {
+    windowMs: ONE_DAY_MS,
+    keyGenerator: participantKey,
+    // AI の返事を受け取れなかった送信で、1 日の回数を減らさない
+    skipFailedRequests: true,
+    body: DAILY_CHAT_LIMIT_BODY,
   }),
   chatPerIp: buildLimiter(config, "chatPerIpPerMinute", {
     windowMs: ONE_MINUTE_MS,

@@ -1,7 +1,8 @@
 import { Bot, Loader2 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
+import { MAX_CHAT_MESSAGE_LENGTH } from "../../../lib/chatMessageLength";
 import { isImeKeyDown } from "../../../lib/ime";
 import { UserMessage } from "../../../types";
 import { Button } from "../../ui/button";
@@ -46,6 +47,8 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     initialHeight: window.innerHeight * 0.75,
   });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lengthNoticeId = useId();
+  const isTooLong = inputValue.length > MAX_CHAT_MESSAGE_LENGTH;
 
   useEffect(() => {
     if (!isSending && isOpen && inputRef.current && !disabled) {
@@ -75,7 +78,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
   };
 
   const handleSendMessage = () => {
-    if (inputValue.trim() && !isSending) {
+    if (inputValue.trim() && !isTooLong && !isSending) {
       const message = inputValue;
       setInputValue("");
 
@@ -108,6 +111,23 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
       handleSendMessage();
     }
   };
+
+  // 長すぎる文は、切り詰めずに残して知らせる（貼り付けた文の後ろが、気づかないうちに消えないように。issue #653）
+  const renderLengthNotice = () =>
+    isTooLong && (
+      <p
+        id={lengthNoticeId}
+        role="alert"
+        className="px-4 pb-2 text-sm text-red-600"
+      >
+        1回に送れるのは{MAX_CHAT_MESSAGE_LENGTH.toLocaleString("ja-JP")}
+        字までです。短くするか、分けて送ってください。
+        {/* 1 文字ごとに読み上げられないよう、いまの文字数は読み上げの対象から外す */}
+        <span aria-hidden="true">
+          （いま{inputValue.length.toLocaleString("ja-JP")}字）
+        </span>
+      </p>
+    );
 
   const renderDisabledState = () => (
     <div className="p-4 bg-gray-100 text-gray-500 text-center border-t">
@@ -156,12 +176,15 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
+                  aria-invalid={isTooLong}
+                  aria-describedby={isTooLong ? lengthNoticeId : undefined}
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
                   style={{ height: "48px", overflow: "hidden" }}
                   ref={inputRef}
                 />
+                {renderLengthNotice()}
                 <div className="flex justify-between items-end px-3">
                   <div className="flex gap-2">
                     <Button
@@ -184,7 +207,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   <Button
                     onClick={handleSendMessage}
                     className="bg-blue-500 hover:bg-blue-600 text-white rounded-lg w-10 h-10 flex items-center justify-center text-xl font-bold shadow-sm flex-shrink-0"
-                    disabled={!inputValue.trim() || isSending}
+                    disabled={!inputValue.trim() || isTooLong || isSending}
                     aria-label="送信"
                   >
                     {isSending ? (
@@ -243,12 +266,15 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
+                  aria-invalid={isTooLong}
+                  aria-describedby={isTooLong ? lengthNoticeId : undefined}
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
                   style={{ height: "48px", overflow: "hidden" }}
                   ref={inputRef}
                 />
+                {renderLengthNotice()}
                 <div className="flex justify-between items-end px-3">
                   <div className="flex gap-2">
                     <Button
@@ -271,7 +297,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   <Button
                     onClick={handleSendMessage}
                     className="bg-blue-500 hover:bg-blue-600 text-white rounded-lg w-10 h-10 flex items-center justify-center text-xl font-bold shadow-sm flex-shrink-0"
-                    disabled={!inputValue.trim() || isSending}
+                    disabled={!inputValue.trim() || isTooLong || isSending}
                     aria-label="送信"
                   >
                     {isSending ? (
