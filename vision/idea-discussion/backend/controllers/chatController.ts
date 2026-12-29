@@ -15,6 +15,7 @@ import type { Request, Response } from "express";
 import type { HydratedDocument } from "mongoose";
 import mongoose from "mongoose";
 import { v4 as uuidv4 } from "uuid";
+import { MAX_CHAT_MESSAGE_LENGTH } from "../constants/chatMessage.js";
 import {
   OPINION_REACTION_MESSAGES,
   PARTICIPANT_ADDRESS_INSTRUCTION,
@@ -168,6 +169,15 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
     // Validate input
     if (!origin && !message) {
       return res.status(400).json({ error: "Message content is required." });
+    }
+    // 配列などを送って文字数の上限を逃れられないよう、文字列だけを受け付ける（issue #653）
+    if (!origin && typeof message !== "string") {
+      return res.status(400).json({ error: "Message must be a string." });
+    }
+    if (!origin && message.length > MAX_CHAT_MESSAGE_LENGTH) {
+      return res.status(400).json({
+        error: `Message must be at most ${MAX_CHAT_MESSAGE_LENGTH} characters.`,
+      });
     }
 
     // userId は DB の検索条件に使うため、文字列以外（{ $ne: null } などのクエリ演算子）は拒否する

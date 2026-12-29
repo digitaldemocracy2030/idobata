@@ -37,6 +37,7 @@ router.post(
   "/messages",
   requireThemeAcceptingParticipation,
   rateLimiters.chatPerUser,
+  rateLimiters.chatPerUserPerDay,
   rateLimiters.chatPerIp,
   rateLimiters.chatPerIpPerDay,
   handleNewMessageByTheme

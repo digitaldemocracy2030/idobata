@@ -64,7 +64,7 @@ cp .env.template .env
 | `ADMIN_BOOTSTRAP_TOKEN` | 最初の管理者を作るときだけ使うトークン。`openssl rand -hex 32` などで作った長いランダムな文字列。作り終えたら空に戻します（後の「3. 最初の管理者を作る」を参照） |
 | `IDEA_CORS_ORIGIN` | 利用者画面と管理画面の公開 URL を、カンマ区切りで（例: `https://idobata.example.org,https://admin.idobata.example.org`） |
 | `API_BASE_URL` | 利用者画面の公開 URL（例: `https://idobata.example.org`）。プロフィール画像の URL を作るのに使います。空だと `http://localhost:3000` になり、画像が表示されません |
-| `RATE_LIMIT_CHAT_PER_USER_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_DAY` | AI のチャットの回数制限（既定は 1 人 1 分 10 回、1 つの IP から 1 分 600 回、1 日の上限なし）。0 で外れます（任意。後の「研修や授業で使うとき」を参照） |
+| `RATE_LIMIT_CHAT_PER_USER_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_USER_PER_DAY`・`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE`・`RATE_LIMIT_CHAT_PER_IP_PER_DAY` | AI のチャットの回数制限（既定は 1 人 1 分 10 回、1 つの IP から 1 分 600 回、1 日の上限はどちらもなし）。0 で外れます（任意。後の「研修や授業で使うとき」を参照） |
 | `RATE_LIMIT_PROFILE_IMAGE_PER_IP_PER_HOUR` | 1 つの IP から 1 時間に送れるプロフィール画像の数（既定は 600）。サーバーのディスクを埋められないための上限です。0 で外れます（任意） |
 | `RATE_LIMIT_LOGIN_FAILURES_PER_15_MINUTES` | 1 つの IP からの、ログインの失敗の上限（既定は 15 分に 10 回）。管理画面と、ログイン必須にした利用者画面の合計で数えます（任意） |
 | `PYTHON_SERVICE_API_KEY` | `python-service` を動かすときだけ。idea-backend が python-service を呼ぶときの共有の鍵です。`openssl rand -hex 32` などで作った長いランダムな文字列にします。2 つのサービスは同じ `.env` を読むので、1 か所に書けば両方に届きます。空だと python-service は `/api/*` を `503` で断ります |
@@ -349,16 +349,21 @@ docker compose -f deploy/vision/compose.yml cp idea-backend:/app/vision/idea-dis
 AI のチャットには回数制限があります。研修や授業では大勢が同じネットワーク（同じグローバル IP）から使うので、1 人ずつは細かく、IP ごとは大きく数えています。
 
 - 1 人（IP と userId の組）は 1 分に 10 回まで。AI の返事を待ってから次を送る使い方なら、まず届きません
+- 1 人の 1 日の上限は、既定ではありません。1 人が使う AI の量を抑えたいときは `RATE_LIMIT_CHAT_PER_USER_PER_DAY` を設定します（例: `50`）。最初に送ってから 24 時間で数え直します。エラーで AI の返事が返らなかった送信は数えません。返事が届く前に接続が切れた送信（利用者画面は 30 秒で待つのをやめます）も数えませんが、この場合は AI が使われ、発言も保存されます
 - 1 つの IP からは 1 分に 600 回まで。300 人が 1 分に 2 回ずつ送っても届かない値です。それより大きな会で使うなら、`RATE_LIMIT_CHAT_PER_IP_PER_MINUTE` を大きくするか `0` にしてください
 - 1 つの IP からの 1 日の上限は、既定ではありません。公開して誰でも使える形で運用していて、LLM の費用を抑えたいときは `RATE_LIMIT_CHAT_PER_IP_PER_DAY` を設定します
 
-上限に当たると、利用者の画面には「メッセージの送信が多すぎます。しばらく待ってから送ってください。」と出て、backend のログには `[RateLimit] RATE_LIMIT_CHAT_PER_IP_PER_MINUTE の上限（600）に達しました` のように、どの上限かが出ます。値を変えたら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。
+上限に当たると、利用者の画面には「メッセージの送信が多すぎます。しばらく待ってから送ってください。」（1 人の 1 日の上限では「1日に送れる回数の上限に達しました。最初に送ってから24時間たつと、また送れます。」）と出て、backend のログには `[RateLimit] RATE_LIMIT_CHAT_PER_IP_PER_MINUTE の上限（600）に達しました` のように、どの上限かが出ます。値を変えたら `docker compose -f deploy/vision/compose.yml up -d` でコンテナを作り直してください。
+
+1 回の発言は 2,000 字までです。超えると、入力欄の下に知らせが出て送れません。この値は環境変数では変えられません。
 
 ### 回数制限と、LLM の費用の上限
 
 回数制限は、1 人がループで送り続けるような事故と、管理者のパスワードの総当たりを防ぐためのものです。**LLM の費用の上限にはなりません。**
 
 - 参加者の 1 回の送信で、LLM は 1 回ではなく、何回も呼ばれます。チャットの返事に 1 回、意見の抽出に 1 回、さらに抽出した意見ごとに、すべての重要論点と 1 回ずつ結び付けを判定します。重要論点が 6 つ、抽出が 2 件なら、1 回の送信で約 14 回です
+- 1 回の送信の費用は、参考資料の量、会話の長さ、重要論点の数で変わります。1 人の 1 日の回数を決めても、金額は決まりません
+- 1 人の回数は「IP と、ブラウザが作る ID の組」で数えます。別のブラウザを使うか IP が変われば、数え直しになります。記録は backend のメモリにあるので、再起動しても 0 に戻ります
 - IP ごとの上限は研修を止めないために緩くしてあり、IP を変えれば逃れることもできます
 - `compose.yml` を使わず、前段に別のプロキシ（自前の nginx、クラウドのロードバランサーなど）を置くときは、`.env` の `TRUST_PROXY` にその段数を設定してください。設定しないと全員が同じ IP に見え、IP ごとの上限がサイト全体の上限になります
 
