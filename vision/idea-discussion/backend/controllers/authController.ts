@@ -44,6 +44,10 @@ const isValidBootstrapToken = (
   return crypto.timingSafeEqual(providedBytes, expectedBytes);
 };
 
+/** すべてが、空でない文字列かどうか（本文の値は、配列やオブジェクトでも届く） */
+const isNonEmptyString = (...values: unknown[]): boolean =>
+  values.every((value) => typeof value === "string" && value !== "");
+
 /**
  * 最初の管理者を作る
  *
@@ -83,7 +87,7 @@ const initializeAdminUser = async (req: Request, res: Response) => {
 
     const { name, email, password } = req.body;
 
-    if (!name || !email || !password) {
+    if (!isNonEmptyString(name, email, password)) {
       return res.status(400).json({
         message: "名前、メールアドレス、パスワードは必須です",
       });
@@ -117,7 +121,9 @@ const login = async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
   try {
-    if (!email || !password) {
+    // 文字列だけを受け付ける。配列を通すと、検索の条件が「候補のどれか」になり、
+    // 1 回の要求で何千件ものメールアドレスを試せてしまう
+    if (!isNonEmptyString(email, password)) {
       return res.status(400).json({
         message: "メールアドレスとパスワードを入力してください",
       });
@@ -182,7 +188,7 @@ const createAdminUser = async (req: Request, res: Response) => {
   try {
     const { name, email, password, role } = req.body;
 
-    if (!name || !email || !password) {
+    if (!isNonEmptyString(name, email, password)) {
       return res.status(400).json({
         message: "名前、メールアドレス、パスワードは必須です",
       });
