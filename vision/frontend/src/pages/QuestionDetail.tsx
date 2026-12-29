@@ -11,6 +11,7 @@ import OtherOpinionCard from "../components/question/OtherOpinionCard";
 import ReportCard from "../components/question/ReportCard";
 import ReportMarkdownButtons from "../components/question/ReportMarkdownButtons";
 import ThemePromptSection from "../components/question/ThemePromptSection";
+import HostMessagesSection from "../components/theme/HostMessagesSection";
 import ReferenceDocumentsProvider from "../components/theme/ReferenceDocumentsProvider";
 import { DownloadButton } from "../components/ui";
 import { Alert, AlertDescription } from "../components/ui/alert";
@@ -339,6 +340,13 @@ const QuestionDetail = () => {
               likeDisabled={isCommentDisabled}
             />
           </div>
+
+          {/* 主催者の約束と返事（Issue #638）。トップページから論点に直接来る参加者も、意見を書く前に読めるようにする */}
+          {themeInfo?.theme && (
+            <div className="px-6">
+              <HostMessagesSection theme={themeInfo.theme} />
+            </div>
+          )}
 
           {/* ほかの人の意見セクション */}
           <div className="mb-8 px-6">

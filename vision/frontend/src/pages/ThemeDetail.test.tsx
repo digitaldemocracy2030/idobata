@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   /** 表示部品が最後に受け取った、非公開にした意見の件数 */
   renderedHiddenOpinions: undefined as unknown,
+  /** 表示部品が最後に受け取ったテーマ */
+  renderedTheme: undefined as unknown,
   /** 表示部品が最後に受け取った課題 */
   renderedIssues: [] as Opinion[],
   /** 表示部品が最後に受け取った「その他の意見」のグループ */
@@ -33,7 +35,15 @@ const mocks = vi.hoisted(() => ({
   renderedWithdrawnQuestions: [] as unknown[],
   themeDetailResult: {
     themeDetail: {
-      theme: { _id: "650000000000000000000001", title: "お菓子の好み" },
+      theme: {
+        _id: "650000000000000000000001",
+        title: "お菓子の好み",
+        status: "closed",
+        resultUsage: "売店の担当が、仕入れを決める材料にします。",
+        resultUsageUpdatedAt: "2026-12-01T01:00:00.000Z",
+        hostReply: "小容量の商品を 3 つ増やします。",
+        hostReplyUpdatedAt: "2026-12-20T01:00:00.000Z",
+      },
       keyQuestions: [],
       // 前提: 1件目は参加者自身の課題、2件目は他の参加者の課題
       issues: [
@@ -106,11 +116,13 @@ vi.mock("../services/socket/socketClient", () => ({
 }));
 vi.mock("../components/theme/ThemeDetailTemplate", () => ({
   default: (props: {
+    theme: unknown;
     issues: Opinion[];
     otherOpinionGroups?: unknown[];
     withdrawnQuestions?: unknown[];
     hiddenOpinions?: unknown;
   }) => {
+    mocks.renderedTheme = props.theme;
     mocks.renderedIssues = props.issues;
     mocks.renderedOtherOpinionGroups = props.otherOpinionGroups ?? [];
     mocks.renderedWithdrawnQuestions = props.withdrawnQuestions ?? [];
@@ -220,6 +232,16 @@ describe("ThemeDetail の寄せられた意見", () => {
         summary: "在宅勤務の日は成果を伝えにくいという意見があります。",
       },
     ]);
+  });
+
+  it("結果の使い道と主催者からの返事（Issue #638）を、表示部品へそのまま渡すこと", () => {
+    expect(mocks.renderedTheme).toMatchObject({
+      status: "closed",
+      resultUsage: "売店の担当が、仕入れを決める材料にします。",
+      resultUsageUpdatedAt: "2026-12-01T01:00:00.000Z",
+      hostReply: "小容量の商品を 3 つ増やします。",
+      hostReplyUpdatedAt: "2026-12-20T01:00:00.000Z",
+    });
   });
 
   it("管理者が取り下げた論点（issue #272）を、表示部品へそのまま渡すこと", () => {

@@ -211,6 +211,11 @@ export interface Theme {
   _id: string;
   title: string;
   description?: string;
+  /** 結果の使い道と主催者からの返事（Issue #638）。日時は ISO 8601 文字列。空の欄と、以前のテーマには無い */
+  resultUsage?: string;
+  resultUsageUpdatedAt?: string | null;
+  hostReply?: string;
+  hostReplyUpdatedAt?: string | null;
   /** テーマのライフサイクルステータス。draft: 非公開、active: 公開中、closed: 募集終了（閲覧可）、archived: 完全非公開 */
   status?: "draft" | "active" | "closed" | "archived";
   keyQuestionCount?: number;

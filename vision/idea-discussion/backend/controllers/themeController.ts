@@ -43,6 +43,7 @@ import { findGroupSourceIds } from "../services/otherOpinionSources.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { deleteThemeWithRelatedData } from "../services/themeDeletionService.js";
 import type { ThemeDocumentSourceGuideStatus } from "../types/index.js";
+import { buildHostMessageChanges } from "../utils/hostMessages.js";
 import { parseThemeInput } from "../utils/parseThemeInput.js";
 
 /** MongoDB の一意制約違反のエラーコード */
@@ -281,6 +282,7 @@ export const createTheme = async (req: Request, res: Response) => {
     const theme = new Theme({
       title,
       description,
+      ...buildHostMessageChanges(parsedInput.value, {}, new Date()),
       status: status || "draft",
       customPrompt,
       tags: tags || [],
@@ -361,6 +363,8 @@ export const updateTheme = async (req: Request, res: Response) => {
       description: description !== undefined ? description : theme.description,
       status: status !== undefined ? status : theme.status,
       tags: tags !== undefined ? tags : theme.tags,
+      // 結果の使い道と主催者からの返事（Issue #638）は、公開中・終了後にも直せる
+      ...buildHostMessageChanges(parsedInput.value, theme, new Date()),
     };
     // 埋め込みモデル（issue #291）は、意見募集中・終了後に変えられる。
     // 効くのは管理者向けの検索・クラスタ表示と重要論点の生成だけで、参加者の画面や投稿には影響しないため

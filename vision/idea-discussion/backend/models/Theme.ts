@@ -36,6 +36,12 @@ const themeSchema = new mongoose.Schema<ITheme>(
       type: String,
       required: false,
     },
+    // 結果の使い道の約束と、終わった後の主催者からの返事（Issue #638）。どちらも任意で、どのステータスでも直せる。
+    // 参加者に見せる文で、AI のプロンプトには入れない。日時は、文が変わったときだけ更新する（utils/hostMessages.ts）
+    resultUsage: { type: String, required: false },
+    resultUsageUpdatedAt: { type: Date, required: false },
+    hostReply: { type: String, required: false },
+    hostReplyUpdatedAt: { type: Date, required: false },
     // テーマのライフサイクルステータス（唯一の真実の源）
     // draft → active ⇄ closed ⇄ archived（draft への逆遷移は不可）
     status: {

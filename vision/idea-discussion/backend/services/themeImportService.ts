@@ -279,6 +279,12 @@ export async function importThemeData(
         _id: newThemeId,
         title: resolvedTitle,
         description: exportData.theme.description ?? undefined,
+        // 主催者の文（Issue #638）は、書いた日も含めて引き継ぐ
+        resultUsage: exportData.theme.resultUsage ?? undefined,
+        resultUsageUpdatedAt:
+          exportData.theme.resultUsageUpdatedAt ?? undefined,
+        hostReply: exportData.theme.hostReply ?? undefined,
+        hostReplyUpdatedAt: exportData.theme.hostReplyUpdatedAt ?? undefined,
         // インポートされたテーマは常に draft で開始する（安全性のため）
         status: "draft" as const,
         tags: exportData.theme.tags,

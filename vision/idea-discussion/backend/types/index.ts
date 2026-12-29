@@ -55,6 +55,14 @@ export interface IEmbeddingCollection {
 export interface ITheme extends BaseDocument {
   title: string;
   description?: string;
+  /** 結果の使い道（主催者の約束、Issue #638）。AI には渡さない */
+  resultUsage?: string;
+  /** 結果の使い道の文が最後に変わった日時。欄が空なら null */
+  resultUsageUpdatedAt?: Date | null;
+  /** 主催者からの返事（Issue #638）。AI には渡さない */
+  hostReply?: string;
+  /** 主催者からの返事の文が最後に変わった日時。欄が空なら null */
+  hostReplyUpdatedAt?: Date | null;
   status: "draft" | "active" | "closed" | "archived";
   tags: string[];
   customPrompt?: string;

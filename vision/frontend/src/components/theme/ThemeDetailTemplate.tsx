@@ -22,6 +22,9 @@ import { PipelineTransparency } from "../transparency/PipelineTransparency";
 import { Alert, AlertDescription } from "../ui/alert";
 import CommentCard from "./CommentCard";
 import HiddenOpinionsNote from "./HiddenOpinionsNote";
+import HostMessagesSection, {
+  type HostMessagesSectionProps,
+} from "./HostMessagesSection";
 import KeyQuestionCard from "./KeyQuestionCard";
 import OtherOpinionsSection, {
   type OtherOpinionGroup,
@@ -37,7 +40,7 @@ interface ThemeDetailTemplateProps {
     title: string;
     description: string;
     tags?: string[];
-  };
+  } & HostMessagesSectionProps["theme"];
   /** 重要論点に拾われなかった意見の要約のグループ（issue #147）。0件のときはセクションを表示しない */
   otherOpinionGroups?: OtherOpinionGroup[];
   keyQuestions: {
@@ -233,6 +236,9 @@ const ThemeDetailTemplate = forwardRef<
               tags={theme.tags}
             />
           </div>
+
+          {/* 主催者の約束と返事（Issue #638）。意見を書く前に読めるよう、テーマの説明の直後に置く */}
+          <HostMessagesSection theme={theme} />
 
           {/* テーマの参考資料（issue #200）。テーマの前提なので、テーマの説明の直後に置く */}
           <ReferenceDocumentsSection />

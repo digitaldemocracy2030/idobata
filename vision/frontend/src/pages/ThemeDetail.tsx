@@ -341,6 +341,11 @@ const ThemeDetail = () => {
             title: themeDetail?.theme?.title ?? "",
             description: themeDetail?.theme?.description ?? "",
             tags: themeDetail?.theme?.tags ?? [],
+            status: themeDetail?.theme?.status,
+            resultUsage: themeDetail?.theme?.resultUsage,
+            resultUsageUpdatedAt: themeDetail?.theme?.resultUsageUpdatedAt,
+            hostReply: themeDetail?.theme?.hostReply,
+            hostReplyUpdatedAt: themeDetail?.theme?.hostReplyUpdatedAt,
           },
           otherOpinionGroups:
             themeDetail?.otherOpinions?.groups.map((group) => ({
