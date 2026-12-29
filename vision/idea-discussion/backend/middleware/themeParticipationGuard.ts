@@ -7,6 +7,8 @@
  * 使い方: 書き込みのルートで、コントローラーの前に置く。
  *       - requireThemeAcceptingParticipation: ルートパラメータ :themeId のテーマを確かめる
  *       - requireLikeTargetAcceptingParticipation: :targetType・:targetId の対象が属するテーマを確かめる
+ *       いいねの状態の取得には、hideLikeTargetNotShownToParticipants を置く。書き込みと同じ探し方で、
+ *       無い対象と、参加者に見せない対象に、同じ 404 を返す。
  * 注意: - 管理者にも適用する（書き込みは参加者としての操作であるため）
  *       - ID の形式が不正な場合は 400 を返す。DB の読み込みに失敗した場合は next(error) に渡す
  *       - 応答の形式は themeVisibilityGuard.ts と同じ { message } とする
@@ -18,7 +20,10 @@ import {
   parseLikeTargetType,
 } from "../constants/likeTargetTypes.js";
 import { shownOpinionCondition } from "../constants/opinionVisibility.js";
-import { isActiveQuestion } from "../constants/questionStatuses.js";
+import {
+  isActiveQuestion,
+  isQuestionShownToParticipants,
+} from "../constants/questionStatuses.js";
 import {
   isAcceptingParticipation,
   isHiddenFromParticipants,
@@ -122,6 +127,57 @@ export const requireLikeTargetAcceptingParticipation = async (
     if (!(await rejectIfNotAccepting(target.themeId, res))) {
       next();
     }
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * いいねの状態の取得で、対象が属するテーマの ID を調べる関数（対象が無い・参加者に見せないなら null）
+ *
+ * 注意: 書き込みとの違いは、取り下げた論点を通すこと（参加者に見せていて、読むだけにしている）。
+ */
+const likeTargetThemeFindersForRead = {
+  ...likeTargetThemeFinders,
+  question: async (id: string) => {
+    const question = await SharpQuestion.findById(id)
+      .select("themeId status")
+      .lean();
+    return question && isQuestionShownToParticipants(question)
+      ? question
+      : null;
+  },
+} as const satisfies Record<LikeTargetType, unknown>;
+
+/**
+ * いいねの状態の取得で、対象が無いか、参加者に見せないものなら、404 を返す
+ *
+ * 目的: 非公開にした意見・下書きの論点・準備中やアーカイブ済みのテーマの対象を、無い対象と同じ応答にする。
+ *       応答が違うと、ID を順に試すだけで、参加者に見せないものがあることが分かる。
+ * 注意: - 受付終了（closed）のテーマの対象と、取り下げた論点は、参加者に見せているので通す
+ *       - 種類・ID の形式が不正な場合は、判定せずに次へ進める（400 はコントローラーが返す）
+ *       - 管理者にも適用する（参加者向けの API で、管理者かどうかを見ていないため）
+ */
+export const hideLikeTargetNotShownToParticipants = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const { targetId } = req.params;
+  const targetType = parseLikeTargetType(req.params.targetType);
+  if (!targetType || !mongoose.Types.ObjectId.isValid(targetId)) {
+    next();
+    return;
+  }
+  try {
+    const target = await likeTargetThemeFindersForRead[targetType](targetId);
+    const theme =
+      target && (await Theme.findById(target.themeId).select("status").lean());
+    if (!theme || isHiddenFromParticipants(theme.status)) {
+      res.status(404).json({ message: "Target not found" });
+      return;
+    }
+    next();
   } catch (error) {
     next(error);
   }

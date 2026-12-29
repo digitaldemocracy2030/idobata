@@ -7,7 +7,8 @@
  *       - 取り下げ: 取り下げた論点はレポート類の対象から外す。取り下げる前の生成物は記録として残す
  *       また、参加者に見せない論点（下書き）と、文を伏せた論点（Issue #596）の生成物を返さない。
  * 注意: 状態を持たない既存の論点は公開中として扱う（constants/questionStatuses.ts）。
- *       論点が見つからない場合は判定せずに次へ進め、後続の処理（404 等）に任せる。
+ *       生成を断る側（rejectGenerationForInactiveQuestion）は、論点が見つからない場合は判定せずに次へ進め、
+ *       後続の処理（404 等）に任せる。
  */
 import type { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
@@ -51,12 +52,15 @@ export const rejectGenerationForInactiveQuestion = async (
 };
 
 /**
- * ルートパラメータ :questionId の論点を参加者に見せないなら、論点の生成物を 404 で返さない
+ * ルートパラメータ :questionId の論点が無いか、参加者に見せないなら、論点の生成物を 404 で返さない
  *
  * 目的: 論点の詳細（getQuestionDetails）と同じ規則を、論点を個別に返すほかの API にも当てる。
  *       下書きの論点は、存在しない論点と同じく扱う。文を伏せた論点の生成物にも、元の文やその言い換えが
  *       入っていることがあるため返さない（Issue #596）。
- * 注意: 管理者にも適用する（参加者向けの API であるため。管理者は管理画面の API で論点を確認する）。
+ * 注意: - 管理者にも適用する（参加者向けの API であるため。管理者は管理画面の API で論点を確認する）
+ *       - 無い論点にも、同じ状態コードと本文を返す。後続の処理に任せると本文が変わり（「生成物が無い」など）、
+ *         ID を順に試すだけで下書きの論点があることが分かるため。URL のテーマに属さない論点
+ *         （themeVisibilityGuard.ts の requireQuestionInTheme）とも同じ応答にしてある
  */
 export const hideOutputsOfQuestionNotShownToParticipants = async (
   req: Request,
@@ -72,11 +76,8 @@ export const hideOutputsOfQuestionNotShownToParticipants = async (
     const question = await SharpQuestion.findById(questionId)
       .select("status redaction")
       .lean();
-    if (question === null) {
-      next();
-      return;
-    }
     if (
+      question === null ||
       !isQuestionShownToParticipants(question) ||
       isQuestionRedacted(question)
     ) {

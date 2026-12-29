@@ -93,9 +93,16 @@ const WITHDRAWN_QUESTION_CHAT_ERROR =
  * 指定した ID の論点が、取り下げた論点かを確かめる（issue #272）
  *
  * 目的: 取り下げた論点のページは読むだけにするため、その論点での新しい会話を断る。
- * @returns 取り下げた論点なら true。ID の形式が不正・論点が無い場合は false（後続の処理に任せる）
+ * 注意: 送信先のテーマに属さない論点は、無い論点と同じく扱う。テーマを見ないと、ほかのテーマ
+ *       （準備中・アーカイブ済みを含む）の論点の ID を付けて送るだけで、その論点があることと、
+ *       取り下げ済みであることが応答から分かる。
+ * @returns 送信先のテーマの、取り下げた論点なら true。ID の形式が不正・論点が無い・ほかのテーマの論点の場合は
+ *          false（後続の処理に任せる）
  */
-const isWithdrawnQuestionId = async (questionId: unknown): Promise<boolean> => {
+const isWithdrawnQuestionId = async (
+  questionId: unknown,
+  themeId: string
+): Promise<boolean> => {
   if (
     typeof questionId !== "string" ||
     !mongoose.Types.ObjectId.isValid(questionId)
@@ -103,8 +110,31 @@ const isWithdrawnQuestionId = async (questionId: unknown): Promise<boolean> => {
     return false;
   }
   const question = await SharpQuestion.findById(questionId).lean();
-  return question?.status === "withdrawn";
+  // ObjectId の16進数は大文字・小文字を区別しない。DB の値は小文字なので、URL の値も小文字にそろえて比べる
+  return (
+    question?.status === "withdrawn" &&
+    String(question.themeId) === themeId.toLowerCase()
+  );
 };
+
+/**
+ * スレッドを読めない・続けられないときの応答
+ *
+ * 注意: 無いスレッド・ほかのテーマのスレッド・他人のスレッドのどれにも、同じ状態コード（404）と
+ *       この文を返す。応答を分けると、ID を順に試すだけで、他人のスレッドがあることと、
+ *       どのテーマのものかが分かる。
+ */
+const CHAT_THREAD_NOT_FOUND_ERROR = "Chat thread not found.";
+
+/** スレッドが、URL のテーマのもので、かつ要求した参加者のものかを確かめる */
+const isThreadOfThemeAndUser = (
+  chatThread: Pick<IChatThread, "themeId" | "userId">,
+  themeId: string,
+  userId: unknown
+): boolean =>
+  !!chatThread.themeId &&
+  chatThread.themeId.toString() === themeId &&
+  chatThread.userId === userId;
 
 /**
  * スレッドを保存する。新規スレッドが二重作成で一意インデックスに違反した場合は、
@@ -241,35 +271,28 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
       // If threadId is provided, find the existing thread
       console.log(`Looking for existing chat thread with ID: ${threadId}`);
       chatThread = await ChatThread.findById(threadId);
-      if (!chatThread) {
-        console.error(`Chat thread with ID ${threadId} not found.`);
-        return res.status(404).json({ error: "Chat thread not found." });
-      }
-
-      if (!chatThread.themeId || chatThread.themeId.toString() !== themeId) {
-        console.error(`Thread ${threadId} does not belong to theme ${themeId}`);
-        return res
-          .status(403)
-          .json({ error: "Thread does not belong to the specified theme." });
-      }
-
-      // 持ち主以外の追記を拒否する。許すと他人の会話履歴を文脈にしたAI応答が返り、本音が漏れる
-      if (chatThread.userId !== userId) {
-        return res
-          .status(403)
-          .json({ error: "You are not allowed to access this thread." });
+      // 持ち主以外の追記を拒否する。許すと他人の会話履歴を文脈にしたAI応答が返り、本音が漏れる。
+      // ほかのテーマのスレッド・他人のスレッドは、無いスレッドと同じ応答にする
+      if (!chatThread || !isThreadOfThemeAndUser(chatThread, themeId, userId)) {
+        console.error(
+          `Chat thread with ID ${threadId} not found for this theme and user.`
+        );
+        return res.status(404).json({ error: CHAT_THREAD_NOT_FOUND_ERROR });
       }
       console.log(`Found existing chat thread with ID: ${threadId}`);
       // 取り下げた論点のスレッドには、取り下げる前の会話があっても追記させない（issue #272）
       if (
         chatThread.questionId &&
-        (await isWithdrawnQuestionId(String(chatThread.questionId)))
+        (await isWithdrawnQuestionId(String(chatThread.questionId), themeId))
       ) {
         return res.status(409).json({ error: WITHDRAWN_QUESTION_CHAT_ERROR });
       }
     } else {
       // 取り下げた論点での新しい会話は、テーマ全体のスレッドにも回さずに断る（issue #272）
-      if (context === "question" && (await isWithdrawnQuestionId(questionId))) {
+      if (
+        context === "question" &&
+        (await isWithdrawnQuestionId(questionId, themeId))
+      ) {
         return res.status(409).json({ error: WITHDRAWN_QUESTION_CHAT_ERROR });
       }
       // threadId がない場合は、同じユーザー・同じ論点（またはテーマ）の既存スレッドを探し、
@@ -797,21 +820,9 @@ const getThreadExtractionsByTheme = async (req: Request, res: Response) => {
       .populate("extractedProblemIds")
       .populate("extractedSolutionIds");
 
-    if (!chatThread) {
-      return res.status(404).json({ error: "Chat thread not found." });
-    }
-
-    if (!chatThread.themeId || chatThread.themeId.toString() !== themeId) {
-      console.error(`Thread ${threadId} does not belong to theme ${themeId}`);
-      return res
-        .status(403)
-        .json({ error: "Thread does not belong to the specified theme." });
-    }
-
-    if (chatThread.userId !== userId) {
-      return res
-        .status(403)
-        .json({ error: "You are not allowed to access this thread." });
+    // ほかのテーマのスレッド・他人のスレッドは、無いスレッドと同じ応答にする
+    if (!chatThread || !isThreadOfThemeAndUser(chatThread, themeId, userId)) {
+      return res.status(404).json({ error: CHAT_THREAD_NOT_FOUND_ERROR });
     }
 
     // Return the populated problems and solutions
@@ -896,21 +907,9 @@ const getThreadMessagesByTheme = async (req: Request, res: Response) => {
     // Find the chat thread
     const chatThread = await ChatThread.findById(threadId);
 
-    if (!chatThread) {
-      return res.status(404).json({ error: "Chat thread not found." });
-    }
-
-    if (!chatThread.themeId || chatThread.themeId.toString() !== themeId) {
-      console.error(`Thread ${threadId} does not belong to theme ${themeId}`);
-      return res
-        .status(403)
-        .json({ error: "Thread does not belong to the specified theme." });
-    }
-
-    if (chatThread.userId !== userId) {
-      return res
-        .status(403)
-        .json({ error: "You are not allowed to access this thread." });
+    // ほかのテーマのスレッド・他人のスレッドは、無いスレッドと同じ応答にする
+    if (!chatThread || !isThreadOfThemeAndUser(chatThread, themeId, userId)) {
+      return res.status(404).json({ error: CHAT_THREAD_NOT_FOUND_ERROR });
     }
 
     // 文を伏せた論点（Issue #596）での会話は、AI の発言に論点の文が入っていることがあるため返さない。

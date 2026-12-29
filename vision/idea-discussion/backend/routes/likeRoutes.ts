@@ -2,13 +2,21 @@ import express from "express";
 import { getLikeStatus, toggleLike } from "../controllers/likeController.js";
 import { createJsonParser } from "../middleware/jsonParser.js";
 import { rateLimiters } from "../middleware/rateLimiters.js";
-import { requireLikeTargetAcceptingParticipation } from "../middleware/themeParticipationGuard.js";
+import {
+  hideLikeTargetNotShownToParticipants,
+  requireLikeTargetAcceptingParticipation,
+} from "../middleware/themeParticipationGuard.js";
 
 const router = express.Router();
 
 router.use(createJsonParser());
 
-router.get("/:targetType/:targetId", getLikeStatus);
+// 無い対象と、参加者に見せない対象（非公開の意見・下書きの論点・準備中やアーカイブ済みのテーマの対象）に、同じ 404 を返す
+router.get(
+  "/:targetType/:targetId",
+  hideLikeTargetNotShownToParticipants,
+  getLikeStatus
+);
 
 // いいねの切り替えは DB に書き込むため、参加者ごとに回数を制限する
 router.post(
