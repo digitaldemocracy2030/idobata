@@ -1,6 +1,6 @@
 import { Bot, Loader2 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDraggable } from "../../../hooks/useDraggable";
 import { isImeKeyDown } from "../../../lib/ime";
 import { UserMessage } from "../../../types";
@@ -50,6 +50,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     initialHeight: window.innerHeight * 0.75,
   });
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const noticeId = useId();
 
   useEffect(() => {
     if (!isSending && isOpen && inputRef.current && !disabled) {
@@ -138,6 +139,14 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
       <ChatStarters onSelect={sendMessage} disabled={isSending} />
     );
 
+  // 書く前に、抜き出された意見がほかの人にも見えることを知らせる（Issue #512）
+  // 会話そのものはほかの参加者に見えないので、「内容が公開される」とは書かない
+  const renderPublicationNotice = () => (
+    <p id={noticeId} className="mt-2 px-1 text-xs text-gray-600">
+      AIが抜き出した短い意見は、このサイトを見る人に表示されます。名前や連絡先は書かないでください。
+    </p>
+  );
+
   // For desktop view, we don't use the sheet component
   if (isDesktop) {
     return (
@@ -171,6 +180,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
+                  aria-describedby={noticeId}
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -210,6 +220,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   </Button>
                 </div>
               </div>
+              {renderPublicationNotice()}
             </div>
           )}
         </div>
@@ -258,6 +269,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   onKeyDown={handleKeyDown}
                   placeholder="ここに入力"
                   aria-label="AIへのメッセージ"
+                  aria-describedby={noticeId}
                   className="w-full px-4 py-3 bg-white border-0 rounded-2xl focus:outline-none text-base resize-none min-h-12 max-h-32 text-gray-700 placeholder-gray-400"
                   disabled={isSending}
                   rows={1}
@@ -297,6 +309,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
                   </Button>
                 </div>
               </div>
+              {renderPublicationNotice()}
             </div>
           )}
         </div>
