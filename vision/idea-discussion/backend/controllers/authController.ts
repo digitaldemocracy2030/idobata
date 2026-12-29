@@ -174,6 +174,10 @@ const getCurrentUser = async (req: Request, res: Response) => {
 const INVALID_ROLE_MESSAGE =
   "役割は admin・editor・viewer のいずれかを指定してください";
 
+/** 読んでから書くまでの間に、別の操作で役割が変わっていた（または消されていた）ときに返すメッセージ */
+const ROLE_CHANGED_MESSAGE =
+  "ほかの操作で、このユーザーの状態が変わりました。一覧を読み直してから、もう一度お試しください";
+
 const createAdminUser = async (req: Request, res: Response) => {
   try {
     const { name, email, password, role } = req.body;
@@ -340,11 +344,23 @@ const updateAdminUser = async (req: Request, res: Response) => {
           message: "最後の管理者（admin）の役割は変更できません",
         });
       }
+    } else if (newRole !== user.role) {
+      // 読んだときの役割のままのときだけ書く。読んだ後に別の操作で admin になっていた人を、
+      // 人数を確かめずに降格しないため
+      const changed = await AdminUser.updateOne(
+        { _id: user._id, role: user.role },
+        { role: newRole }
+      );
+      if (changed.matchedCount === 0) {
+        return res.status(409).json({ message: ROLE_CHANGED_MESSAGE });
+      }
     }
 
+    // 役割は、上の更新で書き終えている。save() では書かない。
+    // save() は読んだときの文書をもとに書くので、ここで役割も書くと、降格して人数を確かめた後に
+    // 別の操作で admin に戻された人を、確かめ直さずにもう一度降格してしまう
     user.name = name.trim();
     user.email = normalizedEmail;
-    user.role = newRole;
     if (password) {
       user.password = password;
     }
@@ -356,7 +372,7 @@ const updateAdminUser = async (req: Request, res: Response) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role,
+        role: newRole,
       },
     });
   } catch (error) {
@@ -398,7 +414,15 @@ const deleteAdminUser = async (req: Request, res: Response) => {
       });
     }
 
-    await user.deleteOne();
+    // admin でないときだけ消す。降格してから消すまでの間に別の操作で admin に戻されていたら、
+    // 人数を確かめずに消さない（読んだときに admin でなかった人が、その後に admin になっていた場合も同じ）
+    const deleted = await AdminUser.deleteOne({
+      _id: user._id,
+      role: { $ne: "admin" },
+    });
+    if (deleted.deletedCount === 0) {
+      return res.status(409).json({ message: ROLE_CHANGED_MESSAGE });
+    }
 
     res.json({ message: "管理者ユーザーを削除しました" });
   } catch (error) {
