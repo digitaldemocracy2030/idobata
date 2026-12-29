@@ -247,6 +247,35 @@ Output Format: Respond ONLY in JSON format with the following structure:
   return [{ role: "user", content: prompt }];
 }
 
+/**
+ * LLM が返した追加の項目が、保存できる形か
+ *
+ * 注意: LLM は、文が空の項目や、項目の代わりに null を返すことがある。そのまま保存しようとすると
+ *       例外になり、同じ返事の残りの追加・更新まで止まる。形の崩れた項目は、呼び出し元で飛ばす
+ *       （更新の項目は isReadableUpdate で確かめる）。
+ */
+const isSavableAddition = (item: unknown): item is ExtractionItem => {
+  if (typeof item !== "object" || item === null) return false;
+  const { type, statement } = item as Record<string, unknown>;
+  return (
+    (type === "problem" || type === "solution") &&
+    typeof statement === "string" &&
+    statement.trim() !== ""
+  );
+};
+
+/**
+ * LLM が返した更新の項目が、読める形か（ID が ObjectId の形の文字列であること）
+ *
+ * 注意: LLM は、ID を崩して返したり、項目の代わりに null を返したりすることがある。そのまま読むと
+ *       例外になり、残りの更新まで止まる。種類と文は、呼び出し元で 1 件ずつ確かめる。
+ */
+const isReadableUpdate = (item: unknown): item is UpdateItem => {
+  if (typeof item !== "object" || item === null) return false;
+  const { id } = item as Record<string, unknown>;
+  return typeof id === "string" && isValidObjectId(id);
+};
+
 /** 保存済みドキュメントの最小型定義 */
 interface SavedDocument {
   _id: unknown;
@@ -516,7 +545,15 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
       );
 
       for (let i = 0; i < additions.length; i++) {
-        const item = additions[i];
+        const item: unknown = additions[i];
+        if (!isSavableAddition(item)) {
+          console.warn(
+            "[ExtractionWorker] Invalid addition item received from LLM for chat %s:",
+            sourceOriginId,
+            contentForLog(item)
+          );
+          continue;
+        }
         console.log(
           `[ExtractionWorker] Processing item ${i + 1}/${totalAdditions} (${item.type}) for chat ${sourceOriginId}`
         );
@@ -529,24 +566,23 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
           originOpinion
         );
         if (savedItem) {
-          if (item.type === "problem") {
-            addedProblemIds.push(savedItem._id);
-            await emitNewExtraction(
-              thread.themeId.toString(),
-              sourceOriginId,
-              "problem",
-              savedItem
-            );
-          }
-          if (item.type === "solution") {
-            addedSolutionIds.push(savedItem._id);
-            await emitNewExtraction(
-              thread.themeId.toString(),
-              sourceOriginId,
-              "solution",
-              savedItem
-            );
-          }
+          // 保存した意見は、その場で会話に記録する。残りの追加・更新の途中で失敗しても、次の抽出に
+          // 「抽出済み」として渡せるようにするため（渡せないと、言い直しから同じ意見がもう 1 つできる）
+          await ChatThread.updateOne(
+            { _id: sourceOriginId },
+            {
+              $addToSet:
+                item.type === "problem"
+                  ? { extractedProblemIds: savedItem._id }
+                  : { extractedSolutionIds: savedItem._id },
+            }
+          );
+          await emitNewExtraction(
+            thread.themeId.toString(),
+            sourceOriginId,
+            item.type,
+            savedItem
+          );
         }
       }
 
@@ -557,13 +593,10 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
       );
 
       for (let i = 0; i < updates.length; i++) {
-        const item = updates[i];
-        console.log(
-          `[ExtractionWorker] Processing update ${i + 1}/${totalUpdates} (${item.type}) for chat ${sourceOriginId}`
-        );
+        const item: unknown = updates[i];
         // LLM が ID を崩して返すことがある。findById は不正な ObjectId で例外を投げ、
-        // 残りの更新とスレッドへの紐付けまで止めるため、形式が不正な項目はここで飛ばす
-        if (!item.id || !isValidObjectId(item.id)) {
+        // 残りの更新まで止めるため、形式が不正な項目はここで飛ばす
+        if (!isReadableUpdate(item)) {
           console.warn(
             "[ExtractionWorker] Invalid update item received from LLM for chat %s:",
             sourceOriginId,
@@ -571,6 +604,9 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
           );
           continue;
         }
+        console.log(
+          `[ExtractionWorker] Processing update ${i + 1}/${totalUpdates} (${item.type}) for chat ${sourceOriginId}`
+        );
         // 書き換えるのは文だけにする。参加者の発言は LLM の入力になるため、LLM の返した項目をそのまま使うと、
         // 属するテーマ（themeId）など、更新させるつもりのない項目まで書き換えられてしまう
         if (typeof item.statement !== "string" || !item.statement.trim()) {
@@ -618,22 +654,6 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
             `[ExtractionWorker] Failed to update ${item.type} ${item.id} (chat ${sourceOriginId}). Version mismatch or not found.`
           );
         }
-      }
-
-      // 5. Update ChatThread with new IDs (if any)
-      if (addedProblemIds.length > 0 || addedSolutionIds.length > 0) {
-        await ChatThread.updateOne(
-          { _id: sourceOriginId },
-          {
-            $addToSet: {
-              extractedProblemIds: { $each: addedProblemIds },
-              extractedSolutionIds: { $each: addedSolutionIds },
-            },
-          }
-        );
-        console.log(
-          `[ExtractionWorker] Updated chat thread ${sourceOriginId} with new extraction IDs.`
-        );
       }
     } else if (
       sourceType === "tweet" ||
@@ -705,9 +725,20 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
       console.log(
         `[ExtractionWorker] Processing ${totalAdditions} new items for ${sourceType} ${sourceOriginId}`
       );
+      let skippedCount = 0;
 
       for (let i = 0; i < additions.length; i++) {
-        const item = additions[i];
+        const item: unknown = additions[i];
+        if (!isSavableAddition(item)) {
+          console.warn(
+            "[ExtractionWorker] Invalid addition item received from LLM for %s %s:",
+            sourceType,
+            sourceOriginId,
+            contentForLog(item)
+          );
+          skippedCount += 1;
+          continue;
+        }
         console.log(
           `[ExtractionWorker] Processing item ${i + 1}/${totalAdditions} (${item.type}) for ${sourceType} ${sourceOriginId}`
         );
@@ -738,6 +769,12 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
             );
           }
         }
+      }
+
+      // 返った項目がすべて崩れていたら、0 件の成功にせず、行を失敗にする（下の catch で記録する）。
+      // 管理者が、意見の無かった行と見分けられるようにするため
+      if (totalAdditions > 0 && skippedCount === totalAdditions) {
+        throw new Error("LLM の返した項目が、すべて保存できない形でした");
       }
 
       // 4. Update ImportedItem status and IDs
