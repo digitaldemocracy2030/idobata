@@ -250,6 +250,74 @@ describe("確かめてから公開するテーマ", () => {
     await vi.waitFor(() => expect(linkingCalls()).toBe(2));
   });
 
+  it("まとめて公開する途中で失敗しても、先に公開した意見を知らせ、重要論点に結び付ける", async () => {
+    await SharpQuestion.create({
+      themeId,
+      questionText: "店の前をどう使うか？",
+      status: "published",
+    });
+    await add(FIRST);
+    await add(SOLUTION, "solution");
+    const opinions = (await listForAdmin())
+      .map(({ _id, type, version }) => ({ id: _id, type, version }))
+      .sort((a, b) => a.type.localeCompare(b.type));
+    const failure = vi
+      .spyOn(Solution, "updateOne")
+      .mockRejectedValueOnce(new Error("DB に届かない"));
+
+    const res = await approve(opinions);
+    failure.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(await participantViews()).toContain(FIRST);
+    expect(themeRoomEvents().map(({ event }) => event)).toContain(
+      "opinions-changed"
+    );
+    await vi.waitFor(() =>
+      expect(
+        vi
+          .mocked(callLLM)
+          .mock.calls.filter(([, , , o]) => o?.purpose === "linking")
+      ).toHaveLength(1)
+    );
+  });
+
+  it("AI が同じ文を更新として返しても、公開した意見を確認待ちに戻さない", async () => {
+    await add(FIRST);
+    const [{ _id, version }] = await listForAdmin();
+    await approveAll();
+
+    await rewrite(_id, FIRST);
+
+    expect(await listForAdmin()).toMatchObject([
+      { visibility: "public", version },
+    ]);
+  });
+
+  it("文を書き換える途中で管理者が公開しても、書き換えを捨てず、確認待ちに戻す", async () => {
+    await add(FIRST);
+    const [{ _id }] = await listForAdmin();
+    const original = Problem.findOneAndUpdate.bind(Problem);
+    let calls = 0;
+    // 1 つ目の更新（公開中が条件）が外れた後、2 つ目（確認待ち・非公開が条件）の前に公開する
+    const spy = vi.spyOn(Problem, "findOneAndUpdate").mockImplementation(((
+      ...args: Parameters<typeof original>
+    ) => {
+      calls += 1;
+      return calls === 2
+        ? approveAll().then(() => original(...args))
+        : original(...args);
+    }) as unknown as typeof Problem.findOneAndUpdate);
+
+    await rewrite(_id);
+    spy.mockRestore();
+
+    expect(await listForAdmin()).toMatchObject([
+      { statement: REWRITTEN, visibility: "pending" },
+    ]);
+    expect(await participantViews()).not.toContain("山田");
+  });
+
   it("管理者が読んだ後に文が書き換わった意見は、公開しない", async () => {
     await add(FIRST);
     const [read] = await listForAdmin();

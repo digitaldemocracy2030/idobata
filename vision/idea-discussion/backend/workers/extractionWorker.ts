@@ -402,27 +402,33 @@ async function rewriteOpinion(
       options
     );
   }
-  const returned = await Model.findOneAndUpdate(
-    { ...observed, ...shownOpinionCondition },
-    { $set: { statement, visibility: "pending" }, $inc },
-    options
-  );
-  if (returned) {
-    notifyOpinionsChanged(themeId);
-    // 一覧から消えた理由が本人に分かるよう、いまの会話で知らせる
-    emitExtractionAwaitingReview(
-      threadId,
-      Model === Problem ? "problem" : "solution",
-      returned
+  // 状態を条件にした 2 つの更新の間に、管理者が公開・非公開を切り替えると、どちらにも当たらない。
+  // 文の版は変わっていないので、もう 1 回だけ試し、本人の修正を捨てないようにする
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const returned = await Model.findOneAndUpdate(
+      { ...observed, ...shownOpinionCondition },
+      { $set: { statement, visibility: "pending" }, $inc },
+      options
     );
-    return returned;
+    if (returned) {
+      notifyOpinionsChanged(themeId);
+      // 一覧から消えた理由が本人に分かるよう、いまの会話で知らせる
+      emitExtractionAwaitingReview(
+        threadId,
+        Model === Problem ? "problem" : "solution",
+        returned
+      );
+      return returned;
+    }
+    // 条件に状態も入れる。上の更新の後に管理者が公開した場合に、公開中の文を書き換えないため
+    const rewritten = await Model.findOneAndUpdate(
+      { ...observed, ...notShownOpinionCondition },
+      { $set: { statement }, $inc },
+      options
+    );
+    if (rewritten) return rewritten;
   }
-  // 条件に状態も入れる。上の更新の後に管理者が公開した場合に、公開中の文を書き換えないため
-  return Model.findOneAndUpdate(
-    { ...observed, ...notShownOpinionCondition },
-    { $set: { statement }, $inc },
-    options
-  );
+  return null;
 }
 
 /** 会話ごとの、最後に始めた（または順番を待っている）抽出 */
@@ -718,6 +724,17 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
         if (observedVersion === undefined) {
           console.warn(
             `[ExtractionWorker] Skipped update of ${item.type} ${item.id} not shown in the prompt (chat ${sourceOriginId}).`
+          );
+          continue;
+        }
+
+        // LLM は、変えていない文を更新として返すことがある。書き換えると、確かめた文のまま確認待ちに戻ってしまう
+        const observedItem = (
+          item.type === "problem" ? existingProblems : existingSolutions
+        ).find(({ _id }) => String(_id) === item.id.toLowerCase());
+        if (observedItem?.statement === item.statement) {
+          console.log(
+            `[ExtractionWorker] Skipped unchanged ${item.type} ${item.id} (chat ${sourceOriginId}).`
           );
           continue;
         }

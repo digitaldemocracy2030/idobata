@@ -89,27 +89,31 @@ export const approveOpinions = async (
 ): Promise<{ approvedIds: string[]; skippedIds: string[] }> => {
   const approved: ReviewedOpinion[] = [];
   const skippedIds: string[] = [];
-  for (const opinion of opinions) {
-    const condition = {
-      _id: opinion.id,
-      themeId,
-      version: opinion.version,
-      visibility: "pending" as const,
-    };
-    const update = {
-      $set: { visibility: "public" satisfies OpinionVisibility },
-    } as const;
-    const options = { timestamps: false };
-    const { modifiedCount } =
-      opinion.type === "problem"
-        ? await Problem.updateOne(condition, update, options)
-        : await Solution.updateOne(condition, update, options);
-    if (modifiedCount === 1) approved.push(opinion);
-    else skippedIds.push(opinion.id);
-  }
-  if (approved.length > 0) {
-    notifyOpinionsChanged(themeId);
-    setTimeout(() => linkInOrder(approved), 0);
+  try {
+    for (const opinion of opinions) {
+      const condition = {
+        _id: opinion.id,
+        themeId,
+        version: opinion.version,
+        visibility: "pending" as const,
+      };
+      const update = {
+        $set: { visibility: "public" satisfies OpinionVisibility },
+      } as const;
+      const options = { timestamps: false };
+      const { modifiedCount } =
+        opinion.type === "problem"
+          ? await Problem.updateOne(condition, update, options)
+          : await Solution.updateOne(condition, update, options);
+      if (modifiedCount === 1) approved.push(opinion);
+      else skippedIds.push(opinion.id);
+    }
+  } finally {
+    // 途中で失敗しても、先に公開した分は知らせて結び付ける。やり直しても、公開済みの意見は対象にならないため
+    if (approved.length > 0) {
+      notifyOpinionsChanged(themeId);
+      setTimeout(() => linkInOrder(approved), 0);
+    }
   }
   return { approvedIds: approved.map(({ id }) => id), skippedIds };
 };
