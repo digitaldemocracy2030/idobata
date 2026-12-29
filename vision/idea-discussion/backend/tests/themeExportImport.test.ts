@@ -901,6 +901,23 @@ describe("validateExportData: その他の意見", () => {
     }
   });
 
+  test("グループの solutionIds が配列でない場合は err を返す", () => {
+    const [version] = createOtherOpinions(["p_001"]);
+    const data = {
+      ...createDataWithProblem(),
+      otherOpinions: [
+        { ...version, groups: [{ ...version.groups[0], solutionIds: "" }] },
+      ],
+    };
+
+    const result = validateExportData(data);
+
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
+      expect(result.error.message).toContain("solutionIds");
+    }
+  });
+
   test("グループの材料に存在しない課題の _exportId が含まれる場合は err を返す", () => {
     // 準備: p_999 は problems に存在しない
     const data: ThemeExportData = {

@@ -1294,6 +1294,16 @@ function validateReferences(
         );
         if (r.isErr()) return r;
       }
+      if (
+        group.solutionIds !== undefined &&
+        !Array.isArray(group.solutionIds)
+      ) {
+        return err(
+          new ExportValidationError(
+            `otherOpinions(${oo._exportId}).groups(${group._exportId}).solutionIds は配列である必要があります`
+          )
+        );
+      }
       for (const sid of group.solutionIds ?? []) {
         const r = checkRef(
           sid,
