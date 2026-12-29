@@ -188,9 +188,9 @@ curl -s https://idobata.example.org/ | grep 'property="og:image"'
 
 LLM を OpenRouter 以外に向けるときは、OpenAI 互換の Chat Completions API（`response_format: { type: "json_object" }` を含む）に対応している必要があります。例として Azure OpenAI なら、システム設定の「LLM プロバイダー」で「Azure OpenAI」を選び、URL を `https://<リソース名>.openai.azure.com` にし、API キーにはそのリソースのキー、用途ごとのモデルの 3 つにはデプロイ名を入れます。
 
-backend は、LLM への入力と出力をそのまま標準出力にログとして出します（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めておいてください。
+backend は、LLM に送った内容と応答の本文を、既定ではログに出しません（v2.0.0 までは、すべて出していました。それまでのログには参加者の発言が残っています）。プロンプトの不具合などを調べるときだけ、`.env` に `LLM_LOG_CONTENT=true` と書いてコンテナを作り直すと、標準出力に出ます（`docker compose -f deploy/vision/compose.yml logs idea-backend` で見られます）。参加者の発言が含まれるので、ログの保存先と保存期間、読める人を決めてから使い、調べ終わったら外してください。
 
-LLM を呼ぶたびに、使ったトークン数も `[LLM usage]` で始まる 1 行で出します（処理、モデル、入力・入力のうちキャッシュが効いた分・出力のトークン数。発言の本文は含みません）。どの処理が多く使っているかは、次のように集計できます（`jq` が要ります）。
+LLM を呼ぶたびに、使ったトークン数も `[LLM usage]` で始まる 1 行で出します（処理、モデル、入力・入力のうちキャッシュが効いた分・出力のトークン数、応答の終わり方 `finishReason`、かかった時間 `durationMs`。発言の本文は含みません）。応答が途中で切れたときは、`finishReason` が `length` になります。どの処理が多く使っているかは、次のように集計できます（`jq` が要ります）。
 
 ```bash
 docker compose -f deploy/vision/compose.yml logs --no-log-prefix idea-backend \

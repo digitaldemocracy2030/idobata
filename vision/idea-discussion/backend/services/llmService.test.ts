@@ -256,7 +256,7 @@ describe("llmService", () => {
       mockCreate.mockResolvedValue(mockResponse);
 
       await expect(callLLM(messages, true)).rejects.toThrow(
-        `LLM did not return valid JSON. Raw response: ${invalidJsonContent}`
+        "LLM did not return valid JSON."
       );
     });
 
@@ -352,7 +352,7 @@ describe("llmService", () => {
     it("処理・モデル・トークン数を 1 行の JSON で出し、発言の本文は含めない", async () => {
       const spy = vi.spyOn(console, "log").mockImplementation(() => {});
       mockCreate.mockResolvedValue({
-        choices: [{ message: { content: "応答" } }],
+        choices: [{ message: { content: "応答" }, finish_reason: "stop" }],
         usage: {
           prompt_tokens: 1200,
           completion_tokens: 80,
@@ -370,6 +370,8 @@ describe("llmService", () => {
           promptTokens: 1200,
           cachedTokens: 1000,
           completionTokens: 80,
+          finishReason: "stop",
+          durationMs: expect.any(Number),
         },
       ]);
     });
@@ -385,6 +387,47 @@ describe("llmService", () => {
       await expect(callLLM(messages, false, "モデル")).rejects.toThrow();
 
       expect(readUsageLogs(spy)).toMatchObject([{ promptTokens: 10 }]);
+    });
+
+    it("既定では、参加者の発言も AI の応答も、どのログにも出さない", async () => {
+      const spies = (["log", "warn", "error"] as const).map((method) =>
+        vi.spyOn(console, method).mockImplementation(() => {})
+      );
+      const utterance = [{ role: "user" as const, content: "参加者の発言" }];
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: "AIの応答は JSON ではない" } }],
+      });
+
+      await callLLM(utterance, false, "モデル");
+      // JSON として読めないときのエラーにも、応答の本文を入れない
+      const failure = await callLLM(utterance, true, "モデル").catch(
+        (error: unknown) => error
+      );
+
+      const logged = JSON.stringify([
+        spies.map((spy) => spy.mock.calls.map((args) => args.map(String))),
+        String(failure),
+      ]);
+      expect(logged).not.toContain("参加者の発言");
+      expect(logged).not.toContain("AIの応答");
+    });
+
+    it("LLM_LOG_CONTENT=true なら、送った内容と応答の本文を出す", async () => {
+      process.env.LLM_LOG_CONTENT = "true";
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      mockCreate.mockResolvedValue({
+        choices: [{ message: { content: "AIの応答" } }],
+      });
+
+      await callLLM(
+        [{ role: "user", content: "参加者の発言" }],
+        false,
+        "モデル"
+      );
+
+      const logged = JSON.stringify(spy.mock.calls);
+      expect(logged).toContain("参加者の発言");
+      expect(logged).toContain("AIの応答");
     });
 
     it("ツールつきの呼び出しでは往復ごとに出し、接続先が返さない値は null にする", async () => {
@@ -417,6 +460,8 @@ describe("llmService", () => {
           promptTokens: 50,
           cachedTokens: null,
           completionTokens: 5,
+          finishReason: null,
+          durationMs: expect.any(Number),
         },
         {
           purpose: "chat",
@@ -424,6 +469,8 @@ describe("llmService", () => {
           promptTokens: null,
           cachedTokens: null,
           completionTokens: null,
+          finishReason: null,
+          durationMs: expect.any(Number),
         },
       ]);
     });
