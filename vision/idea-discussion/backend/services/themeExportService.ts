@@ -694,6 +694,7 @@ export async function buildExportData(
         pipelineConfig: pipelineConfigObj,
         embeddingModel: theme.embeddingModel ?? null,
         questionGenerationMethod: theme.questionGenerationMethod ?? null,
+        // 記録として出すだけで、取り込みでは読まない（取り込んだテーマはサイト設定に従う）
         showTransparency: theme.showTransparency,
         createdAt: theme.createdAt.toISOString(),
         updatedAt: theme.updatedAt.toISOString(),

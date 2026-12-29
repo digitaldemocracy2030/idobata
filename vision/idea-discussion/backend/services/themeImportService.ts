@@ -13,6 +13,7 @@
  *   - MongoDB スタンドアロン構成ではトランザクションが使用できないため、
  *     エラー時は手動クリーンアップで整合性を保つ
  *   - インポートされたテーマのステータスは常に "draft" にリセットする
+ *   - テーマの showTransparency は取り込まない（プロンプトとモデルの公開は、取り込む側のサイト設定に従う）
  *   - ImportedItem の processedAt/errorMessage はクリアして再処理を促す
  *   - テーマタイトルが重複する場合は「（インポート）」サフィックスを付与する
  *   - clusteringResults/embeddingGeneratedCollections は再生成を促すため設定しない
@@ -286,7 +287,8 @@ export async function importThemeData(
         embeddingModel: exportData.theme.embeddingModel ?? undefined,
         questionGenerationMethod:
           exportData.theme.questionGenerationMethod ?? undefined,
-        showTransparency: exportData.theme.showTransparency,
+        // showTransparency は取り込まない（null のまま＝取り込む側のサイト設定に従う）。
+        // プロンプトとモデルを参加者に公開するかどうかを、ファイルの値で上書きさせない
         createdAt: new Date(exportData.theme.createdAt),
         updatedAt: new Date(exportData.theme.updatedAt),
       },

@@ -65,7 +65,12 @@ export interface ExportTheme {
    * 注意: この項目より前に書き出したファイルには無い。無い場合は生成方法を選んでいないテーマとして扱う
    */
   questionGenerationMethod?: QuestionGenerationMethod | null;
-  showTransparency: boolean | null;
+  /**
+   * 書き出した時点の、テーマごとの「透明性」の値（記録として出すだけ）。
+   * 注意: 取り込みでは読まない。取り込んだテーマは、取り込む側のサイト設定に従う。
+   *       ファイルの値で、プロンプトとモデルを参加者に公開するかどうかを変えさせないため
+   */
+  showTransparency?: boolean | null;
   createdAt: string;
   updatedAt: string;
 }
