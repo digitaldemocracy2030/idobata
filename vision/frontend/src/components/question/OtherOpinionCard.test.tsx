@@ -28,9 +28,9 @@ describe("OtherOpinionCard", () => {
 
   const baseProps = {
     text: "評価面談が年1回しかなく、日々の成果が評価に反映されにくい。",
-    userName: "ユーザー1",
+    label: "意見1",
     type: "課題" as const,
-    userIconColor: "red" as const,
+    iconColor: "red" as const,
   };
 
   it("onReact を渡すと反応ボタンを表示し、押した反応を渡すこと", async () => {

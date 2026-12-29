@@ -277,6 +277,27 @@ describe("QuestionDetail のほかの人の意見", () => {
     expect(container.textContent).toContain("資料が当日配布で議論が浅くなる");
   });
 
+  it("意見には、人数と読める「ユーザー1」ではなく、表示している順の「意見1」から番号を付けること", () => {
+    const detail = buildDetail([
+      "会議が長引いて結論が出ない",
+      "資料が当日配布で議論が浅くなる",
+    ]);
+    // 前提: 2件目の課題のほうが関連度が高く、先に表示される
+    mocks.questionDetail = {
+      ...detail,
+      relatedProblems: detail.relatedProblems.map((problem, index) => ({
+        ...problem,
+        relevanceScore: index === 0 ? 0.8 : 0.95,
+      })),
+    };
+    renderPage();
+
+    const text = container.textContent ?? "";
+    expect(text).toContain("資料が当日配布で議論が浅くなる意見1");
+    expect(text).toContain("会議が長引いて結論が出ない意見2");
+    expect(text).not.toContain("ユーザー1");
+  });
+
   it("詳細を取り直しても、チャットを作り直さないこと", () => {
     // 前提: 参加者の端末の userId があり、チャットが作られる
     mocks.userId = "uuid-営業部の佐藤さんの端末";
