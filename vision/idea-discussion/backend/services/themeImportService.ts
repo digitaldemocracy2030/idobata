@@ -301,6 +301,8 @@ export async function importThemeData(
         embeddingModel: exportData.theme.embeddingModel ?? undefined,
         questionGenerationMethod:
           exportData.theme.questionGenerationMethod ?? undefined,
+        opinionPublicationMode:
+          exportData.theme.opinionPublicationMode ?? undefined,
         // showTransparency は取り込まない（null のまま＝取り込む側のサイト設定に従う）。
         // プロンプトとモデルを参加者に公開するかどうかを、ファイルの値で上書きさせない
         createdAt: new Date(exportData.theme.createdAt),

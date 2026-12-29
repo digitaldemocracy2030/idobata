@@ -218,6 +218,11 @@ export interface Theme {
   hostReplyUpdatedAt?: string | null;
   /** テーマのライフサイクルステータス。draft: 非公開、active: 公開中、closed: 募集終了（閲覧可）、archived: 完全非公開 */
   status?: "draft" | "active" | "closed" | "archived";
+  /**
+   * 抜き出した意見をいつ見せるか（Issue #512）。after_review なら、管理者が確かめるまで見せない。
+   * 注意: 選んでいないテーマと、この項目より前のバックエンドは返さない（すぐに見せる）
+   */
+  opinionPublicationMode?: "automatic" | "after_review";
   keyQuestionCount?: number;
   commentCount?: number;
   tags?: string[];

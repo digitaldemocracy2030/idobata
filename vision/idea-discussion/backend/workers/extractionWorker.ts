@@ -17,15 +17,27 @@ import {
   IMPORT_EXTRACTION_GROUNDING_RULE,
   buildExtractionThemeScopeRule,
 } from "../constants/defaultPrompts.js";
-import { notShownOpinionCondition } from "../constants/opinionVisibility.js";
+import {
+  type OpinionVisibility,
+  isOpinionShownToParticipants,
+  notShownOpinionCondition,
+  shownOpinionCondition,
+} from "../constants/opinionVisibility.js";
 import ChatThread from "../models/ChatThread.js";
 import ImportedItem from "../models/ImportedItem.js";
 import Problem from "../models/Problem.js";
 import Solution from "../models/Solution.js";
 import { callLLM } from "../services/llmService.js";
 import { findActiveOrigin } from "../services/opinionOrigin.js";
+import {
+  notifyOpinionsChanged,
+  requiresOpinionReview,
+} from "../services/opinionReviewService.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
-import { emitNewExtraction } from "../services/socketService.js";
+import {
+  emitExtractionAwaitingReview,
+  emitNewExtraction,
+} from "../services/socketService.js";
 import type { IChatMessage, IOpinionOriginRef } from "../types/index.js";
 import { contentForLog } from "../utils/llmContentLog.js";
 import { linkItemToQuestions } from "./linkingWorker.js";
@@ -279,6 +291,23 @@ const isReadableUpdate = (item: unknown): item is UpdateItem => {
 /** 保存済みドキュメントの最小型定義 */
 interface SavedDocument {
   _id: unknown;
+  visibility?: OpinionVisibility | null;
+}
+
+/**
+ * 抽出した意見を画面に知らせる。確認待ちの意見（Issue #512）は、書いた本人にだけ知らせる
+ */
+async function notifyExtraction(
+  themeId: string,
+  sourceOriginId: string,
+  type: ExtractionItem["type"],
+  savedItem: SavedDocument
+): Promise<void> {
+  if (isOpinionShownToParticipants(savedItem)) {
+    await emitNewExtraction(themeId, sourceOriginId, type, savedItem);
+  } else {
+    emitExtractionAwaitingReview(sourceOriginId, type, savedItem);
+  }
 }
 
 /**
@@ -298,6 +327,10 @@ async function saveAndLinkItem(
   let savedItem: SavedDocument | null = null;
   // 起点のない場合はフィールド自体を持たせない
   const originFields = originOpinion ? { originOpinion } : {};
+  // 保存の直前に読む。AI の応答を待つ間に、管理者が公開のしかたを切り替えることがあるため（Issue #512）
+  const visibilityFields = (await requiresOpinionReview(String(themeId)))
+    ? { visibility: "pending" as const }
+    : {};
   if (itemData.type === "problem") {
     const newProblem = new Problem({
       statement: itemData.statement,
@@ -307,6 +340,7 @@ async function saveAndLinkItem(
       version: 1,
       themeId: themeId,
       ...originFields,
+      ...visibilityFields,
     });
     savedItem = await newProblem.save();
     console.log(
@@ -321,6 +355,7 @@ async function saveAndLinkItem(
       version: 1,
       themeId: themeId,
       ...originFields,
+      ...visibilityFields,
     });
     savedItem = await newSolution.save();
     console.log(
@@ -337,6 +372,57 @@ async function saveAndLinkItem(
     return savedItem;
   }
   return null;
+}
+
+/**
+ * 抽出済みの意見の文を書き換える
+ *
+ * 仕様: 管理者が確かめてから公開するテーマ（Issue #512）では、公開中の意見を確認待ちに戻す。戻さないと、
+ *       確かめた後に会話を続けるだけで、管理者が読んでいない文が公開されてしまう。
+ *       確認待ち・非公開の意見は、その状態のまま文だけを変える。
+ * @param threadId いま話している会話。確認待ちに戻したことを、書いた本人に知らせる
+ * @param observedVersion AI に見せた文の版。変わっていたら書き換えない
+ * @returns 書き換えた意見。版が変わっていた・見つからない場合は null
+ */
+async function rewriteOpinion(
+  Model: typeof Problem | typeof Solution,
+  id: string,
+  observedVersion: number,
+  statement: string,
+  themeId: string,
+  threadId: string
+) {
+  const observed = { _id: id, version: observedVersion };
+  const $inc = { version: 1 };
+  const options = { returnDocument: "after" } as const;
+  if (!(await requiresOpinionReview(themeId))) {
+    return Model.findOneAndUpdate(
+      observed,
+      { $set: { statement }, $inc },
+      options
+    );
+  }
+  const returned = await Model.findOneAndUpdate(
+    { ...observed, ...shownOpinionCondition },
+    { $set: { statement, visibility: "pending" }, $inc },
+    options
+  );
+  if (returned) {
+    notifyOpinionsChanged(themeId);
+    // 一覧から消えた理由が本人に分かるよう、いまの会話で知らせる
+    emitExtractionAwaitingReview(
+      threadId,
+      Model === Problem ? "problem" : "solution",
+      returned
+    );
+    return returned;
+  }
+  // 条件に状態も入れる。上の更新の後に管理者が公開した場合に、公開中の文を書き換えないため
+  return Model.findOneAndUpdate(
+    { ...observed, ...notShownOpinionCondition },
+    { $set: { statement }, $inc },
+    options
+  );
 }
 
 /** 会話ごとの、最後に始めた（または順番を待っている）抽出 */
@@ -577,7 +663,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
                   : { extractedSolutionIds: savedItem._id },
             }
           );
-          await emitNewExtraction(
+          await notifyExtraction(
             thread.themeId.toString(),
             sourceOriginId,
             item.type,
@@ -636,10 +722,13 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
           continue;
         }
 
-        const result = await Model.findOneAndUpdate(
-          { _id: item.id, version: observedVersion },
-          { $set: { statement: item.statement }, $inc: { version: 1 } },
-          { returnDocument: "after" }
+        const result = await rewriteOpinion(
+          Model,
+          item.id,
+          observedVersion,
+          item.statement,
+          thread.themeId.toString(),
+          sourceOriginId
         );
         if (result) {
           console.log(
@@ -752,7 +841,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
         if (savedItem) {
           if (item.type === "problem") {
             addedProblemIds.push(savedItem._id);
-            await emitNewExtraction(
+            await notifyExtraction(
               importItem.themeId.toString(),
               sourceOriginId,
               "problem",
@@ -761,7 +850,7 @@ async function runExtraction(job: { data: ExtractionJobData }): Promise<void> {
           }
           if (item.type === "solution") {
             addedSolutionIds.push(savedItem._id);
-            await emitNewExtraction(
+            await notifyExtraction(
               importItem.themeId.toString(),
               sourceOriginId,
               "solution",

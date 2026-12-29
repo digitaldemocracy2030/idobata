@@ -527,3 +527,35 @@ it(
   },
   TEST_TIMEOUT_MS
 );
+
+it(
+  "管理者が確かめてから公開するテーマで、確認待ちの意見を非公開にし、その間に文が変わったら、元に戻しても、前の文から作ったものは見えないこと",
+  async () => {
+    await generateAll();
+    await Theme.updateOne(
+      { _id: themeId },
+      { opinionPublicationMode: "after_review" }
+    );
+    // 公開中の意見の文が変わり、確認待ちに戻る
+    await editWhileHidden();
+    expect((await Problem.findById(linkedId).orFail()).visibility).toBe(
+      "pending"
+    );
+    await expectOutputsWithheld();
+
+    await operateAll("hide");
+    extractionUpdates = extractionUpdates.map((update) => ({
+      ...update,
+      statement: `${update.statement}急いでほしい。`,
+    }));
+    await editWhileHidden();
+    expect((await Problem.findById(linkedId).orFail()).visibility).toBe(
+      "hidden"
+    );
+    const [linked] = await operateAll("restore");
+
+    expect(linked).toMatchObject({ visibility: "public", ...ALL_STALE });
+    await expectOutputsWithheld();
+  },
+  TEST_TIMEOUT_MS
+);

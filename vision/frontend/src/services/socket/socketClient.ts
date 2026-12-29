@@ -20,6 +20,8 @@ export interface NewExtractionEvent {
   type: "problem" | "solution";
   data: Problem | Solution;
   room: ExtractionRoom;
+  /** 管理者の確認を待っていて、まだほかの人に見えない意見か（Issue #512）。書いた本人にだけ届く */
+  awaitingReview?: boolean;
 }
 
 export interface ExtractionUpdateEvent {

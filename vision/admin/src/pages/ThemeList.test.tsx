@@ -255,3 +255,32 @@ describe("ThemeList の新規テーマ作成（issue #241）", () => {
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+describe("ThemeList の確認待ちの件数（Issue #512）", () => {
+  test("確認待ちの意見があるテーマにだけ、件数と、意見のタブへのリンクを出すこと", async () => {
+    vi.mocked(apiClient.getAllThemes).mockResolvedValue(
+      ok([
+        { ...trainingTheme, pendingOpinionCount: 4 },
+        {
+          _id: "650000000000000000000002",
+          title: "町内会",
+          status: "active",
+          pendingOpinionCount: 0,
+        },
+      ])
+    );
+    render(
+      <MemoryRouter>
+        <ThemeList />
+      </MemoryRouter>
+    );
+
+    const links = await screen.findAllByRole("link", { name: /確認待ち/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("確認待ち 4 件");
+    expect(links[0]).toHaveAttribute(
+      "href",
+      `/themes/${trainingTheme._id}?tab=all-opinions`
+    );
+  });
+});

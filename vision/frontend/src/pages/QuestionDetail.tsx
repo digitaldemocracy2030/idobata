@@ -19,6 +19,10 @@ import { useAuth } from "../contexts/AuthContext";
 import { useQuestionDetail } from "../hooks/useQuestionDetail";
 import { useThemeDetail } from "../hooks/useThemeDetail";
 import {
+  OPINIONS_CHANGED_REFETCH_DELAY_MS,
+  coalesceCalls,
+} from "../lib/coalesceCalls";
+import {
   type OpinionOrigin,
   type OpinionReaction,
   readPendingOpinionStart,
@@ -35,6 +39,7 @@ import {
   buildOpinionMarkdown,
 } from "../lib/reportMarkdown";
 import { QuestionChatManager } from "../services/chatManagers/QuestionChatManager";
+import { socketClient } from "../services/socket/socketClient";
 import { type MessageType, SystemMessage, SystemNotification } from "../types";
 
 /** 「ほかの人の意見」のアイコンの色。表示している順に繰り返す */
@@ -57,9 +62,27 @@ const QuestionDetail = () => {
     themeId || "",
     qId || ""
   );
-  const { themeDetail: themeInfo, isLoading: isThemeLoading } = useThemeDetail(
-    themeId || ""
-  );
+  const {
+    themeDetail: themeInfo,
+    isLoading: isThemeLoading,
+    refetch: refetchThemeInfo,
+  } = useThemeDetail(themeId || "");
+
+  // 管理者が意見の公開のしかたを変えたら、入力欄の下の案内も変える（Issue #512）
+  useEffect(() => {
+    if (!themeId) return;
+    const refetch = coalesceCalls(
+      refetchThemeInfo,
+      OPINIONS_CHANGED_REFETCH_DELAY_MS
+    );
+    const unsubscribe = socketClient.onOpinionsChanged((event) => {
+      if (event.themeId === themeId) refetch.call();
+    });
+    return () => {
+      refetch.cancel();
+      unsubscribe();
+    };
+  }, [themeId, refetchThemeInfo]);
 
   // 管理者が取り下げた論点（issue #272）のページは読むだけにする。
   // 取り下げの理由と日付を出し、チャット・「気になる」・反応のボタンを出さない
@@ -604,6 +627,9 @@ const QuestionDetail = () => {
             onSendMessage={handleSendMessage}
             disabled={isCommentDisabled}
             showStarters={showStarters}
+            isReviewedBeforePublication={
+              themeInfo?.theme?.opinionPublicationMode === "after_review"
+            }
           />
         )}
       </ReferenceDocumentsProvider>

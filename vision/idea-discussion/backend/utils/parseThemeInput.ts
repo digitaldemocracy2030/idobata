@@ -14,6 +14,11 @@
  */
 import { type Result, err, ok } from "neverthrow";
 import {
+  OPINION_PUBLICATION_MODES,
+  type OpinionPublicationMode,
+  isOpinionPublicationMode,
+} from "../constants/opinionPublicationModes.js";
+import {
   ALLOWED_EMBEDDING_MODELS,
   PIPELINE_STAGES,
 } from "../constants/pipelineStages.js";
@@ -41,6 +46,7 @@ interface ThemeInput {
   /** null は、テーマの選択を消す（Issue #568） */
   embeddingModel?: EmbeddingModel | null;
   questionGenerationMethod?: QuestionGenerationMethod;
+  opinionPublicationMode?: OpinionPublicationMode;
 }
 
 /** テーマの埋め込みモデルとして選べるモデル */
@@ -235,6 +241,15 @@ export const parseThemeInput = (body: unknown): Result<ThemeInput, string> => {
       );
     }
     input.questionGenerationMethod = body.questionGenerationMethod;
+  }
+
+  if (body.opinionPublicationMode !== undefined) {
+    if (!isOpinionPublicationMode(body.opinionPublicationMode)) {
+      return err(
+        `opinionPublicationMode は次のいずれかを指定してください: ${OPINION_PUBLICATION_MODES.join(", ")}`
+      );
+    }
+    input.opinionPublicationMode = body.opinionPublicationMode;
   }
 
   return ok(input);

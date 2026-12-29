@@ -11,6 +11,7 @@ import type { Model } from "mongoose";
 import type { AdminUserRole } from "../constants/adminUserRoles.js";
 import type { LikeTargetType } from "../constants/likeTargetTypes.js";
 import type { LlmProviderKind } from "../constants/llmProviders.js";
+import type { OpinionPublicationMode } from "../constants/opinionPublicationModes.js";
 import type {
   OpinionHidingReason,
   OpinionVisibility,
@@ -78,6 +79,8 @@ export interface ITheme extends BaseDocument {
   embeddingModel?: string;
   /** 重要論点の生成方法（issue #296）。未設定時は DEFAULT_QUESTION_GENERATION_METHOD を使用 */
   questionGenerationMethod?: QuestionGenerationMethod;
+  /** 抽出した意見をいつ参加者に見せるか（Issue #512）。未設定時は automatic として扱う */
+  opinionPublicationMode?: OpinionPublicationMode;
   /** 生成済みEmbeddingコレクション一覧（モデル別） */
   availableEmbeddingCollections: IEmbeddingCollection[];
 }

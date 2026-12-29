@@ -254,11 +254,12 @@ export class QuestionChatManager {
       return;
     }
 
-    const { type, data } = event;
+    const { type, data, awaitingReview } = event;
     // 抽出された文章は長いため、チャットには短い1行だけを出し、全文は開いたときに読めるようにする
     const { summary, detail } = formatExtractionNotification(
       type,
-      data.statement
+      data.statement,
+      awaitingReview
     );
 
     console.log(`[QuestionChatManager] Creating notification: ${summary}`);

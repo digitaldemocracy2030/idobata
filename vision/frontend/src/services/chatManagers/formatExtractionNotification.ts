@@ -40,11 +40,13 @@ export type ExtractionNotificationText = {
  *
  * @param kind 抽出された項目の種類
  * @param statement 抽出された文章の全文
+ * @param awaitingReview 管理者の確認を待っていて、まだほかの人に見えない意見か（Issue #512）
  * @returns 短い1行（summary）と全文（detail）
  */
 export function formatExtractionNotification(
   kind: ExtractionKind,
-  statement: string
+  statement: string,
+  awaitingReview = false
 ): ExtractionNotificationText {
   const trimmed = statement.trim();
   const delimiterIndex = trimmed.indexOf(SENTENCE_DELIMITER);
@@ -64,7 +66,11 @@ export function formatExtractionNotification(
   const excerpt = isTooLong || hasMoreSentences ? `${head}${ELLIPSIS}` : head;
 
   return {
-    summary: `${EXTRACTION_LABELS[kind]}「${excerpt}」を登録しました`,
+    summary: `${EXTRACTION_LABELS[kind]}「${excerpt}」を${
+      awaitingReview
+        ? "受け付けました。管理者が確かめてから載ります"
+        : "登録しました"
+    }`,
     detail: statement,
   };
 }

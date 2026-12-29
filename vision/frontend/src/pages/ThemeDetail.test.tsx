@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   renderedHiddenOpinions: undefined as unknown,
   /** 表示部品が最後に受け取ったテーマ */
   renderedTheme: undefined as unknown,
+  /** 表示部品が最後に受け取った、管理者が確かめてから載せるテーマか */
+  isReviewedBeforePublication: undefined as boolean | undefined,
   /** 表示部品が最後に受け取った課題 */
   renderedIssues: [] as Opinion[],
   /** 表示部品が最後に受け取った「その他の意見」のグループ */
@@ -121,8 +123,10 @@ vi.mock("../components/theme/ThemeDetailTemplate", () => ({
     otherOpinionGroups?: unknown[];
     withdrawnQuestions?: unknown[];
     hiddenOpinions?: unknown;
+    isReviewedBeforePublication?: boolean;
   }) => {
     mocks.renderedTheme = props.theme;
+    mocks.isReviewedBeforePublication = props.isReviewedBeforePublication;
     mocks.renderedIssues = props.issues;
     mocks.renderedOtherOpinionGroups = props.otherOpinionGroups ?? [];
     mocks.renderedWithdrawnQuestions = props.withdrawnQuestions ?? [];
@@ -223,6 +227,38 @@ describe("ThemeDetail の寄せられた意見", () => {
       "個包装のごみが多いのが気になる。",
       false,
     ]);
+  });
+
+  it("管理者の確認を待つ意見は、本人の画面の一覧にも足さないこと（Issue #512）", () => {
+    emitNewExtraction({
+      type: "problem",
+      data: {
+        _id: "650000000000000000000206",
+        statement: "まだ確かめられていない意見。",
+      },
+      room: "thread",
+      awaitingReview: true,
+    });
+
+    expect(renderedIssueFlags()).toHaveLength(2);
+  });
+
+  it("管理者が確かめてから載せるテーマかを、表示部品へ渡すこと（Issue #512）", () => {
+    expect(mocks.isReviewedBeforePublication).toBe(false);
+
+    const originalResult = mocks.themeDetailResult;
+    const { themeDetail } = originalResult;
+    mocks.themeDetailResult = {
+      ...originalResult,
+      themeDetail: {
+        ...themeDetail,
+        theme: { ...themeDetail.theme, opinionPublicationMode: "after_review" },
+      } as typeof themeDetail,
+    };
+    renderPage();
+    mocks.themeDetailResult = originalResult;
+
+    expect(mocks.isReviewedBeforePublication).toBe(true);
   });
 
   it("「その他の意見」の要約を、グループの ID とともに表示部品へ渡すこと", () => {

@@ -123,6 +123,19 @@ describe.each(managerFactories)("%s の抽出の通知", (_name, createManager) 
     expect(extractions).toHaveLength(1);
   });
 
+  it("管理者の確認を待つ意見は、登録したとは言わず、確かめてから載ると知らせること", () => {
+    emitNewExtraction({
+      type: "problem",
+      data: { _id: "problem-own", statement: "定例会議が長引いて結論が出ない" },
+      room: "thread",
+      awaitingReview: true,
+    });
+
+    expect(messages.at(-1)?.content).toBe(
+      "課題「定例会議が長引いて結論が出ない」を受け付けました。管理者が確かめてから載ります"
+    );
+  });
+
   it("他の参加者の発言から抽出された課題は、チャットに通知せず、一覧の更新にだけ渡すこと", () => {
     emitNewExtraction({
       type: "problem",

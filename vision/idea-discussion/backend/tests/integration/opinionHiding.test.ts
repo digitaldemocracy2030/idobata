@@ -7,6 +7,7 @@
  *   - 参加者向けの API の応答の全体に、文も ID も含まれない。件数と理由の区分だけを返す
  *   - 非公開の意見から作ったものを、作り直すまで返さない。元に戻すと、非公開にする前と同じ応答になる
  *   - チャット・重要論点・レポート類・結び付け・埋め込みの AI への入力に含まれない
+ *   - 管理者の確認を待つ意見（pending）も、参加者への応答・AI への入力に含まれない
  *   - 抽出では「抽出済みの意見」に残り、更新されても非公開のままで、参加者に通知しない
  *   - 操作できるのは管理者だけ。書き出して取り込んだ先でも非公開のままにする
  * 前提: LLM・python-service の呼び出しと、チャットの後の抽出だけを差し替える。Socket.IO は、送った内容を記録する偽物にする。
@@ -985,6 +986,127 @@ describe("AI への入力に含まれないこと", () => {
   });
 });
 
+describe("確認待ちの意見が、参加者にも AI にも届かないこと", () => {
+  /** SECRET を含む意見をすべて、管理者の確認待ちにする */
+  const holdAll = async () => {
+    const ids = [...Object.values(secretIds), uncoveredProblemId];
+    await Problem.updateMany({ _id: { $in: ids } }, { visibility: "pending" });
+    await Solution.updateMany({ _id: { $in: ids } }, { visibility: "pending" });
+  };
+
+  it("参加者向けのどの API の応答にも、文と ID が含まれず、非公開の件数にも、論点ごとの件数・人数にも数えない", async () => {
+    await holdAll();
+
+    expect(await leakingApis()).toEqual([]);
+    const detail = await readThemeDetail();
+    expect(detail.hiddenOpinions.total).toBe(0);
+    expect(detail.keyQuestions[0]).toMatchObject({
+      issueCount: 1,
+      solutionCount: 1,
+    });
+    const topPage = (await read(participantPaths().topPage)).body;
+    expect(topPage.latestQuestions[0]).toMatchObject({
+      issueCount: 1,
+      solutionCount: 1,
+    });
+    expect(await readQuestionDetails()).toMatchObject({
+      participantCount: 1,
+      dialogueCount: 2,
+      withheldOutputs: { debate: true, report: true, visual: true },
+    });
+  });
+
+  it("「気になる」を付けることも、起点に会話を始めることもできない", async () => {
+    await holdAll();
+
+    for (const type of ["problem", "solution"] as const) {
+      const like = await (await api(app))
+        .post(`/api/likes/${type}/${secretIds[type]}`)
+        .send({ userId: READER });
+      expect(like.status).toBe(404);
+      const chat = await send({
+        message: undefined,
+        origin: { type, id: secretIds[type], reaction: "agree" },
+      });
+      expect(chat.status).toBe(404);
+    }
+    expect(callLLM).not.toHaveBeenCalled();
+  });
+
+  it("チャット・重要論点・まとめ・その他の意見・結び付け・埋め込みの、どの AI への入力にも含まれず、結び付けの通知も出さない", async () => {
+    vi.mocked(generateEmbeddings).mockResolvedValue({
+      status: "success",
+      generatedCount: 1,
+      collectionCount: 1,
+      errors: [],
+    });
+    await createOpinion("problem", "ベンチが足りない。");
+    await holdAll();
+    emitted.length = 0;
+
+    await linkItemToQuestions(secretIds.problem, "problem");
+    await linkItemToQuestions(secretIds.solution, "solution");
+    expect(callLLM).not.toHaveBeenCalled();
+    expect(emitted).toEqual([]);
+
+    await linkQuestionToAllItems(questionId);
+    expect((await send({})).status).toBe(200);
+    expect((await send({ context: "question", questionId })).status).toBe(200);
+    await generateSharpQuestions(themeId);
+    await generateDebateAnalysisTask(questionId);
+    await generateReportExample(questionId);
+    await generateVisualReport(questionId);
+    await generateOtherOpinions(themeId);
+    for (const base of [
+      `/api/themes/${themeId}`,
+      `/api/questions/${questionId}`,
+    ]) {
+      await (await api(app))
+        .post(`${base}/embeddings/generate`)
+        .set("Authorization", auth)
+        .send({})
+        .expect(200);
+    }
+
+    // 前提: どの用途でも、公開の意見は AI に渡っている
+    for (const purpose of [
+      "linking",
+      "chat",
+      "question_generation",
+      "debate_analysis",
+      "report",
+      "visual_report",
+    ]) {
+      expect(llmInput(purpose)).toContain(OPEN_PROBLEM);
+    }
+    expect(llmInput("other_opinions")).toContain("ベンチが足りない。");
+    const embedded = JSON.stringify(vi.mocked(generateEmbeddings).mock.calls);
+    expect(embedded).toContain(OPEN_PROBLEM);
+
+    expect(llmInput()).not.toContain(SECRET);
+    expect(embedded).not.toContain(SECRET);
+    expect(JSON.stringify(emitted)).not.toContain(SECRET);
+    expect(await leakingApis()).toEqual([]);
+  });
+
+  it.each(["llm", "clustering"])(
+    "公開中の課題が無いとき（%s）、確認待ちがあることを伝えて、重要論点の生成を断る",
+    async (method) => {
+      await Theme.updateOne(
+        { _id: themeId },
+        { questionGenerationMethod: method }
+      );
+      await Problem.updateMany({}, { visibility: "pending" });
+
+      await expect(generateSharpQuestions(themeId)).rejects.toThrow(
+        "確認待ちの課題が 3 件あります"
+      );
+      expect(callLLM).not.toHaveBeenCalled();
+      expect(clusterProblems).not.toHaveBeenCalled();
+    }
+  );
+});
+
 describe("重要論点への結び付け", () => {
   it("非公開の意見は AI に渡さず、参加者にも通知しない", async () => {
     await hideAll();
@@ -1202,6 +1324,7 @@ describe("管理者の操作", () => {
       type: "solution",
       statement: "いちばん古い意見",
       createdAt: expect.any(String),
+      version: 1,
       visibility: "public",
     });
     const times = opinions.map((o: { createdAt: string }) =>
@@ -1215,6 +1338,7 @@ describe("管理者の操作", () => {
       type: "problem",
       statement: `${SECRET}（課題）が心配。`,
       createdAt: expect.any(String),
+      version: 1,
       visibility: "hidden",
       hiding: { reason: "author_request", hiddenAt: expect.any(String) },
     });
@@ -1277,6 +1401,7 @@ describe("管理者の操作", () => {
       type: "problem",
       statement: `${SECRET}（課題）が心配。`,
       createdAt: expect.any(String),
+      version: 1,
       visibility: "hidden",
       hiding: { reason: "personal_info", hiddenAt: expect.any(String) },
       staleOutputs: [
@@ -1321,6 +1446,7 @@ describe("管理者の操作", () => {
       type: "problem",
       statement: `${SECRET}（課題）が心配。`,
       createdAt: expect.any(String),
+      version: 1,
       visibility: "public",
       // 非公開の間に文が変わっていないので、作り直しが要るものは無い
       staleOutputs: [],

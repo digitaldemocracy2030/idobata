@@ -12,6 +12,7 @@
  */
 
 import mongoose from "mongoose";
+import { OPINION_PUBLICATION_MODES } from "../constants/opinionPublicationModes.js";
 import { ALLOWED_EMBEDDING_MODELS } from "../constants/pipelineStages.js";
 import { QUESTION_GENERATION_METHODS } from "../constants/questionGenerationMethods.js";
 import { THEME_STATUSES } from "../constants/themeStatuses.js";
@@ -98,6 +99,12 @@ const themeSchema = new mongoose.Schema<ITheme>(
         values: QUESTION_GENERATION_METHODS,
         message: `questionGenerationMethod は次のいずれかを指定してください: ${QUESTION_GENERATION_METHODS.join(", ")}`,
       },
+    },
+    // 抽出した意見をいつ参加者に見せるか（Issue #512）。未設定時は automatic（すぐに見せる）として扱う
+    opinionPublicationMode: {
+      type: String,
+      required: false,
+      enum: OPINION_PUBLICATION_MODES,
     },
     // モデル別に生成済みの ChromaDB コレクション情報
     availableEmbeddingCollections: {

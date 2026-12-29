@@ -4,6 +4,8 @@
  * 目的: テーマ編集画面で、AI が会話から抜き出した意見（課題・解決策）をすべて確かめ、
  *       個人情報や中傷が入ったものを1件ずつ非公開にし、元に戻せるようにする。
  * 仕様:
+ *   - 確認待ちの意見（管理者が確かめてから公開するテーマ）は、読んで選んだものをまとめて公開する。
+ *     選べるのは、いま出ているページの意見だけ（読んでいない意見を公開しないため）
  *   - 非公開の意見も、文と理由の区分・日付とともに並べる。並びは API が返す新しい順
  *   - 文での検索と、種類・公開の状態での絞り込みは、読み込んだ一覧に対して画面の中で行う。50件ずつに分けて出す
  *   - 非公開にしたら、作り直しが要る生成物を案内する。続けて非公開にした分もまとめて出し、元に戻した意見の分は除く
@@ -31,6 +33,8 @@ import OpinionVisibilityDialog from "./OpinionVisibilityDialog";
 
 interface OpinionsPanelProps {
   themeId: string;
+  /** 変わったら、一覧を読み直す（確認待ちの案内から開いたときに、新しい意見を出すため） */
+  reloadKey?: number;
   /** 意見の公開の状態を変えたときに呼ぶ（同じ画面のほかのパネルを読み直すため） */
   onVisibilityChanged?: () => void;
 }
@@ -209,6 +213,7 @@ const DerivedOpinionsNotice: FC<{
 
 const OpinionsPanel: FC<OpinionsPanelProps> = ({
   themeId,
+  reloadKey = 0,
   onVisibilityChanged,
 }) => {
   const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
@@ -217,6 +222,12 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
   // 確認ダイアログで操作しようとしている意見。null は閉じている
   const [target, setTarget] = useState<Opinion | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  // まとめて公開するために選んだ、確認待ちの意見の ID
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    new Set()
+  );
+  const [isApproving, setIsApproving] = useState(false);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
   // この画面で非公開にした意見ごとの、作り直しが要る生成物
   const [staleByOpinion, setStaleByOpinion] = useState<
     Record<string, StaleOutputs>
@@ -229,6 +240,8 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
   /** テーマのすべての意見を読み込む */
   const load = useCallback(async () => {
     setLoadState({ kind: "loading" });
+    // 読み直すと文が変わっていることがあるため、選び直してもらう
+    setSelectedIds(new Set());
     const result = await apiClient.getOpinions(themeId);
     result.match(
       (opinions) => setLoadState({ kind: "loaded", opinions }),
@@ -239,9 +252,10 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
     );
   }, [themeId]);
 
+  // reloadKey は、変わったら読み直すための合図
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, reloadKey]);
 
   /** 条件を変えたら、最初のページに戻す */
   const changeFilter = (changed: Partial<OpinionFilter>) => {
@@ -313,6 +327,57 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
     );
   };
 
+  /** 選んだ確認待ちの意見を公開する。targets は、いま画面に出ている意見（管理者が読んだ文の版を送る） */
+  const approve = async (targets: Opinion[]) => {
+    setIsApproving(true);
+    setApprovalError(null);
+    setMessage(null);
+    const result = await apiClient.approveOpinions(themeId, targets);
+    setIsApproving(false);
+    if (result.isErr()) {
+      console.error("Failed to approve opinions:", result.error);
+      setApprovalError(
+        "意見を公開できませんでした。一覧を読み直して、もう一度試してください。"
+      );
+      return;
+    }
+    const { approvedIds, skippedIds } = result.value;
+    setMessage(
+      skippedIds.length === 0
+        ? `${approvedIds.length} 件を公開しました。`
+        : `${approvedIds.length} 件を公開しました。${skippedIds.length} 件は、読んだ後に文が変わったか、ほかの管理者が操作したため、公開していません。一覧を読み直したので、もう一度確かめてください。`
+    );
+    if (skippedIds.length > 0) {
+      load();
+    } else {
+      setSelectedIds(new Set());
+      setLoadState((prev) =>
+        prev.kind === "loaded"
+          ? {
+              kind: "loaded",
+              opinions: prev.opinions.map((opinion) =>
+                approvedIds.includes(opinion._id)
+                  ? { ...opinion, visibility: "public" }
+                  : opinion
+              ),
+            }
+          : prev
+      );
+    }
+    onVisibilityChanged?.();
+  };
+
+  /** 確認待ちの意見を選ぶ・外す */
+  const select = (ids: string[], isSelected: boolean) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (isSelected) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+
   const opinions = loadState.kind === "loaded" ? loadState.opinions : [];
   // 案内を出した後に非公開にした意見は除く
   const hiddenIds = new Set(
@@ -334,6 +399,14 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
   const pageStart = (page - 1) * PAGE_SIZE;
   const shown = filtered.slice(pageStart, pageStart + PAGE_SIZE);
   const hiddenCount = hiddenIds.size;
+  const pendingCount = opinions.filter(
+    ({ visibility }) => visibility === "pending"
+  ).length;
+  // 公開できるのは、いま出ている意見だけ。絞り込みやページを変えて見えなくなった意見は、選んであっても公開しない
+  const shownPending = shown.filter(
+    ({ visibility }) => visibility === "pending"
+  );
+  const selected = shownPending.filter(({ _id }) => selectedIds.has(_id));
 
   return (
     <div>
@@ -384,6 +457,7 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
           >
             <option value="all">すべて</option>
             <option value="public">公開</option>
+            <option value="pending">確認待ち</option>
             <option value="hidden">非公開</option>
           </select>
         </label>
@@ -425,10 +499,71 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
       {loadState.kind === "loaded" && opinions.length > 0 && (
         <>
           <p className="mb-2 text-sm text-muted-foreground">
-            {`全 ${opinions.length} 件（うち非公開 ${hiddenCount} 件）`}
+            {`全 ${opinions.length} 件（うち${pendingCount > 0 ? `確認待ち ${pendingCount} 件、` : ""}非公開 ${hiddenCount} 件）`}
             {filtered.length > 0 &&
               `・条件に合う ${filtered.length} 件のうち ${pageStart + 1}〜${pageStart + shown.length} 件目を表示`}
           </p>
+          {pendingCount > 0 && (
+            <section
+              aria-label="確認待ちの意見の公開"
+              className="mb-4 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
+            >
+              <p className="mb-3">
+                確認待ちの意見は、公開するまで参加者に見えず、重要論点やまとめにも使われません。文を読み、公開するものを選んでください。公開しないものは「非公開にする」を押します。
+              </p>
+              <div className="flex flex-wrap items-center gap-4">
+                {filter.visibility !== "pending" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      changeFilter({
+                        text: "",
+                        type: "all",
+                        visibility: "pending",
+                      })
+                    }
+                  >
+                    確認待ちだけを表示
+                  </Button>
+                )}
+                {shownPending.length > 0 && (
+                  <>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.length === shownPending.length}
+                        onChange={(e) =>
+                          select(
+                            shownPending.map(({ _id }) => _id),
+                            e.target.checked
+                          )
+                        }
+                        disabled={isApproving}
+                      />
+                      {`このページの確認待ち ${shownPending.length} 件をすべて選ぶ`}
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => approve(selected)}
+                      disabled={selected.length === 0 || isApproving}
+                    >
+                      {isApproving
+                        ? "公開しています..."
+                        : `選んだ ${selected.length} 件を公開する`}
+                    </Button>
+                  </>
+                )}
+              </div>
+              {approvalError && (
+                <p className="mt-3 text-destructive" role="alert">
+                  {approvalError}
+                </p>
+              )}
+            </section>
+          )}
           {filtered.length === 0 ? (
             <p className="text-muted-foreground">
               条件に合う意見はありません。
@@ -443,6 +578,16 @@ const OpinionsPanel: FC<OpinionsPanelProps> = ({
                   key={opinion._id}
                   className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between"
                 >
+                  {opinion.visibility === "pending" && (
+                    <input
+                      type="checkbox"
+                      className="mt-1 shrink-0 self-start"
+                      aria-label={`「${opinion.statement}」を公開する意見に選ぶ`}
+                      checked={selectedIds.has(opinion._id)}
+                      onChange={(e) => select([opinion._id], e.target.checked)}
+                      disabled={isApproving}
+                    />
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="text-sm whitespace-pre-wrap break-words">
                       <HiddenOpinionBadge visibility={opinion.visibility} />

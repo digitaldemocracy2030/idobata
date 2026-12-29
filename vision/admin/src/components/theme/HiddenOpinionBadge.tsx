@@ -1,8 +1,9 @@
 /**
- * 非公開にした意見に付ける印（Issue #512）
+ * 参加者に見えていない意見に付ける印（Issue #512）
  *
  * 目的: 管理画面で意見の文を並べる場所で、参加者に見せていない意見を見分けられるようにする。
- * 注意: 非公開でない意見では、何も描画しない。
+ * 仕様: 非公開にした意見には「非公開」、管理者の確認を待つ意見には「確認待ち」を付ける。
+ * 注意: 公開中の意見では、何も描画しない。
  */
 import type { FC } from "react";
 import type { OpinionVisibility } from "../../services/api/types";
@@ -12,11 +13,21 @@ interface HiddenOpinionBadgeProps {
   visibility: OpinionVisibility | null | undefined;
 }
 
-const HiddenOpinionBadge: FC<HiddenOpinionBadgeProps> = ({ visibility }) =>
-  visibility === "hidden" ? (
-    <span className="mr-2 inline-block whitespace-nowrap rounded bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-      非公開
+const BADGES = {
+  hidden: { label: "非公開", className: "bg-red-100 text-red-700" },
+  pending: { label: "確認待ち", className: "bg-amber-100 text-amber-900" },
+} as const;
+
+const HiddenOpinionBadge: FC<HiddenOpinionBadgeProps> = ({ visibility }) => {
+  if (visibility !== "hidden" && visibility !== "pending") return null;
+  const { label, className } = BADGES[visibility];
+  return (
+    <span
+      className={`mr-2 inline-block whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium ${className}`}
+    >
+      {label}
     </span>
-  ) : null;
+  );
+};
 
 export default HiddenOpinionBadge;

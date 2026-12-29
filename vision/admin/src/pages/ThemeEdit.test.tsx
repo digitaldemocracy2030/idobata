@@ -12,12 +12,12 @@
  * 前提: apiClient はモックする。AIパイプライン・重要論点・参考資料・意見・その他の意見・意見への反応のパネルは、
  *       それぞれのテストで検証するため、見出しだけを描く部品に置き換える。
  */
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ok } from "neverthrow";
 import React from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { apiClient } from "../services/api/apiClient";
 import type { Theme } from "../services/api/types";
 import ThemeEdit from "./ThemeEdit";
@@ -26,6 +26,7 @@ vi.mock("../services/api/apiClient", () => ({
   apiClient: {
     getThemeById: vi.fn(),
     getPipelineDefaults: vi.fn(),
+    getPendingOpinionCount: vi.fn(),
   },
 }));
 vi.mock("../components/model/useProviderModels", () => ({
@@ -93,6 +94,7 @@ const renderPage = (initialPath = `/themes/${theme._id}`) =>
 
 beforeEach(() => {
   vi.mocked(apiClient.getThemeById).mockResolvedValue(ok(theme));
+  vi.mocked(apiClient.getPendingOpinionCount).mockResolvedValue(ok(0));
   vi.mocked(apiClient.getPipelineDefaults).mockResolvedValue(
     ok({ stages: [] })
   );
@@ -223,5 +225,47 @@ describe("テーマ編集ページのタブ", () => {
     expect(
       screen.getByRole("link", { name: "クラスタリング" })
     ).toHaveAttribute("href", `/themes/${theme._id}/clustering`);
+  });
+});
+
+describe("確認待ちの意見の知らせ（Issue #512）", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("確認待ちがあれば、どのタブでも件数を知らせ、意見のタブを開ける", async () => {
+    vi.mocked(apiClient.getPendingOpinionCount).mockResolvedValue(ok(3));
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(
+      await screen.findByText(/確認待ちの意見が 3 件あります/)
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "意見を確かめる" }));
+
+    expect(screen.getByText("意見パネルの内容")).toBeVisible();
+  });
+
+  test("確認待ちが無ければ、何も出さない", async () => {
+    renderPage();
+
+    await screen.findByRole("tab", { name: "設定" });
+    expect(screen.queryByText(/確認待ちの意見が/)).not.toBeInTheDocument();
+  });
+
+  test("開いたままでも、増えた件数に気づける", async () => {
+    vi.useFakeTimers();
+    renderPage();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByText(/確認待ちの意見が/)).not.toBeInTheDocument();
+
+    vi.mocked(apiClient.getPendingOpinionCount).mockResolvedValue(ok(2));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(screen.getByText(/確認待ちの意見が 2 件あります/)).toBeVisible();
   });
 });

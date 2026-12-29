@@ -2,7 +2,7 @@
  * テーマの編集フォーム
  *
  * 「基本情報」（タイトル・説明・タグ）、「参加者への約束と返事」（Issue #638）、
- * 「公開設定」（ステータス・取り下げた論点の表示）を区分に分けて表示し、
+ * 「公開設定」（ステータス・意見の公開のしかた）を区分に分けて表示し、
  * 画面下に固定した保存バーの「更新」ボタンでまとめて保存する。保存に成功すると、テーマ一覧へ戻る。
  * 「AIで下書きを作る」で、入力中のタイトル・説明・タグ、参考資料、「参加者に聞きたいこと」から、
  * タイトル・説明・タグの下書きを作れる（issue #201, #241）。どのステータスのテーマでも使える。
@@ -19,6 +19,7 @@ import { useNavigate } from "react-router-dom";
 import { apiClient } from "../../services/api/apiClient";
 import { ApiErrorType } from "../../services/api/apiError";
 import type {
+  OpinionPublicationMode,
   Theme,
   ThemeStatus,
   UpdateThemePayload,
@@ -67,6 +68,23 @@ const HOST_MESSAGE_INPUTS = [
       "例: 定例会議を隔週にすると決めました。会議の録画は、保管の費用が合わず見送りました。朝会の扱いは、まだ決めていません。",
   },
 ] as const;
+
+/** 意見の公開のしかたの選択肢（Issue #512） */
+const OPINION_PUBLICATION_OPTIONS: Record<
+  OpinionPublicationMode,
+  { label: string; description: string }
+> = {
+  automatic: {
+    label: "すぐに公開する",
+    description:
+      "AI が会話から抜き出した意見が、すぐに参加者に見えます。その場で意見を見せ合う会に向いています。",
+  },
+  after_review: {
+    label: "管理者が確かめてから公開する",
+    description:
+      "抜き出した意見は確認待ちになり、「意見」タブで公開するまで参加者に見えません。重要論点やまとめにも使われないので、会の間も確かめる人が必要です。",
+  },
+};
 
 interface FormSectionProps {
   /** 区分の見出し */
@@ -140,6 +158,12 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
     });
     setSavedStatus(theme.status ?? "draft");
   }, [theme]);
+
+  // 選び直すまでは送らない（formData は undefined のまま）。画面を開いている間に、ほかの管理者が
+  // 「確かめてから公開」に変えていたとき、別の項目の更新で「すぐに公開」に戻してしまわないため
+  const savedPublicationMode = theme.opinionPublicationMode ?? "automatic";
+  const publicationMode =
+    formData.opinionPublicationMode ?? savedPublicationMode;
 
   const handleChange = (
     e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -441,6 +465,49 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
               <p className="text-muted-foreground text-sm">
                 {STATUS_DESCRIPTIONS[savedStatus]}
               </p>
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="opinionPublicationMode"
+              className="block text-foreground font-medium mb-2"
+            >
+              意見の公開
+            </label>
+            <select
+              id="opinionPublicationMode"
+              value={publicationMode}
+              onChange={(e) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  opinionPublicationMode: e.target
+                    .value as OpinionPublicationMode,
+                }))
+              }
+              aria-describedby="opinionPublicationModeDescription"
+              className="h-10 px-3 py-2 border border-input rounded-md bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            >
+              {Object.entries(OPINION_PUBLICATION_OPTIONS).map(
+                ([value, { label }]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                )
+              )}
+            </select>
+            <div
+              id="opinionPublicationModeDescription"
+              className="text-muted-foreground text-sm mt-2 space-y-1"
+            >
+              <p>{OPINION_PUBLICATION_OPTIONS[publicationMode].description}</p>
+              {publicationMode !== savedPublicationMode && (
+                <p>
+                  {publicationMode === "after_review"
+                    ? "すでに公開した意見は、公開のままです。会話の続きで文が書き換わると、確認待ちに戻ります。"
+                    : "いま確認待ちの意見は、自動では公開されません。「意見」タブで公開してください。"}
+                </p>
+              )}
             </div>
           </div>
         </FormSection>

@@ -87,6 +87,25 @@ export async function emitNewExtraction(
 }
 
 /**
+ * 確認待ちの意見（Issue #512）を抽出したことを、書いた本人のスレッドにだけ知らせる
+ *
+ * 注意: テーマのルームには送らない。確認待ちの文が、ほかの参加者の画面に出てしまうため。
+ *       awaitingReview は、受け取った画面が、公開した意見と区別するための印。
+ */
+export function emitExtractionAwaitingReview(
+  threadId: string,
+  type: string,
+  data: object
+): void {
+  getIo().to(`thread:${threadId}`).emit("new-extraction", {
+    type,
+    data,
+    room: "thread",
+    awaitingReview: true,
+  });
+}
+
+/**
  * テーマまたはスレッドに購読している全クライアントに抽出更新イベントを送信する
  * @param themeId - テーマ ID
  * @param threadId - スレッド ID（省略可）

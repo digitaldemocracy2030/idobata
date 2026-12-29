@@ -34,7 +34,7 @@ const REASONS = Object.keys(
 
 interface OpinionVisibilityDialogProps {
   themeId: string;
-  /** 操作する意見。公開中なら非公開にし、非公開なら元に戻す */
+  /** 操作する意見。公開中・確認待ちなら非公開にし、非公開なら元に戻す */
   opinion: Opinion;
   onClose: () => void;
   onHidden: (result: HiddenOpinionResult) => void;
@@ -60,7 +60,7 @@ const OpinionVisibilityDialog: FC<OpinionVisibilityDialogProps> = ({
   const [reason, setReason] = useState<OpinionHidingReason | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const isHiding = opinion.visibility === "public";
+  const isHiding = opinion.visibility !== "hidden";
 
   /** 失敗を画面に出し、再実行できるようにする */
   const showError = (apiError: ApiError, fallbackMessage: string) => {
@@ -106,7 +106,9 @@ const OpinionVisibilityDialog: FC<OpinionVisibilityDialogProps> = ({
           </DialogTitle>
           <DialogDescription>
             {isHiding
-              ? "参加者の画面に、この意見が出なくなります。文は消えません。管理者はこの一覧で文を確かめられ、元に戻せます。"
+              ? opinion.visibility === "pending"
+                ? "この意見は確認待ちで、まだ参加者に見えていません。非公開にすると、公開しないと決めたことになります。文は消えません。元に戻すと、参加者に見えるようになります。"
+                : "参加者の画面に、この意見が出なくなります。文は消えません。管理者はこの一覧で文を確かめられ、元に戻せます。"
               : "この意見が、参加者にまた見えるようになります。この意見を材料にした論点まとめなども、非公開にした後に作り直していなければ、また見えるようになります。ただし、非公開の間にこの意見の文が変わっていたときは、作り直すまで見えません。重要論点への結び付けをやり直すため、AI を使います。"}
           </DialogDescription>
         </DialogHeader>
