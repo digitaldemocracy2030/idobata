@@ -17,7 +17,11 @@ import ExtendedChatHistory from "./ExtendedChatHistory";
 interface ChatSheetProps {
   isOpen: boolean;
   onClose: () => void;
-  onSendMessage?: (message: string) => void;
+  /**
+   * 参加者の発言を送る。送れず、同じ文を送り直してよいときだけ false を返す
+   * （その文を入力欄に戻し、打ち直さずに送れるようにする）
+   */
+  onSendMessage?: (message: string) => Promise<boolean>;
   isDesktop?: boolean;
   disabled?: boolean;
   disabledMessage?: string;
@@ -53,24 +57,38 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
     }
   }, [isSending, isOpen, disabled]);
 
-  const sendMessage = (message: string) => {
-    setIsSending(true);
+  /** 入力欄の高さを、中の文に合わせる */
+  const resizeInput = () => {
+    const textarea = inputRef.current;
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+  };
 
-    if (onSendMessage) {
-      try {
-        onSendMessage(message);
-        setTimeout(() => {
-          setIsSending(false);
-        }, 1000);
-      } catch (error) {
-        console.error("Error sending message:", error);
-        setIsSending(false);
-      }
-    } else {
+  /** 送れなかった文を入力欄に戻す。待っている間に次の文を打ち始めていたら、そちらを残す */
+  const restoreInput = (message: string) => {
+    if (inputRef.current?.value) return;
+    setInputValue(message);
+    requestAnimationFrame(resizeInput);
+  };
+
+  const sendMessage = async (message: string) => {
+    setIsSending(true);
+    // AI の返事を待つ間も、次の文を打てるようにする
+    setTimeout(() => {
+      setIsSending(false);
+    }, 1000);
+
+    if (!onSendMessage) {
       addMessage(message, "user");
-      setTimeout(() => {
-        setIsSending(false);
-      }, 1000);
+      return;
+    }
+    try {
+      const isSent = await onSendMessage(message);
+      if (!isSent) restoreInput(message);
+    } catch (error) {
+      console.error("Error sending message:", error);
+      restoreInput(message);
     }
   };
 
@@ -90,10 +108,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInputValue(e.target.value);
-    // Auto-resize textarea
-    const textarea = e.target;
-    textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+    resizeInput();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

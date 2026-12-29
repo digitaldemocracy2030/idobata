@@ -188,11 +188,8 @@ const QuestionDetail = () => {
     !isThemeLoading &&
     !readPendingOpinionStart(location.state);
 
-  const handleSendMessage = (message: string) => {
-    if (chatManager) {
-      chatManager.addMessage(message, "user");
-    }
-  };
+  const handleSendMessage = async (message: string): Promise<boolean> =>
+    chatManager ? chatManager.addMessage(message, "user") : false;
 
   if (isLoading) {
     return (

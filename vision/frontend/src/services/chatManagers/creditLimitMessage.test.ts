@@ -54,7 +54,7 @@ import { QuestionChatManager } from "./QuestionChatManager";
 import { ThemeDetailChatManager } from "./ThemeDetailChatManager";
 
 type ManagerLike = {
-  addMessage: (content: string, type: "user") => Promise<void>;
+  addMessage: (content: string, type: "user") => Promise<unknown>;
 };
 
 /** 画面に表示されたメッセージの本文を集めるための入れ物 */
