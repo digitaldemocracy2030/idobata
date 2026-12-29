@@ -37,9 +37,13 @@ import ThemeDocument from "../models/ThemeDocument.js";
 import { describeThemeModels } from "../services/modelSettingsService.js";
 import {
   countHiddenOpinions,
+  findOpinionIdsBlockingOutput,
   findOpinionIdsNotShown,
 } from "../services/opinionVisibilityService.js";
-import { findGroupSourceIds } from "../services/otherOpinionSources.js";
+import {
+  findGroupSourceIds,
+  findVersionSourceIds,
+} from "../services/otherOpinionSources.js";
 import { loadOwnThreadIds, toPublicOpinion } from "../services/ownOpinions.js";
 import { deleteThemeWithRelatedData } from "../services/themeDeletionService.js";
 import type { ThemeDocumentSourceGuideStatus } from "../types/index.js";
@@ -63,21 +67,23 @@ const isDuplicateKeyError = (error: unknown): boolean =>
  * テーマの最新の「その他の意見」を、画面に返す形で取得する（issue #147）
  *
  * 目的: テーマ詳細で、重要論点に拾われなかった意見の要約を参加者・管理者に届ける。
- * 注意: 材料にした課題・解決策の ID（problemIds・solutionIds）は、画面で使わないため返さない。
- *       非公開にした意見（Issue #512）を材料にしたグループは、要約に元の文が残りうるため、作り直すまで返さない。
- * @param opinionIdsNotShown - 参加者に見せない意見の ID
+ * 注意: 材料にした課題・解決策の ID は、画面で使わないため返さない。
+ *       非公開にした意見（Issue #512）や、非公開の間に文が変わってから元に戻した意見を材料にした要約は、
+ *       元の文が残りうるため、作り直すまで返さない。LLM に渡した意見を記録した版では、1件でも当たれば、
+ *       すべての要約を返さない（services/otherOpinionSources.ts）
  * @returns 最新の版の作成日時と要約の一覧。まだ生成されていなければ null
  */
-const findLatestOtherOpinions = async (
-  themeId: string,
-  opinionIdsNotShown: ReadonlySet<string>
-) => {
+const findLatestOtherOpinions = async (themeId: string) => {
   const latest = await OtherOpinions.findOne({ themeId })
     .sort({ version: -1 })
     .lean();
   if (!latest) {
     return null;
   }
+  const blockingIds = await findOpinionIdsBlockingOutput(
+    findVersionSourceIds(latest),
+    latest.createdAt
+  );
   return {
     createdAt: latest.createdAt,
     // グループの ID は、参加者が要約を起点に対話を始めるときに送るため返す（issue #177）。材料の意見の ID は返さない
@@ -85,7 +91,7 @@ const findLatestOtherOpinions = async (
       .filter(
         (group) =>
           !findGroupSourceIds(latest, group).some((id) =>
-            opinionIdsNotShown.has(String(id))
+            blockingIds.has(String(id))
           )
       )
       .map(({ _id, summary }) => ({ _id, summary })),
@@ -551,10 +557,7 @@ export const getThemeDetail = async (req: Request, res: Response) => {
         b.issueCount + b.solutionCount - (a.issueCount + a.solutionCount)
     );
 
-    const otherOpinions = await findLatestOtherOpinions(
-      themeId,
-      new Set(opinionIdsNotShown.map(String))
-    );
+    const otherOpinions = await findLatestOtherOpinions(themeId);
 
     // 最適化されたレスポンスを返す
     res.status(200).json({

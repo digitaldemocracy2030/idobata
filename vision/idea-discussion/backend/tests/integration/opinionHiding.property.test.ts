@@ -133,8 +133,15 @@ interface ModelOpinion {
   /** 書き手の番号。取り込んだ意見は、書き手の会話が無いので null */
   author: number | null;
   revision: number;
-  /** ほかの意見への反応から抽出した意見なら、もとの意見の印 */
-  derivedFrom?: string;
+  /**
+   * ほかの意見への反応から抽出した意見なら、もとの意見の印。
+   * 「その他の意見」の要約への反応なら、その版を作るときに AI に渡した意見の印のすべて（どの意見の内容が要約に入ったかは分からないため）
+   */
+  derivedFrom?: string[];
+  /** 最後に非公開にしたときの revision */
+  revisionAtHide?: number;
+  /** 非公開の間に文が変わったまま、最後に元に戻した時点（clock の値） */
+  staleAt?: number;
 }
 
 /** 反応してから話す人の番号。3 人目は、ほかの人の意見への反応から始める */
@@ -151,6 +158,10 @@ let questionCount: number;
 let markerCount: number;
 let violations: string[];
 let interruption: Interruption;
+/** 操作の前後を比べるための、テストの中の時計 */
+let clock: number;
+/** 最新の「その他の意見」を作り終えた時点（clock の値） */
+let otherGeneratedAt: number;
 let extractionResponse: unknown;
 /** 前提が空のまま通っていないかを見るための回数 */
 const seen = {
@@ -160,6 +171,7 @@ const seen = {
   interrupted: 0,
   compared: 0,
   derived: 0,
+  reactedToOther: 0,
 };
 
 const hiddenOpinions = () => opinions.filter(({ hidden }) => hidden);
@@ -184,6 +196,16 @@ const operate = async (action: "hide" | "restore", opinion: ModelOpinion) => {
   const changes = opinion.hidden !== (action === "hide");
   expect(res.status).toBe(changes ? 200 : 409);
   opinion.hidden = action === "hide";
+  if (changes && action === "hide") {
+    opinion.revisionAtHide = opinion.revision;
+  }
+  // 非公開の間に文が変わっていたら、戻す前に作った生成物は、作り直すまで見せない
+  if (changes && action === "restore") {
+    if (opinion.revisionAtHide !== opinion.revision) {
+      clock += 1;
+      opinion.staleAt = clock;
+    }
+  }
   if (action === "hide" && changes) checkDerived(opinion, res.body);
 };
 
@@ -193,7 +215,9 @@ const checkDerived = (
   { derivedOpinions }: { derivedOpinions: { _id: string }[] }
 ) => {
   const expected = opinions
-    .filter(({ hidden, derivedFrom }) => !hidden && derivedFrom === marker)
+    .filter(
+      ({ hidden, derivedFrom }) => !hidden && derivedFrom?.includes(marker)
+    )
     .map(({ id }) => id);
   // 抽出の途中に割り込んだときは、まだ opinions に無い意見が載ることがある
   const known = derivedOpinions
@@ -298,7 +322,11 @@ const findOpinion = async (type: OpinionType, statement: string) =>
     : await Solution.findOne({ themeId, statement }).orFail();
 
 /** 新しい意見を 1 件、会話から抽出する */
-const add = async (type: OpinionType, author: number, derivedFrom?: string) => {
+const add = async (
+  type: OpinionType,
+  author: number,
+  derivedFrom?: string[]
+) => {
   markerCount += 1;
   const opinion: ModelOpinion = {
     marker: `印${String(markerCount).padStart(3, "0")}`,
@@ -315,13 +343,20 @@ const add = async (type: OpinionType, author: number, derivedFrom?: string) => {
   opinions.push(opinion);
 };
 
-/** 意見か、それを材料にした「その他の意見」の要約に「私もそう思う」と反応する。反応する先が無ければ false */
+/**
+ * 意見か、それを材料にした「その他の意見」の要約に「私もそう思う」と反応する
+ *
+ * 仕様: 要約には、AI に渡した意見のどれかが非公開のとき、または、非公開の間に文が変わったまま元に戻してから
+ *       作り直していないとき、反応できない（AI は渡された意見をすべて読んで要約を書くため）。
+ * @returns 反応できたら、反応した先のもとになった意見の印。反応する先が無い・反応できないときは null
+ */
 const react = async (
   opinion: ModelOpinion,
   toOther: boolean,
   userId: string
-): Promise<boolean> => {
+): Promise<string[] | null> => {
   let origin = { type: opinion.type as string, id: opinion.id };
+  let sources = [opinion];
   if (toOther) {
     const version = await OtherOpinions.findOne({ themeId })
       .sort({ version: -1 })
@@ -329,15 +364,26 @@ const react = async (
     const group = version?.groups.find(({ problemIds, solutionIds = [] }) =>
       [...problemIds, ...solutionIds].some((id) => String(id) === opinion.id)
     );
-    if (!group) return false;
+    if (!version || !group) return null;
     origin = { type: "otherOpinion", id: String(group._id) };
+    const inputIds = [
+      ...(version.sourceProblemIds ?? []),
+      ...(version.sourceSolutionIds ?? []),
+    ].map(String);
+    sources = opinions.filter(({ id }) => inputIds.includes(id));
   }
+  const blocked = sources.some(
+    ({ hidden, staleAt = 0 }) =>
+      hidden || (toOther && staleAt > otherGeneratedAt)
+  );
   const status = await send({
     userId,
     origin: { ...origin, reaction: "agree" },
   });
-  expect(status).toBe(opinion.hidden ? 404 : 200);
-  return !opinion.hidden;
+  expect(status).toBe(blocked ? 404 : 200);
+  if (blocked) return null;
+  if (toOther) seen.reactedToOther += 1;
+  return sources.map(({ marker }) => marker);
 };
 
 const run = async (operation: Operation): Promise<void> => {
@@ -380,14 +426,15 @@ const run = async (operation: Operation): Promise<void> => {
     case "reactAndTalk": {
       const opinion = pick(opinions, operation.target);
       const { toOther, type } = operation;
-      if (await react(opinion, toOther, AUTHORS[RESPONDER])) {
-        await add(type, RESPONDER, opinion.marker);
-      }
+      const derivedFrom = await react(opinion, toOther, AUTHORS[RESPONDER]);
+      if (derivedFrom) await add(type, RESPONDER, derivedFrom);
       return;
     }
     case "generate": {
       if (operation.output === "other") {
         await generateOtherOpinions(themeId);
+        clock += 1;
+        otherGeneratedAt = clock;
         return;
       }
       const questionId = pick(questionIds, operation.question);
@@ -500,6 +547,15 @@ const runFinale = async () => {
       (opinion) => !opinion.hidden && (!toOther || !isLinked(opinion))
     );
     if (target < 0) continue;
+    // 要約は、材料に非公開の意見があると反応できないので、作り直してから反応する
+    if (toOther) {
+      await run({
+        kind: "generate",
+        output: "other",
+        question: 0,
+        interruption: null,
+      });
+    }
     await run({ kind: "reactAndTalk", target, toOther, type: "solution" });
     await run({ kind: "react", target, toOther });
     await run({ kind: "hide", target });
@@ -783,6 +839,8 @@ const reset = async () => {
   markerCount = 0;
   violations = [];
   interruption = null;
+  clock = 0;
+  otherGeneratedAt = 0;
   await addQuestion();
   for (const type of [
     "problem",
