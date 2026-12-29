@@ -154,7 +154,7 @@ const FeaturedQuestionsSection = ({
                                 </span>
                               </div>
                               <div className="flex items-center gap-1">
-                                <span>意見抽出数</span>
+                                <span>抽出意見数</span>
                                 <span className="font-bold text-base text-gray-900">
                                   {question.commentCount}
                                 </span>
