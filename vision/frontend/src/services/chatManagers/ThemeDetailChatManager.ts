@@ -58,10 +58,11 @@ export class ThemeDetailChatManager {
 
     this.initialHistoryLoad = this.loadChatHistory();
     this.initialHistoryLoad.then(() => {
+      if (this.isDisposed) return;
       if (this.threadId) {
         this.subscribeToExtraction();
       }
-      if (!this.isDisposed) options.onHistoryLoaded?.();
+      options.onHistoryLoaded?.();
     });
   }
 
@@ -192,6 +193,8 @@ export class ThemeDetailChatManager {
         this.themeId,
         this.threadId
       );
+      // 応答が届く前に破棄された場合は、表示もスレッドの購読もしない。戻す入力欄ももう無い
+      if (this.isDisposed) return true;
 
       if (result.isOk()) {
         const { response, threadId, referenceCitations } = result.value;
@@ -220,10 +223,10 @@ export class ThemeDetailChatManager {
         this.onNewMessage?.(errorMessage);
         console.error("Error sending message:", result.error);
       }
-      // 待っている間にページを離れたら、戻す入力欄はもう無い
-      return this.isDisposed || result.isOk() || !isSafeToResend(result.error);
+      return result.isOk() || !isSafeToResend(result.error);
     } catch (error) {
       console.error("Error in sendMessageToBackend:", error);
+      if (this.isDisposed) return true;
       const errorMessage = new SystemMessage(
         "メッセージの送信中にエラーが発生しました。"
       );
@@ -349,6 +352,8 @@ export class ThemeDetailChatManager {
       this.userId,
       this.themeId
     );
+    // 読み込み中にページを離れた場合は、履歴の表示も購読もしない
+    if (this.isDisposed) return;
 
     if (!result.isOk()) {
       console.error("Error loading chat history:", result.error);
