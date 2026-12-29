@@ -1,7 +1,8 @@
 /**
  * テーマの編集フォーム
  *
- * 「基本情報」（タイトル・説明・タグ）と「公開設定」（ステータス・取り下げた論点の表示）を区分に分けて表示し、
+ * 「基本情報」（タイトル・説明・タグ）、「参加者への約束と返事」（Issue #638）、
+ * 「公開設定」（ステータス・取り下げた論点の表示）を区分に分けて表示し、
  * 画面下に固定した保存バーの「更新」ボタンでまとめて保存する。保存に成功すると、テーマ一覧へ戻る。
  * 「AIで下書きを作る」で、入力中のタイトル・説明・タグ、参考資料、「参加者に聞きたいこと」から、
  * タイトル・説明・タグの下書きを作れる（issue #201, #241）。どのステータスのテーマでも使える。
@@ -49,6 +50,24 @@ const STATUS_DESCRIPTIONS: Record<ThemeStatus, string> = {
     "アーカイブ：完全に非公開の状態です。一般ユーザーからはアクセスできません",
 };
 
+/** 主催者が参加者に向けて書く 2 つの欄（Issue #638） */
+const HOST_MESSAGE_INPUTS = [
+  {
+    name: "resultUsage",
+    label: "結果の使い道",
+    help: "始める前に書きます。誰が受け止めるか、何に使うか、いつ返すか。「誰が」は、部署や役割でも構いません。",
+    placeholder:
+      "例: 出た意見は総務課が読み、来年度の会議の減らし方を決める材料にします。決めたことは、3月末までにこのページでお知らせします。\n例: お互いの考えの違いを知るための会です。この結果で何かを決めることはありません。",
+  },
+  {
+    name: "hostReply",
+    label: "主催者からの返事",
+    help: "終わった後に書きます。決めたこと、見送ったことと理由、まだ決めていないこと。",
+    placeholder:
+      "例: 定例会議を隔週にすると決めました。会議の録画は、保管の費用が合わず見送りました。朝会の扱いは、まだ決めていません。",
+  },
+] as const;
+
 interface FormSectionProps {
   /** 区分の見出し */
   title: string;
@@ -95,6 +114,8 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
   const [formData, setFormData] = useState<UpdateThemePayload>({
     title: "",
     description: "",
+    resultUsage: "",
+    hostReply: "",
     status: "draft",
     tags: [],
     embeddingModel: undefined,
@@ -111,6 +132,8 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
     setFormData({
       title: theme.title,
       description: theme.description || "",
+      resultUsage: theme.resultUsage || "",
+      hostReply: theme.hostReply || "",
       status: theme.status || "draft",
       tags: theme.tags || [],
       embeddingModel: theme.embeddingModel,
@@ -339,6 +362,48 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
         </FormSection>
 
         <FormSection
+          title="参加者への約束と返事"
+          description="どちらも省略できます。書いた文は、更新日と一緒に、テーマと論点のページに出ます。AI には渡しません。「公開中」「終了」のときも直せます。"
+        >
+          <div className="space-y-4">
+            {HOST_MESSAGE_INPUTS.map(({ name, label, help, placeholder }) => (
+              <div key={name}>
+                <label
+                  htmlFor={name}
+                  className="block text-foreground font-medium mb-2"
+                >
+                  {label}
+                </label>
+                <p
+                  id={`${name}-help`}
+                  className="text-muted-foreground text-sm mb-2"
+                >
+                  {help}
+                </p>
+                <textarea
+                  id={name}
+                  name={name}
+                  aria-describedby={`${name}-help`}
+                  value={formData[name]}
+                  onChange={handleChange}
+                  placeholder={placeholder}
+                  className="w-full px-3 py-2 border border-input rounded focus:outline-none focus:ring-2 focus:ring-ring"
+                  rows={4}
+                />
+                {/* 書き出したテーマを取り込んで使い回すと、前の会の返事も付いてくる */}
+                {name === "hostReply" &&
+                  savedStatus === "draft" &&
+                  formData.hostReply && (
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      下書きのテーマに、返事が入っています。別の会に使い回すときは、公開する前に消してください。
+                    </p>
+                  )}
+              </div>
+            ))}
+          </div>
+        </FormSection>
+
+        <FormSection
           title="公開設定"
           description="ステータスを変えると、保存した時点で参加者からの見え方が変わります。"
         >
@@ -409,7 +474,7 @@ const ThemeForm: FC<ThemeFormProps> = ({ theme, afterSections }) => {
       {/* 保存バー。区分が縦に長くても押せるよう、画面下に固定する */}
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background py-3">
         <p className="mr-auto text-sm text-muted-foreground">
-          「更新」で保存されるのは、基本情報と公開設定です。
+          「更新」で保存されるのは、基本情報、参加者への約束と返事、公開設定です。
         </p>
         <Button
           type="button"

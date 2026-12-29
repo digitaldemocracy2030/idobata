@@ -243,6 +243,28 @@ describe("ThemeDetailTemplate の寄せられた意見", () => {
     );
   });
 
+  it("結果の使い道を、テーマの説明の後、参考資料と寄せられた意見より前に出すこと（Issue #638）", async () => {
+    await renderTemplate({
+      theme: {
+        _id: "650000000000000000000001",
+        title: "お菓子の好み",
+        description: "好きなお菓子を教えてください。",
+        status: "active",
+        resultUsage: "売店の担当が、仕入れを決める材料にします。",
+      },
+    });
+
+    const text = container.textContent ?? "";
+    const positions = [
+      "好きなお菓子を教えてください。",
+      "売店の担当が、仕入れを決める材料にします。",
+      "参考資料のセクション",
+      "寄せられた意見",
+    ].map((part) => text.indexOf(part));
+    expect(positions).not.toContain(-1);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
   it("テーマの参考資料のセクションを、テーマIDを渡してテーマカードの直後に置くこと（issue #200）", async () => {
     await renderTemplate({});
 

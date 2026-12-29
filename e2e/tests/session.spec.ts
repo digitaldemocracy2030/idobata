@@ -18,6 +18,8 @@ test.describe.configure({ mode: "serial" });
 
 const ADMIN = { email: "admin@example.org", password: "E2e-password-1" };
 const THEME = "市民バスのこれから";
+const RESULT_USAGE = "交通課が読み、来年度のダイヤを決める材料にします。";
+const HOST_REPLY = "土曜の最終便を 1 時間遅くすると決めました。";
 const OPINIONS = {
   hanako: ["朝のバスが混んで乗れない", "夜の最終便が早すぎる"],
   taro: ["停留所に屋根がない", "駐輪場が狭い（論点の外）"],
@@ -132,6 +134,7 @@ test("テーマを作り、参考資料を付けて公開する", async () => {
   await admin
     .getByLabel("説明", { exact: true })
     .fill("バスの困りごとを話し合います。");
+  await admin.getByLabel("結果の使い道").fill(RESULT_USAGE);
   await admin.getByLabel("追加する資料").setInputFiles({
     name: "運行計画.txt",
     mimeType: "text/plain",
@@ -159,6 +162,7 @@ test("参加者がテーマを開いて AI と話すと、意見が抜き出さ�
   await hanako.getByText(THEME).first().click();
   await expect(hanako).toHaveURL(themeUrl);
   await expect(hanako.getByText("運行計画.txt")).toBeVisible();
+  await expect(hanako.getByText(RESULT_USAGE)).toBeVisible();
   for (const opinion of OPINIONS.hanako) await talk(hanako, opinion);
   // 抜き出されたことは、Socket.IO でその場に知らされる
   await expect(hanako.getByText(/を登録しました/).first()).toBeVisible();
@@ -335,6 +339,16 @@ test("終了すると、新しい会話はできず、内容は読める", async
   ).toBeVisible();
   await expect(hanako.getByLabel("AIへのメッセージ")).toHaveCount(0);
   await expect(hanako.getByText("重要論点（2件）")).toBeVisible();
+});
+
+test("終了した後に、主催者が返事を載せられる", async () => {
+  await openThemeEdit();
+  await admin.getByLabel("主催者からの返事").fill(HOST_REPLY);
+  await admin.getByRole("button", { name: "更新", exact: true }).click();
+  await expect(admin).toHaveURL(`${ADMIN_URL}/themes`);
+  await hanako.goto(themeUrl);
+  await expect(hanako.getByText(HOST_REPLY)).toBeVisible();
+  await expect(hanako.getByText(RESULT_USAGE)).toBeVisible();
 });
 
 test("どのページも、画面の例外と API の 5xx なしに開く", async () => {

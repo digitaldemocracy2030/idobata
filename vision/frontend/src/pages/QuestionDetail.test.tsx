@@ -63,7 +63,13 @@ vi.mock("../hooks/useQuestionDetail", () => ({
 }));
 vi.mock("../hooks/useThemeDetail", () => ({
   useThemeDetail: () => ({
-    themeDetail: { theme: { title: "定例会議の在り方", status: "active" } },
+    themeDetail: {
+      theme: {
+        title: "定例会議の在り方",
+        status: "active",
+        resultUsage: "総務課が、会議の減らし方を決める材料にします。",
+      },
+    },
   }),
 }));
 vi.mock("../contexts/AuthContext", () => ({
@@ -258,6 +264,15 @@ describe("QuestionDetail のほかの人の意見", () => {
     });
 
     expect(container.textContent).not.toContain("社内チャットの通知が多すぎる");
+  });
+
+  it("論点に直接来た参加者も、テーマの「結果の使い道」を読めること（Issue #638）", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+
+    expect(container.textContent).toContain(
+      "総務課が、会議の減らし方を決める材料にします。"
+    );
   });
 
   it("詳細を取り直して紐付いた課題が増えたら、更新しなくても表示されること", () => {

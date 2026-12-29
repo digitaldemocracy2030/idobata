@@ -24,11 +24,16 @@ import {
 } from "../constants/questionGenerationMethods.js";
 import { THEME_STATUSES } from "../constants/themeStatuses.js";
 import type { IPipelineStageConfig, ITheme } from "../types/index.js";
+import { HOST_MESSAGE_FIELDS, type HostMessageField } from "./hostMessages.js";
 
 /** 検証済みのテーマ入力。各フィールドは送られた場合だけ存在する */
 interface ThemeInput {
   title?: string;
   description?: string;
+  /** 結果の使い道（Issue #638） */
+  resultUsage?: string;
+  /** 主催者からの返事（Issue #638） */
+  hostReply?: string;
   status?: ITheme["status"];
   customPrompt?: string;
   tags?: string[];
@@ -145,7 +150,7 @@ const parsePipelineConfig = (
  */
 const assignStringField = (
   input: ThemeInput,
-  key: "title" | "description" | "customPrompt",
+  key: "title" | "description" | "customPrompt" | HostMessageField,
   value: unknown
 ): string | undefined => {
   if (value === undefined) {
@@ -174,7 +179,12 @@ export const parseThemeInput = (body: unknown): Result<ThemeInput, string> => {
 
   const input: ThemeInput = {};
 
-  for (const key of ["title", "description", "customPrompt"] as const) {
+  for (const key of [
+    "title",
+    "description",
+    "customPrompt",
+    ...HOST_MESSAGE_FIELDS,
+  ] as const) {
     const error = assignStringField(input, key, body[key]);
     if (error !== undefined) {
       return err(error);

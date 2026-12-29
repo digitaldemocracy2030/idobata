@@ -39,6 +39,7 @@ import {
   isThemeDocumentFileType,
   parseThemeDocumentSourceGuide,
 } from "../constants/themeDocuments.js";
+import { HOST_MESSAGE_FIELDS } from "../utils/hostMessages.js";
 import type { OpinionOriginType, OpinionReaction } from "./index.js";
 
 /** サポートされているエクスポートバージョン一覧 */
@@ -53,6 +54,14 @@ export type ExportVersion = (typeof SUPPORTED_EXPORT_VERSIONS)[number];
 export interface ExportTheme {
   title: string;
   description?: string | null;
+  /**
+   * 結果の使い道と主催者からの返事、それぞれの更新日（Issue #638）。
+   * 注意: この項目より前に書き出したファイルには無い。この項目を知らない版に取り込むと、2 つの文は落ちる
+   */
+  resultUsage?: string | null;
+  resultUsageUpdatedAt?: string | null;
+  hostReply?: string | null;
+  hostReplyUpdatedAt?: string | null;
   /** エクスポート元のステータス（インポート時は常に draft に変換される） */
   status: "draft" | "active" | "closed" | "archived";
   tags: string[];
@@ -736,6 +745,27 @@ export function validateExportData(
         `theme.questionGenerationMethod が不正です（${QUESTION_GENERATION_METHODS.join("・")} のいずれか）`
       )
     );
+  }
+
+  // 主催者の文（Issue #638）は参加者にそのまま見せるため、型を検証する。無い・null は空の欄として受け付ける
+  for (const field of HOST_MESSAGE_FIELDS) {
+    const text = theme[field] ?? null;
+    const updatedAt = theme[`${field}UpdatedAt`] ?? null;
+    if (text !== null && typeof text !== "string") {
+      return err(
+        new ExportValidationError(`theme.${field} は文字列で指定してください`)
+      );
+    }
+    if (
+      updatedAt !== null &&
+      (typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt)))
+    ) {
+      return err(
+        new ExportValidationError(
+          `theme.${field}UpdatedAt が日時ではありません`
+        )
+      );
+    }
   }
 
   // 重要論点の状態は DB の enum に入るため、取り込みで書き込みを始める前にここで検証する

@@ -77,6 +77,52 @@ describe("ThemeForm の編集", () => {
   });
 });
 
+describe("ThemeForm の参加者への約束と返事（Issue #638）", () => {
+  test.each(["draft", "active", "closed"] as const)(
+    "%s のテーマで、保存済みの使い道を表示し、返事を書いて保存できる",
+    async (status) => {
+      const user = userEvent.setup();
+      vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+      renderForm({
+        theme: { ...draftTheme, status, resultUsage: "総務課が読みます。" },
+      });
+
+      expect(screen.getByLabelText("結果の使い道")).toHaveValue(
+        "総務課が読みます。"
+      );
+      await user.type(
+        screen.getByLabelText("主催者からの返事"),
+        "会議を隔週にします。"
+      );
+      await user.click(screen.getByRole("button", { name: "更新" }));
+
+      expect(apiClient.updateTheme).toHaveBeenCalledWith(
+        draftTheme._id,
+        expect.objectContaining({
+          resultUsage: "総務課が読みます。",
+          hostReply: "会議を隔週にします。",
+        })
+      );
+    }
+  );
+});
+
+describe("ThemeForm の、取り込んだテーマに残る返事（Issue #638）", () => {
+  test.each([
+    ["draft", "前の会の返事です。", true],
+    ["draft", "", false],
+    ["closed", "この会の返事です。", false],
+  ] as const)(
+    "%s のテーマで返事が「%s」のとき、消し忘れの注意を出すか: %s",
+    (status, hostReply, expected) => {
+      renderForm({ theme: { ...draftTheme, status, hostReply } });
+      expect(screen.queryAllByText(/別の会に使い回すとき/)).toHaveLength(
+        expected ? 1 : 0
+      );
+    }
+  );
+});
+
 describe("ThemeForm のステータス", () => {
   test.each([
     ["draft", ["下書き（現在）", "公開中"]],

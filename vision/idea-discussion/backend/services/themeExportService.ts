@@ -704,6 +704,10 @@ export async function buildExportData(
       theme: {
         title: theme.title,
         description: theme.description ?? null,
+        resultUsage: theme.resultUsage ?? null,
+        resultUsageUpdatedAt: theme.resultUsageUpdatedAt?.toISOString() ?? null,
+        hostReply: theme.hostReply ?? null,
+        hostReplyUpdatedAt: theme.hostReplyUpdatedAt?.toISOString() ?? null,
         status: theme.status,
         tags: theme.tags,
         customPrompt: theme.customPrompt ?? null,

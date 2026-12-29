@@ -81,6 +81,10 @@ export interface Theme {
   _id: string;
   title: string;
   description?: string;
+  /** 結果の使い道（Issue #638）。参加者に見せる。AI には渡さない */
+  resultUsage?: string;
+  /** 主催者からの返事（Issue #638）。参加者に見せる。AI には渡さない */
+  hostReply?: string;
   /** テーマのライフサイクルステータス。draft: 準備中、active: 公開中、closed: 終了、archived: 非公開 */
   status: ThemeStatus;
   customPrompt?: string;
@@ -197,6 +201,10 @@ export type QuestionGenerationMethod = "llm" | "clustering";
 export interface UpdateThemePayload {
   title?: string;
   description?: string;
+  /** 結果の使い道（Issue #638）。どのステータスでも変更できる */
+  resultUsage?: string;
+  /** 主催者からの返事（Issue #638）。どのステータスでも変更できる */
+  hostReply?: string;
   /** テーマのライフサイクルステータス。許可される遷移は ThemeStatus を参照 */
   status?: ThemeStatus;
   customPrompt?: string;
