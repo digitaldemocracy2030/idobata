@@ -73,8 +73,8 @@ LLM の API キーは、もともと `.env` には書きません。1Password �
 
 ## 注意
 
-- **`docker compose up` には、毎回 `op run` を付けてください。** 忘れると、`The "JWT_SECRET" variable is not set` という警告が出て、値が空のままコンテナが作り直されます。ログインや API キーの読み出しが失敗するので、`op run` を付けて起動し直してください。データは消えません。
-- `op://…` は、`.env` ではなく `op.env` に書いてください。`.env` に書いて `op run` を忘れると、`op://…` という文字そのものが `JWT_SECRET` になり、ログインのトークンを偽造されるおそれがあります。
+- **`docker compose up` には、毎回 `op run` を付けてください。** 忘れると、`The "JWT_SECRET" variable is not set` という警告が出て、値が空のままコンテナが作り直され、backend が起動しません。`op run` を付けて起動し直してください。データは消えません。
+- `op://…` は、`.env` ではなく `op.env` に書いてください。`.env` に書いて `op run` を忘れると、`op://…` という文字そのものが `JWT_SECRET` になります。推測できる値なので、backend は起動しません。
 - 値は、動いているコンテナの環境変数には入ります。サーバーで Docker を操作できる人は、`docker inspect` で読めます。
 
 ## モデルの比較のスクリプト

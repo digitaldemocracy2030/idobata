@@ -26,7 +26,12 @@ import {
   LEGACY_THEME_SLUG_INDEX_NAME,
   dropLegacyThemeSlugIndex,
 } from "./utils/dropLegacyThemeSlugIndex.js";
+import { parseJwtSecret } from "./utils/jwtSecret.js";
 import { migrateLegacyThemeStatus } from "./utils/migrateLegacyThemeStatus.js";
+
+// JWT_SECRET が空・例の値・1Password の参照（op://…）のままなら、ここで止める（Fail-Fast）。
+// 公開されている値を鍵にして動くと、管理者のトークンを誰でも作れる
+parseJwtSecret(process.env.JWT_SECRET);
 
 // --- Database Connection ---
 const mongoUri = process.env.MONGODB_URI;

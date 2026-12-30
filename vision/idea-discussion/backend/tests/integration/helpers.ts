@@ -13,7 +13,7 @@ import { listenOnLoopback, request } from "../helpers/loopbackServer.js";
 
 /** 管理者の作成とログインに要る環境変数。app.ts を読み込む前に設定する */
 export const TEST_ENV = {
-  JWT_SECRET: "integration-test-jwt-secret",
+  JWT_SECRET: "integration-test-jwt-secret-0123456789abcdef",
   JWT_EXPIRES_IN: "1h",
   ADMIN_BOOTSTRAP_TOKEN: "integration-test-bootstrap-token",
   PASSWORD_PEPPER: "integration-test-pepper",
