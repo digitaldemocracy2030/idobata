@@ -7,10 +7,14 @@
 
 import jwt from "jsonwebtoken";
 import type { IAdminUser } from "../../types/index.js";
+import { parseJwtSecret } from "../../utils/jwtSecret.js";
 import AuthProviderInterface, {
   type AuthCredentials,
 } from "./authProviderInterface.js";
 import LocalAuthProvider from "./localAuthProvider.js";
+
+/** MongoDB の ObjectId を 16 進数で書いた文字列 */
+const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
 /** JWT ペイロードの型 */
 interface JwtPayload {
@@ -54,8 +58,7 @@ class AuthService {
   }
 
   generateToken(user: IAdminUser): string {
-    const secret = process.env.JWT_SECRET;
-    if (!secret) throw new Error("JWT_SECRET が設定されていません");
+    const secret = parseJwtSecret(process.env.JWT_SECRET);
     const expiresIn = (process.env.JWT_EXPIRES_IN ??
       "7d") as jwt.SignOptions["expiresIn"];
     return jwt.sign(
@@ -69,10 +72,20 @@ class AuthService {
   }
 
   verifyToken(token: string): JwtPayload {
-    const secret = process.env.JWT_SECRET;
-    if (!secret) throw new Error("JWT_SECRET が設定されていません");
+    const secret = parseJwtSecret(process.env.JWT_SECRET);
     try {
-      return jwt.verify(token, secret) as JwtPayload;
+      // 署名の方式は、generateToken が使う HS256 だけを受け付ける
+      const payload = jwt.verify(token, secret, { algorithms: ["HS256"] });
+      // id は、ユーザーを DB から引く条件にそのまま使われる。文字列の ObjectId だけを受け付ける
+      // （オブジェクトを通すと、{ $ne: null } のような条件で、ID を知らないユーザーに当たる）
+      if (
+        typeof payload !== "object" ||
+        typeof payload.id !== "string" ||
+        !OBJECT_ID_PATTERN.test(payload.id)
+      ) {
+        throw new Error("id が ObjectId の文字列ではありません");
+      }
+      return payload as JwtPayload;
     } catch {
       throw new Error("無効なトークンです");
     }

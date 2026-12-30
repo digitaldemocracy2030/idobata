@@ -12,7 +12,7 @@ services:
     environment: &env
       # テスト専用の値。使い捨ての環境でしか使わない
       SYSTEM_CONFIG_ENCRYPTION_KEY: ZTJlLXRlc3Qtb25seS1rZXktMzItYnl0ZXMtbG9uZyE=
-      JWT_SECRET: e2e-test-only-jwt-secret
+      JWT_SECRET: e2e-test-only-jwt-secret-0123456789abcdef
       JWT_EXPIRES_IN: 1d
       ADMIN_BOOTSTRAP_TOKEN: e2e-bootstrap-token
       PYTHON_SERVICE_API_KEY: e2e-python-service-key
