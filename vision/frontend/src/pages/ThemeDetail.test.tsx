@@ -131,7 +131,6 @@ vi.mock("../components/theme/ThemeDetailTemplate", () => ({
   },
 }));
 
-import { MockProvider } from "../contexts/MockContext";
 import { OPINIONS_CHANGED_REFETCH_DELAY_MS } from "../lib/coalesceCalls";
 import ThemeDetail from "./ThemeDetail";
 
@@ -158,11 +157,9 @@ describe("ThemeDetail の寄せられた意見", () => {
     act(() => {
       root.render(
         <MemoryRouter initialEntries={["/themes/650000000000000000000001"]}>
-          <MockProvider>
-            <Routes>
-              <Route path="/themes/:themeId" element={<ThemeDetail />} />
-            </Routes>
-          </MockProvider>
+          <Routes>
+            <Route path="/themes/:themeId" element={<ThemeDetail />} />
+          </Routes>
         </MemoryRouter>
       );
     });

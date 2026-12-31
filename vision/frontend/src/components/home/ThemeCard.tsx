@@ -1,5 +1,5 @@
 import { ArrowRight, HelpCircle, MessageSquare } from "lucide-react";
-import { Link } from "../../contexts/MockContext";
+import { Link } from "react-router-dom";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardFooter, CardTitle } from "../ui/card";
 

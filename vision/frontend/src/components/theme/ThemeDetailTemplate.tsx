@@ -44,7 +44,7 @@ interface ThemeDetailTemplateProps {
   /** 重要論点に拾われなかった意見の要約のグループ（issue #147）。0件のときはセクションを表示しない */
   otherOpinionGroups?: OtherOpinionGroup[];
   keyQuestions: {
-    id: number | string;
+    id: string;
     question: string;
     tagLine?: string;
     tags?: string[];
@@ -54,12 +54,12 @@ interface ThemeDetailTemplateProps {
   }[];
   /** isMine が true の意見は参加者自身の意見で、「私もそう思う」等の代わりに「この意見を直す・足す」を出す（issue #177, #186） */
   issues: {
-    id: number | string;
+    id: string;
     text: string;
     isMine?: boolean;
   }[];
   solutions: {
-    id: number | string;
+    id: string;
     text: string;
     isMine?: boolean;
   }[];
@@ -141,10 +141,10 @@ const ThemeDetailTemplate = forwardRef<
      * スマートフォン幅ではチャットが閉じているため、始まった対話を見せるために開く
      */
     const createReactHandler = onReactToOpinion
-      ? (type: OpinionOrigin["type"], id: number | string, text: string) =>
+      ? (type: OpinionOrigin["type"], id: string, text: string) =>
           (reaction: OpinionReaction) => {
             chatRef.current?.open();
-            onReactToOpinion({ type, id: String(id), reaction }, text);
+            onReactToOpinion({ type, id, reaction }, text);
           }
       : undefined;
 
@@ -256,7 +256,7 @@ const ThemeDetailTemplate = forwardRef<
                   issueCount={question.issueCount}
                   solutionCount={question.solutionCount}
                   themeId={theme._id}
-                  qid={question.id.toString()}
+                  qid={question.id}
                 />
               ))}
             </div>

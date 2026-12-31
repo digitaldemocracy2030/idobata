@@ -158,7 +158,6 @@ vi.mock("../components/question/ThemePromptSection", () => ({
   },
 }));
 
-import { MockProvider } from "../contexts/MockContext";
 import QuestionDetail from "./QuestionDetail";
 
 const THEME_ID = "650000000000000000000001";
@@ -184,7 +183,7 @@ function buildDetail(problemStatements: string[]): QuestionDetailResponse {
 }
 
 /**
- * 重要論点のページの要素ツリーを作る（ルーターとモックモードの文脈を含む）
+ * 重要論点のページの要素ツリーを作る（ルーターの文脈を含む）
  *
  * @param state ページ遷移の状態（コメント画面から移動してきた場合の指示など）
  */
@@ -195,14 +194,12 @@ function buildPageTree(state?: unknown) {
         { pathname: `/themes/${THEME_ID}/questions/${QUESTION_ID}`, state },
       ]}
     >
-      <MockProvider>
-        <Routes>
-          <Route
-            path="/themes/:themeId/questions/:qId"
-            element={<QuestionDetail />}
-          />
-        </Routes>
-      </MockProvider>
+      <Routes>
+        <Route
+          path="/themes/:themeId/questions/:qId"
+          element={<QuestionDetail />}
+        />
+      </Routes>
     </MemoryRouter>
   );
 }

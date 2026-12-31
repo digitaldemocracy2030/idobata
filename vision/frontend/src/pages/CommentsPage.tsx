@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import BreadcrumbView from "../components/common/BreadcrumbView";
 import OpinionCard from "../components/question/OpinionCard";
 import { Button } from "../components/ui/button";
-import { useMock, useNavigate } from "../contexts/MockContext";
 import { useQuestionDetail } from "../hooks/useQuestionDetail";
 import { useThemeDetail } from "../hooks/useThemeDetail";
 import type {
@@ -14,7 +13,6 @@ import { REDACTED_QUESTION_TEXT } from "../lib/questionWithdrawal";
 
 const CommentsPage = () => {
   const { themeId, qId } = useParams<{ themeId: string; qId: string }>();
-  const { isMockMode } = useMock();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<"issues" | "solutions">("issues");
 
@@ -37,84 +35,17 @@ const CommentsPage = () => {
     });
   };
 
-  const {
-    questionDetail: fetchedQuestionDetail,
-    isLoading,
-    error,
-  } = useQuestionDetail(themeId || "", qId || "");
-  const { themeDetail: fetchedThemeDetail } = useThemeDetail(themeId || "");
-  const questionDetail = isMockMode ? null : fetchedQuestionDetail;
-  const themeDetail = isMockMode ? null : fetchedThemeDetail;
+  const { questionDetail, isLoading, error } = useQuestionDetail(
+    themeId || "",
+    qId || ""
+  );
+  const { themeDetail } = useThemeDetail(themeId || "");
   // 終了したテーマでは対話を始められないため、反応ボタンを押せなくする（論点ページと同じ判定）
   const isCommentDisabled = themeDetail?.theme?.status === "closed";
   // 取り下げた論点では新しい会話を受け付けないため、反応ボタンを出さない（論点ページと同じ扱い。Issue #593）
   const isWithdrawn = questionDetail?.question?.status === "withdrawn";
-  const mockQuestionData = {
-    question: {
-      _id: qId,
-      questionText:
-        "どうすれば若者が安心してキャリアを築ける社会を実現できるか？",
-      themeId: themeId,
-      voteCount: 42,
-    },
-    relatedProblems: [
-      {
-        _id: "p1",
-        statement: "新卒一括採用の仕組みが、若者のキャリア選択の幅を狭めている",
-        relevanceScore: 0.95,
-      },
-      {
-        _id: "p2",
-        statement: "大学教育と実社会で求められるスキルにギャップがある",
-        relevanceScore: 0.87,
-      },
-      {
-        _id: "p3",
-        statement: "若者の非正規雇用が増加し、将来設計が立てにくい",
-        relevanceScore: 0.82,
-      },
-      {
-        _id: "p4",
-        statement:
-          "キャリア教育が不十分で、自分に合った仕事を見つけられない若者が多い",
-        relevanceScore: 0.78,
-      },
-      {
-        _id: "p5",
-        statement: "地方の若者は都市部に比べて就職機会が限られている",
-        relevanceScore: 0.75,
-      },
-    ],
-    relatedSolutions: [
-      {
-        _id: "s1",
-        statement: "インターンシップ制度の拡充と単位認定の推進",
-        relevanceScore: 0.92,
-      },
-      {
-        _id: "s2",
-        statement: "職業体験プログラムを中高生から段階的に導入する",
-        relevanceScore: 0.88,
-      },
-      {
-        _id: "s3",
-        statement: "若者向けのキャリアカウンセリングサービスの無料提供",
-        relevanceScore: 0.84,
-      },
-      {
-        _id: "s4",
-        statement: "リモートワークの推進による地方在住若者の就業機会拡大",
-        relevanceScore: 0.79,
-      },
-      {
-        _id: "s5",
-        statement: "若者の起業支援と失敗しても再チャレンジできる制度の整備",
-        relevanceScore: 0.76,
-      },
-    ],
-  };
 
-  if (!isMockMode && isLoading) {
+  if (isLoading) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="text-center py-8">
@@ -124,7 +55,7 @@ const CommentsPage = () => {
     );
   }
 
-  if (!isMockMode && error) {
+  if (error) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
@@ -134,10 +65,7 @@ const CommentsPage = () => {
     );
   }
 
-  if (isMockMode || questionDetail) {
-    const currentQuestionDetail = isMockMode
-      ? mockQuestionData
-      : questionDetail;
+  if (questionDetail) {
     const breadcrumbItems = [
       { label: "テーマ一覧", href: "/themes" },
       {
@@ -145,8 +73,7 @@ const CommentsPage = () => {
         href: `/themes/${themeId}`,
       },
       {
-        label:
-          currentQuestionDetail.question.questionText ?? REDACTED_QUESTION_TEXT,
+        label: questionDetail.question.questionText ?? REDACTED_QUESTION_TEXT,
         href: `/themes/${themeId}/questions/${qId}`,
       },
       {
@@ -170,33 +97,9 @@ const CommentsPage = () => {
       isMine: s.isMine === true,
     });
 
-    const createRepeatedData = (items, mapFn) =>
-      Array(3)
-        .fill(null)
-        .flatMap((_, repeatIndex) =>
-          items.map((item) => ({
-            ...mapFn(item),
-            id: `${mapFn(item).id}_${repeatIndex}`, // Ensure unique IDs
-          }))
-        );
-
-    const issuesData = isMockMode
-      ? createRepeatedData(
-          currentQuestionDetail.relatedProblems,
-          mapProblemToOpinion
-        )
-      : currentQuestionDetail.relatedProblems.map(mapProblemToOpinion);
-
-    const solutionsData = isMockMode
-      ? createRepeatedData(
-          currentQuestionDetail.relatedSolutions,
-          mapSolutionToOpinion
-        )
-      : currentQuestionDetail.relatedSolutions.map(mapSolutionToOpinion);
-
     const opinions = {
-      issues: issuesData,
-      solutions: solutionsData,
+      issues: questionDetail.relatedProblems.map(mapProblemToOpinion),
+      solutions: questionDetail.relatedSolutions.map(mapSolutionToOpinion),
     };
 
     return (
