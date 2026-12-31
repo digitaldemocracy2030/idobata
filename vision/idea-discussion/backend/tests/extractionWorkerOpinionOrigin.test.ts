@@ -43,6 +43,10 @@ vi.mock("../models/Problem.js", () => ({
 vi.mock("../models/Solution.js", () => ({
   default: mockModel(created.solutions),
 }));
+// 抽出した意見を保存した後も、テーマは削除されずに残っている
+vi.mock("../models/Theme.js", () => ({
+  default: { exists: vi.fn(async (filter: { _id: unknown }) => filter) },
+}));
 vi.mock("../services/llmService.js", () => ({ callLLM: vi.fn() }));
 vi.mock("../services/pipelineConfigService.js", () => ({
   resolveStageConfig: vi.fn(),

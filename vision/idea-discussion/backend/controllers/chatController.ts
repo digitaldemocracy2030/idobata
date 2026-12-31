@@ -744,6 +744,14 @@ const handleNewMessageByTheme = async (req: Request, res: Response) => {
     chatThread = await saveThreadOrMergeIntoExisting(chatThread);
     console.log(`Saved chat thread for userId: ${userId} in theme: ${themeId}`);
 
+    // LLM の応答を待つ間に、管理者がテーマを削除していることがある。そのまま残すと、削除したテーマの
+    // 会話が DB に残る。テーマの削除は、テーマ本体を消した後にもう一度会話を消すので
+    // （services/themeDeletionService.ts）、ここではテーマ本体が無くなった後に保存した会話を消す
+    if ((await Theme.findById(themeId).select("_id").lean()) === null) {
+      await ChatThread.deleteOne({ _id: chatThread._id });
+      return res.status(404).json({ error: "Theme not found" });
+    }
+
     // --- Trigger asynchronous extraction ---
     setTimeout(() => {
       const job = {

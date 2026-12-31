@@ -12,8 +12,15 @@
  * 削除しないもの: 設定変更の監査ログ（PipelineConfigChangeLog・ThemeDocumentChangeLog。参加者のデータではないため）、
  *                 python-service（ChromaDB）の埋め込みベクトル（本文を含まず、削除APIがないため）、
  *                 ユーザー（表示名。テーマをまたいで使われるため）。
- * 注意: 関連データを先に消し、テーマ本体は最後に消す。途中で失敗した場合はテーマが残るため、
+ * 注意: 関連データを先に消してから、テーマ本体を消す。そこまでの途中で失敗した場合はテーマが残るため、
  *       管理者が削除を再実行すれば残りを削除しきれる（各削除は何度実行しても同じ結果になる）。
+ *       削除の間にも、LLM の応答を待っていた処理が、このテーマのデータを保存することがある。
+ *       テーマ本体を消すまでに保存されたものは、テーマ本体を消した後の 2 回目の削除で消す。
+ *       2 回目の削除が失敗した場合は、テーマ本体がもう無いので、再実行では消せない
+ *       （例外を送出するので、API は 500 を返す。残るのは、削除の間に保存されたデータだけ）。
+ *       テーマ本体を消した後に保存されるものは、保存する側が、テーマが残っているかを確かめて消す。
+ *       確かめているのは、抽出（workers/extractionWorker.ts の saveAndLinkItem）と、チャットの会話の保存
+ *       （controllers/chatController.ts）。論点の生成・その他の意見・レポート類の生成は、確かめていない。
  */
 
 import ChatThread from "../models/ChatThread.js";
@@ -33,23 +40,38 @@ import Solution from "../models/Solution.js";
 import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
 
-/**
- * テーマと、そのテーマに属するすべての参加者データを削除する
- *
- * @param themeId 削除するテーマのID（呼び出し側で ObjectId 形式であることを検証済みであること）
- * @throws いずれかの削除に失敗した場合は、その例外をそのまま送出する（テーマ本体は残る）
- */
-export const deleteThemeWithRelatedData = async (
-  themeId: string
-): Promise<void> => {
-  // 削除前に、テーマ単位でないデータを探すためのIDを集める
+/** テーマ単位でないデータ（論点にひもづくデータ・いいね）を探すのに使う ID を集める */
+const collectRelatedIds = async (themeId: string) => {
   const [questionIds, problemIds, solutionIds] = await Promise.all([
     SharpQuestion.distinct("_id", { themeId }),
     Problem.distinct("_id", { themeId }),
     Solution.distinct("_id", { themeId }),
   ]);
+  return { questionIds, problemIds, solutionIds };
+};
 
-  const byQuestion = { questionId: { $in: questionIds } };
+type RelatedIds = Awaited<ReturnType<typeof collectRelatedIds>>;
+
+/**
+ * テーマの関連データ（テーマ本体以外）を削除する
+ *
+ * @param earlierIds 前の回の削除で集めた ID。その論点・課題・解決策はもう無いが、前の回の後に保存された、
+ *                   論点にひもづくデータ（リンク・レポート類）やいいねを探すのに使う
+ * @returns 今回までに集めた ID
+ */
+const deleteRelatedData = async (
+  themeId: string,
+  earlierIds?: RelatedIds
+): Promise<RelatedIds> => {
+  // 削除前に、テーマ単位でないデータを探すためのIDを集める
+  const found = await collectRelatedIds(themeId);
+  const ids: RelatedIds = {
+    questionIds: [...(earlierIds?.questionIds ?? []), ...found.questionIds],
+    problemIds: [...(earlierIds?.problemIds ?? []), ...found.problemIds],
+    solutionIds: [...(earlierIds?.solutionIds ?? []), ...found.solutionIds],
+  };
+
+  const byQuestion = { questionId: { $in: ids.questionIds } };
   await Promise.all([
     QuestionLink.deleteMany(byQuestion),
     PolicyDraft.deleteMany(byQuestion),
@@ -58,7 +80,9 @@ export const deleteThemeWithRelatedData = async (
     QuestionVisualReport.deleteMany(byQuestion),
     ReportExample.deleteMany(byQuestion),
     Like.deleteMany({
-      targetId: { $in: [...problemIds, ...solutionIds, ...questionIds] },
+      targetId: {
+        $in: [...ids.problemIds, ...ids.solutionIds, ...ids.questionIds],
+      },
     }),
   ]);
 
@@ -73,6 +97,23 @@ export const deleteThemeWithRelatedData = async (
     ThemeDocument.deleteMany(byTheme),
     QuestionClusterMap.deleteMany(byTheme),
   ]);
+  return ids;
+};
+
+/**
+ * テーマと、そのテーマに属するすべての参加者データを削除する
+ *
+ * @param themeId 削除するテーマのID（呼び出し側で ObjectId 形式であることを検証済みであること）
+ * @throws いずれかの削除に失敗した場合は、その例外をそのまま送出する
+ *         （1 回目の関連データの削除で失敗した場合は、テーマ本体は残る）
+ */
+export const deleteThemeWithRelatedData = async (
+  themeId: string
+): Promise<void> => {
+  const ids = await deleteRelatedData(themeId);
 
   await Theme.findByIdAndDelete(themeId);
+
+  // 1 回目の削除からここまでの間に、LLM の応答を待っていた処理が保存したデータを消す
+  await deleteRelatedData(themeId, ids);
 };

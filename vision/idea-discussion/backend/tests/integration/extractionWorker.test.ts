@@ -38,6 +38,7 @@ import ChatThread from "../../models/ChatThread.js";
 import ImportedItem from "../../models/ImportedItem.js";
 import Problem from "../../models/Problem.js";
 import Solution from "../../models/Solution.js";
+import Theme from "../../models/Theme.js";
 import { callLLM } from "../../services/llmService.js";
 import { resolveStageConfig } from "../../services/pipelineConfigService.js";
 import { emitNewExtraction } from "../../services/socketService.js";
@@ -56,6 +57,8 @@ beforeAll(connectTestDb, DB_STARTUP_TIMEOUT_MS);
 afterAll(disconnectTestDb);
 beforeEach(async () => {
   await clearDb();
+  // 抽出は、保存した時点でテーマが削除されていたら、保存した意見を消す。テーマは残っているものとする
+  await Theme.create({ _id: themeId, title: "駅前の広場をどう使うか" });
   vi.clearAllMocks();
   vi.mocked(callLLM).mockReset();
 });
