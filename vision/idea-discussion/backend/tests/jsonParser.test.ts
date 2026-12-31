@@ -82,6 +82,25 @@ describe("createJsonParser", () => {
 
     expect(res.status).toBe(413);
   });
+
+  it("本文があるのに JSON として読まれなかった要求の req.body には、触らないこと", async () => {
+    const res = await (await request(await listenOnLoopback(createApp())))
+      .post("/echo")
+      .set("Content-Type", "text/plain")
+      .send('{"message":"ベンチ"}');
+
+    expect(res.status).toBe(200);
+    expect(res.body.received).toBeUndefined();
+  });
+
+  it("本文の無い要求の req.body は、空のオブジェクトにそろえること", async () => {
+    const res = await (await request(await listenOnLoopback(createApp()))).post(
+      "/echo"
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.received).toEqual({});
+  });
 });
 
 describe("routes/", () => {

@@ -26,6 +26,11 @@ export const updateSiteConfig = async (req: Request, res: Response) => {
   try {
     const { title, aboutMessage, requireLogin, showTransparency } = req.body;
 
+    // title は必須。無い・文字列でない場合は、保存の失敗（500）にせず、送った側の誤りとして断る
+    if (typeof title !== "string" || title === "") {
+      return res.status(400).json({ message: "title は必須です" });
+    }
+
     // requireLogin は省略可能（省略時は今の設定を変えない）。指定する場合は真偽値に限る
     if (requireLogin !== undefined && typeof requireLogin !== "boolean") {
       return res.status(400).json({

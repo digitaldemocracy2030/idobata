@@ -166,6 +166,19 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 `);
 });
 
+/**
+ * 本文のパーサー（body-parser）が、送った側の誤りに付けるエラーの種類
+ *
+ * 注意: status と type を持つエラーはほかにもある（LLM の接続先のエラーなど）ので、種類の名前で絞る。
+ */
+const BODY_PARSE_ERROR_TYPES: ReadonlySet<string> = new Set([
+  "entity.parse.failed",
+  "charset.unsupported",
+  "encoding.unsupported",
+  "request.size.invalid",
+  "request.aborted",
+]);
+
 // --- Error Handling Middleware ---
 app.use(
   (
@@ -177,6 +190,18 @@ app.use(
     // express.json() の PayloadTooLargeError を 413 として明示的に返す
     if (err.status === 413 || err.type === "entity.too.large") {
       res.status(413).json({ error: "Payload too large" });
+      return;
+    }
+    // 本文を読めなかったとき（壊れた JSON、対応していない文字コードなど）は、送った側の誤りなので
+    // 500 にせず、パーサーが付けた 400 番台の状態コードで返す
+    if (
+      err.type !== undefined &&
+      BODY_PARSE_ERROR_TYPES.has(err.type) &&
+      typeof err.status === "number" &&
+      err.status >= 400 &&
+      err.status < 500
+    ) {
+      res.status(err.status).json({ error: "Invalid request." });
       return;
     }
     console.error(err.stack);
