@@ -44,6 +44,7 @@ docker compose up --build -d frontend idea-backend mongo admin
 - 文書・コメント・コミットメッセージ・PR は日本語で書いてください
 - 変更を出す前に `npm run check` を通してください。CI は、これと `npm run e2e`・`npm run e2e:upgrade`、python-service の `pytest` を走らせます
 - PR は [PR テンプレート](./.github/PULL_REQUEST_TEMPLATE.md) に沿って書いてください。テンプレートの CLA（[CLA.md](./CLA.md)）への同意のチェックは、コントリビュータ本人が読んで付けるものです。エージェントが代わりに付けないでください
+- 画面の部品は [shadcn/ui](https://ui.shadcn.com/) の形でそろえています（`vision/frontend/src/components/ui`・`vision/admin/src/components/ui`）。新しく作る前に、使えるものがないかを見てください。アイコンは `lucide-react` を使います
 - 新機能や大きな設計の変更は、実装の前に Issue で方針を相談する決まりです（[コントリビューションガイド](./docs/CONTRIBUTING.md)）
 - `.env` や鍵のファイルをコミットしないでください。脆弱性を見つけたら、公開の Issue ではなく、GitHub の非公開の脆弱性報告（リポジトリの Security タブの「Report a vulnerability」）で知らせてください
 
