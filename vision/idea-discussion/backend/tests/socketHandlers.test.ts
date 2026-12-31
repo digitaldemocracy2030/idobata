@@ -103,6 +103,62 @@ describe("購読と購読の解除", () => {
   });
 });
 
+describe("テーマの公開状態の確かめ", () => {
+  /** テーマの公開状態の読み取りを、呼ばれた順に、渡した約束の結果にする */
+  const readThemeStatusAs = (...reads: Array<() => Promise<unknown>>) => {
+    for (const lean of reads) {
+      vi.mocked(Theme.findById).mockReturnValueOnce({
+        select: () => ({ lean }),
+      } as never);
+    }
+  };
+  const active = { _id: themeId, status: "active" };
+
+  test("解除してから購読し直したら、前の購読の確かめが後から断られても、ルームに入ること", async () => {
+    // 前提: 1 回目の確かめの間は準備中で、購読し直すまでの間に公開された
+    const answers: Array<(theme: unknown) => void> = [];
+    const answerLater = () =>
+      new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    readThemeStatusAs(answerLater, answerLater);
+
+    client.emit("subscribe-theme", themeId);
+    client.emit("unsubscribe-theme", themeId);
+    client.emit("subscribe-theme", themeId);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]({ ...active, status: "draft" });
+    await new Promise((resolve) => setImmediate(resolve));
+    answers[1](active);
+
+    await vi.waitFor(() => expect(joinedRooms()).toEqual([`theme:${themeId}`]));
+  });
+
+  test("DB を 1 回読めなくても、確かめ直してルームに入ること", async () => {
+    readThemeStatusAs(() => Promise.reject(new Error("読めない")));
+
+    client.emit("subscribe-theme", themeId);
+
+    await vi.waitFor(
+      () => expect(joinedRooms()).toEqual([`theme:${themeId}`]),
+      { timeout: 4000 }
+    );
+  });
+
+  test("確かめ直すのを待つ間に解除したら、ルームに入らず、もう読まないこと", async () => {
+    vi.mocked(Theme.findById).mockClear();
+    readThemeStatusAs(() => Promise.reject(new Error("読めない")));
+
+    client.emit("subscribe-theme", themeId);
+    await vi.waitFor(() => expect(Theme.findById).toHaveBeenCalledTimes(1));
+    client.emit("unsubscribe-theme", themeId);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+
+    expect(joinedRooms()).toEqual([]);
+    expect(Theme.findById).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("ID の形でない値", () => {
   test.each([
     "subscribe-theme",
