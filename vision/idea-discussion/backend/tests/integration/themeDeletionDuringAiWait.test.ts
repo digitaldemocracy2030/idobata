@@ -207,6 +207,53 @@ it("関連データを消してからテーマ本体を消すまでの間に保�
   expect(await QuestionLink.countDocuments()).toBe(0);
 });
 
+/** テーマが残っているかの確かめ（services/themeExistence.ts）だけを、DB の読み取りの失敗にする */
+const failThemeChecks = () => {
+  const findById = Theme.findById.bind(Theme);
+  return vi.spyOn(Theme, "findById").mockImplementation(((id: string) => {
+    const query = findById(id);
+    const select = query.select.bind(query);
+    query.select = ((fields: string) => {
+      if (fields === "_id") {
+        return { lean: () => Promise.reject(new Error("読めない")) };
+      }
+      return select(fields);
+    }) as never;
+    return query;
+  }) as never);
+};
+
+it("テーマが残っているかを読めなくても、意見を保存し、抽出済みの記録と通知まで済ませること", async () => {
+  const { extraction } = await startExtraction();
+  const spy = failThemeChecks();
+
+  replies[0]();
+  await extraction;
+  spy.mockRestore();
+
+  expect(await Problem.countDocuments()).toBe(1);
+  expect(await Solution.countDocuments()).toBe(1);
+  const thread = await ChatThread.findOne().orFail();
+  expect(thread.extractedProblemIds).toHaveLength(1);
+  expect(thread.extractedSolutionIds).toHaveLength(1);
+  expect(emitted).toBeGreaterThan(0);
+});
+
+it("テーマが残っているかを読めなくても、保存した会話の返事を返すこと", async () => {
+  const spy = failThemeChecks();
+
+  const res = await (await api(app))
+    .post(`/api/themes/${themeId}/chat/messages`)
+    .send({
+      userId: "participant-sato",
+      message: "店の前、自転車で歩けないんです",
+    });
+  spy.mockRestore();
+
+  expect(res.status).toBe(200);
+  expect(await ChatThread.countDocuments()).toBe(1);
+});
+
 it("テーマを削除しなければ、今までどおり意見を保存すること（対照）", async () => {
   const { extraction } = await startExtraction();
 

@@ -22,11 +22,11 @@ import ChatThread from "../models/ChatThread.js";
 import ImportedItem from "../models/ImportedItem.js";
 import Problem from "../models/Problem.js";
 import Solution from "../models/Solution.js";
-import Theme from "../models/Theme.js";
 import { callLLM } from "../services/llmService.js";
 import { findActiveOrigin } from "../services/opinionOrigin.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { emitNewExtraction } from "../services/socketService.js";
+import { isThemeConfirmedDeleted } from "../services/themeExistence.js";
 import type { IChatMessage, IOpinionOriginRef } from "../types/index.js";
 import { contentForLog } from "../utils/llmContentLog.js";
 import { linkItemToQuestions } from "./linkingWorker.js";
@@ -333,7 +333,7 @@ async function saveAndLinkItem(
   // LLM の応答を待つ間に、管理者がテーマを削除していることがある。そのまま残すと、削除したテーマの
   // 意見が DB に残る。テーマの削除は、テーマ本体を消した後にもう一度関連データを消すので
   // （services/themeDeletionService.ts）、ここではテーマ本体が無くなった後に保存したものを消す
-  if (savedItem && !(await Theme.exists({ _id: themeId }))) {
+  if (savedItem && (await isThemeConfirmedDeleted(themeId))) {
     const filter = { _id: savedItem._id as Types.ObjectId };
     if (itemData.type === "problem") {
       await Problem.deleteOne(filter);
