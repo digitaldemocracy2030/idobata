@@ -5,6 +5,7 @@
  * タブに分けて表示する。
  * 参考資料はテーマの内容の一部として「設定」タブに置く。
  * 選んだタブは URL のクエリ（?tab=）に残し、再読み込みやリンクの共有で同じタブを開けるようにする。
+ * 管理者の確認を待つ意見があれば、どのタブでも件数を知らせる（Issue #512）。
  * チャットスレッド一覧と分析ツール（埋め込み生成・ベクトル検索・クラスタリング）へのリンクはヘッダーに置く。
  *
  * 注意: 「設定」タブの「更新」で保存されるのは、基本情報、参加者への約束と返事、公開設定だけである。
@@ -28,6 +29,7 @@ import SharpQuestionsPanel from "../components/theme/SharpQuestionsPanel";
 import ThemeDocumentsPanel from "../components/theme/ThemeDocumentsPanel";
 import ThemeForm from "../components/theme/ThemeForm";
 import ThemePipelinePanel from "../components/theme/ThemePipelinePanel";
+import { usePendingOpinionCount } from "../components/theme/usePendingOpinionCount";
 import { Button } from "../components/ui/button";
 import {
   Tabs,
@@ -70,6 +72,10 @@ const ThemeEdit: FC = () => {
   const [pipelineSaveCount, setPipelineSaveCount] = useState(0);
   // 意見を非公開にした・元に戻した回数。意見を出すほかのパネルを読み直す合図にする（Issue #512）
   const [opinionsVersion, setOpinionsVersion] = useState(0);
+
+  // 意見の一覧を読み直させる合図（Issue #512）
+  const [opinionsReloadKey, setOpinionsReloadKey] = useState(0);
+  const pendingOpinionCount = usePendingOpinionCount(themeId, opinionsVersion);
 
   const requestedTab = searchParams.get("tab");
   const activeTab = isThemeEditTab(requestedTab) ? requestedTab : DEFAULT_TAB;
@@ -149,6 +155,25 @@ const ThemeEdit: FC = () => {
         </nav>
       </div>
 
+      {pendingOpinionCount > 0 && (
+        <output className="mb-4 flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <span>
+            {`確認待ちの意見が ${pendingOpinionCount} 件あります。公開するまで参加者には見えません。`}
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              handleTabChange("all-opinions");
+              setOpinionsReloadKey((key) => key + 1);
+            }}
+          >
+            意見を確かめる
+          </Button>
+        </output>
+      )}
+
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="h-auto flex-wrap justify-start">
           {THEME_EDIT_TABS.map((tab) => (
@@ -217,6 +242,7 @@ const ThemeEdit: FC = () => {
         >
           <OpinionsPanel
             themeId={theme._id}
+            reloadKey={opinionsReloadKey}
             onVisibilityChanged={() =>
               setOpinionsVersion((version) => version + 1)
             }

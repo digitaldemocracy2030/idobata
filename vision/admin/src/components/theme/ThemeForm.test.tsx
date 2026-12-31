@@ -401,3 +401,50 @@ describe("ThemeForm の公開時の確認（issue #273）", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("ThemeForm の意見の公開のしかた（Issue #512）", () => {
+  const selectBox = () => screen.getByLabelText("意見の公開");
+
+  test("設定の無い前からのテーマは「すぐに公開する」と表示し、選び直さなければ送らない", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+    renderForm({ theme: draftTheme });
+
+    expect(selectBox()).toHaveValue("automatic");
+    await user.click(screen.getByRole("button", { name: "更新" }));
+
+    const [, payload] = vi.mocked(apiClient.updateTheme).mock.calls[0];
+    expect(payload.opinionPublicationMode).toBeUndefined();
+  });
+
+  test("公開中のテーマでも切り替えて保存できる", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.updateTheme).mockResolvedValue(ok(draftTheme));
+    renderForm({ theme: { ...draftTheme, status: "active" } });
+
+    await user.selectOptions(selectBox(), "管理者が確かめてから公開する");
+    expect(
+      screen.getByText(/すでに公開した意見は、公開のままです/)
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更新" }));
+
+    expect(apiClient.updateTheme).toHaveBeenCalledWith(
+      draftTheme._id,
+      expect.objectContaining({ opinionPublicationMode: "after_review" })
+    );
+  });
+
+  test("すぐに公開する設定に戻すとき、確認待ちの意見は公開されないと伝える", async () => {
+    const user = userEvent.setup();
+    renderForm({
+      theme: { ...draftTheme, opinionPublicationMode: "after_review" },
+    });
+
+    expect(selectBox()).toHaveValue("after_review");
+    await user.selectOptions(selectBox(), "すぐに公開する");
+
+    expect(
+      screen.getByText(/いま確認待ちの意見は、自動では公開されません/)
+    ).toBeInTheDocument();
+  });
+});

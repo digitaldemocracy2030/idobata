@@ -696,7 +696,7 @@ export async function buildExportData(
       // 非公開の意見があるときと同じ版にする
       version: [...exportProblems, ...exportSolutions].some(
         ({ visibility, outputsStaleBefore }) =>
-          visibility === "hidden" || outputsStaleBefore !== undefined
+          visibility !== "public" || outputsStaleBefore !== undefined
       )
         ? "1.1.0"
         : "1.0.0",
@@ -714,6 +714,7 @@ export async function buildExportData(
         pipelineConfig: pipelineConfigObj,
         embeddingModel: theme.embeddingModel ?? null,
         questionGenerationMethod: theme.questionGenerationMethod ?? null,
+        opinionPublicationMode: theme.opinionPublicationMode ?? null,
         // 記録として出すだけで、取り込みでは読まない（取り込んだテーマはサイト設定に従う）
         showTransparency: theme.showTransparency,
         createdAt: theme.createdAt.toISOString(),

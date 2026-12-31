@@ -47,6 +47,8 @@ interface AdminOpinion {
   type: OpinionType;
   statement: string;
   createdAt: Date;
+  /** 文の版。確認待ちの意見を公開するときに、管理者が読んだ文かを確かめるために使う */
+  version: number;
   visibility: OpinionVisibility;
   /** いま非公開の意見だけが持つ */
   hiding?: { reason: OpinionHidingReason; hiddenAt: Date };
@@ -57,6 +59,9 @@ interface StaleOutputs {
   staleOutputs: Awaited<ReturnType<typeof findOutputsMadeFromOpinion>>;
   otherOpinionsStale: boolean;
 }
+
+/** まだ非公開にしていない意見（公開中と確認待ち）の条件 */
+const notHiddenCondition = { visibility: { $ne: "hidden" } } as const;
 
 /** 操作の結果。statusMismatch は、すでに非公開・すでに公開で、操作できない */
 type OpinionOperationResult =
@@ -89,13 +94,14 @@ const toAdminOpinion = (
   type: OpinionType,
   opinion: Pick<
     IProblem | ISolution,
-    "statement" | "createdAt" | "visibility" | "hiding"
+    "statement" | "createdAt" | "version" | "visibility" | "hiding"
   > & { _id: Types.ObjectId }
 ): AdminOpinion => ({
   _id: opinion._id,
   type,
   statement: opinion.statement,
   createdAt: opinion.createdAt,
+  version: opinion.version,
   ...toAdminVisibility(opinion),
 });
 
@@ -176,7 +182,8 @@ const updateOpinion = async (
 /**
  * 意見を1件だけ、理由の区分とともに非公開にする
  *
- * 仕様: そのときの文の版を記録する（元に戻すときに、非公開の間に文が変わったかを確かめるため）。
+ * 仕様: 確認待ちの意見も非公開にできる（公開しないと決めたとき）。参加者には、件数と理由の区分だけを見せる。
+ *       そのときの文の版を記録する（元に戻すときに、非公開の間に文が変わったかを確かめるため）。
  * 注意: 前に非公開にして元に戻した記録があれば、新しい記録で置き換える。
  * @param themeId 意見が属するテーマの ID（呼び出し側で ObjectId 形式であることを検証済みであること）
  * @param opinionId 意見の ID（同上）
@@ -189,7 +196,7 @@ export const hideOpinion = (
   reason: OpinionHidingReason,
   hiddenBy: Types.ObjectId
 ): Promise<OpinionOperationResult> =>
-  updateOpinion(themeId, type, opinionId, shownOpinionCondition, [
+  updateOpinion(themeId, type, opinionId, notHiddenCondition, [
     {
       $set: {
         visibility: "hidden",

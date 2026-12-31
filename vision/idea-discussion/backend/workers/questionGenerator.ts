@@ -204,6 +204,21 @@ async function saveDraftQuestion(
 }
 
 /**
+ * 公開中の課題が無くて論点を作れない理由を、管理者に伝える文にする
+ *
+ * 目的: 確認待ちの課題（Issue #512）があるときに「まだ無い」と伝えると、確認を忘れていることに気づけない。
+ */
+const describeNoProblems = async (themeId: string): Promise<string> => {
+  const pendingCount = await Problem.countDocuments({
+    themeId,
+    visibility: "pending",
+  });
+  return pendingCount > 0
+    ? `公開中の課題がまだ無いため、重要論点を作れません。確認待ちの課題が ${pendingCount} 件あります。「意見」タブで確かめて公開してから生成してください`
+    : "課題がまだ無いため、重要論点を作れません。参加者の意見が集まってから生成してください";
+};
+
+/**
  * 既存の方式: 課題の全件を1回の LLM 呼び出しに渡して論点を作る
  */
 async function generateQuestionsFromAllProblems(
@@ -216,9 +231,7 @@ async function generateQuestionsFromAllProblems(
     "statement"
   ).lean();
   if (!problems || problems.length === 0) {
-    throw new QuestionGenerationError(
-      "課題がまだ無いため、重要論点を作れません。参加者の意見が集まってから生成してください"
-    );
+    throw new QuestionGenerationError(await describeNoProblems(themeId));
   }
   const problemStatements = problems.map((p) => p.statement);
   console.log(
@@ -313,6 +326,10 @@ async function generateQuestionsFromClusters(
     { themeId, ...shownOpinionCondition },
     "statement sourceType sourceOriginId"
   ).lean();
+
+  if (problems.length === 0) {
+    throw new QuestionGenerationError(await describeNoProblems(themeId));
+  }
 
   // 1. 課題の最初の1文をクラスタに分け、解決策の最初の1文を最も近いクラスタに割り当てる
   //    （埋め込みモデルはテーマの設定、無ければ既定）

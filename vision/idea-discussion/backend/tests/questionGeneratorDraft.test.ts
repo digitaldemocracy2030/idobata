@@ -32,6 +32,8 @@ vi.mock("../models/Problem.js", () => ({
           { statement: "在宅勤務の日に、上司へ相談しづらい。" },
         ]),
     })),
+    // 確認待ちの課題（Issue #512）は無いものとする
+    countDocuments: vi.fn().mockResolvedValue(0),
   },
 }));
 vi.mock("../models/SharpQuestion.js", () => ({

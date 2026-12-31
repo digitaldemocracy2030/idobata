@@ -94,6 +94,10 @@ export interface Theme {
   embeddingModel?: string;
   /** 重要論点の生成方法（issue #296）。未設定のテーマは LLM 方式で生成する */
   questionGenerationMethod?: QuestionGenerationMethod;
+  /** 抽出した意見をいつ参加者に見せるか（Issue #512）。未設定のテーマは、すぐに見せる */
+  opinionPublicationMode?: OpinionPublicationMode;
+  /** 確認待ちの意見の件数（Issue #512）。テーマ一覧の API だけが返す */
+  pendingOpinionCount?: number;
   /** 生成済みEmbeddingコレクション一覧（モデル別） */
   availableEmbeddingCollections?: EmbeddingCollectionInfo[];
   createdAt?: string;
@@ -112,8 +116,16 @@ export interface OtherOpinions {
   groups: { summary: string }[];
 }
 
-/** 意見の公開の状態（hidden は、管理者が非公開にした。Issue #512） */
-export type OpinionVisibility = "public" | "hidden";
+/**
+ * 抽出した意見をいつ参加者に見せるか（Issue #512）
+ *
+ * - automatic: すぐに見せる（既定）
+ * - after_review: 管理者が確かめて公開するまで見せない
+ */
+export type OpinionPublicationMode = "automatic" | "after_review";
+
+/** 意見の公開の状態（hidden は、管理者が非公開にした。pending は、管理者の確認を待っている。Issue #512） */
+export type OpinionVisibility = "public" | "hidden" | "pending";
 
 /** 意見を非公開にする理由の区分（Issue #512）。参加者には、区分ごとの件数だけを見せる */
 export type OpinionHidingReason =
@@ -129,6 +141,8 @@ export interface Opinion {
   statement: string;
   /** 意見の作成日時（ISO 8601 文字列） */
   createdAt: string;
+  /** 文の版。確認待ちの意見を公開するときに送り、読んだ後に文が変わっていないかを確かめてもらう */
+  version: number;
   visibility: OpinionVisibility;
   /** いま非公開の意見だけが持つ */
   hiding?: { reason: OpinionHidingReason; hiddenAt: string };
@@ -150,6 +164,13 @@ export interface StaleOutputs {
   }[];
   /** 「その他の意見」の作り直しが要るか */
   otherOpinionsStale: boolean;
+}
+
+/** 確認待ちの意見をまとめて公開する API の応答（Issue #512） */
+export interface ApprovedOpinionsResult {
+  approvedIds: string[];
+  /** 公開しなかった意見。読んだ後に文が変わった、すでに確認待ちでない、のいずれか */
+  skippedIds: string[];
 }
 
 /** 意見を非公開にする API の応答（Issue #512） */
@@ -214,6 +235,8 @@ export interface UpdateThemePayload {
   embeddingModel?: string | null;
   /** 重要論点の生成方法（issue #296）。どのステータスでも変更できる */
   questionGenerationMethod?: QuestionGenerationMethod;
+  /** 抽出した意見をいつ参加者に見せるか（Issue #512）。どのステータスでも変更できる */
+  opinionPublicationMode?: OpinionPublicationMode;
 }
 
 /** パイプライン設定の緊急修正リクエスト */

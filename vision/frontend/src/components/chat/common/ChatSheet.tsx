@@ -31,6 +31,8 @@ interface ChatSheetProps {
    * true でも、参加者の発言があるときと、コメントを受け付けないときは出さない
    */
   showStarters?: boolean;
+  /** 抜き出した意見を、管理者が確かめてから載せるテーマか（Issue #512）。公開の範囲の案内を変える */
+  isReviewedBeforePublication?: boolean;
 }
 
 export const ChatSheet: React.FC<ChatSheetProps> = ({
@@ -41,6 +43,7 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
   disabled = false,
   disabledMessage = "このテーマではコメントが無効化されています",
   showStarters = false,
+  isReviewedBeforePublication = false,
 }) => {
   const { messages, addMessage } = useChat();
   const [inputValue, setInputValue] = useState("");
@@ -163,7 +166,10 @@ export const ChatSheet: React.FC<ChatSheetProps> = ({
   // 会話そのものはほかの参加者に見えないので、「内容が公開される」とは書かない
   const renderPublicationNotice = () => (
     <p id={noticeId} className="mt-2 px-1 text-xs text-gray-600">
-      AIが抜き出した短い意見は、このサイトを見る人に表示されます。名前や連絡先は書かないでください。
+      {isReviewedBeforePublication
+        ? "AIが抜き出した短い意見は、管理者が確かめてから、このサイトを見る人に表示されます。"
+        : "AIが抜き出した短い意見は、このサイトを見る人に表示されます。"}
+      名前や連絡先は書かないでください。
     </p>
   );
 

@@ -29,7 +29,11 @@ describe("ChatSheet の公開の範囲の案内", () => {
     container.remove();
   });
 
-  function renderSheet(props: { isDesktop: boolean; disabled?: boolean }) {
+  function renderSheet(props: {
+    isDesktop: boolean;
+    disabled?: boolean;
+    isReviewedBeforePublication?: boolean;
+  }) {
     act(() => {
       root.render(
         <ChatProvider>
@@ -51,6 +55,14 @@ describe("ChatSheet の公開の範囲の案内", () => {
       ?.getAttribute("aria-describedby");
     const notice = noticeId ? document.getElementById(noticeId) : null;
     expect(notice?.textContent).toContain(NOTICE);
+  });
+
+  it("管理者が確かめてから載せるテーマでは、確かめてから表示されると知らせること", () => {
+    renderSheet({ isDesktop: true, isReviewedBeforePublication: true });
+
+    expect(document.body.textContent).toContain(
+      "管理者が確かめてから、このサイトを見る人に表示されます。名前や連絡先は書かないでください。"
+    );
   });
 
   it("書き込めないときは、案内を出さないこと", () => {

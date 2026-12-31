@@ -8,13 +8,15 @@
  *   - hidden: 管理者が非公開にした意見。文は DB に残し、管理者だけが見られ、元に戻せる。
  *             参加者には、テーマのページで件数と理由の区分だけを見せる。文・ID・日時・管理者は見せない。
  *             AI への入力（重要論点・レポート類・チャットの参考意見など）にも使わない
+ *   - pending: 管理者の確認を待つ意見。公開のしかた（constants/opinionPublicationModes.ts）が after_review の
+ *             テーマで抽出した意見がなる。参加者に見せず、AI への入力にも使わない（操作は services/opinionReviewService.ts）
  *   - 非公開の意見を材料にした生成物は、作り直すまで参加者に見せない（services/opinionOutputs.ts）
  * 注意: 参加者に返す・AI に渡す意見を読む箇所では、必ずこのファイルの条件か判定を使う。
  *       「hidden でない」ではなく「参加者に見せる」を条件にする。状態を足したときに、漏れる側に倒れないようにするため。
  */
 
 /** 意見の公開の状態の一覧 */
-export const OPINION_VISIBILITIES = ["public", "hidden"] as const;
+export const OPINION_VISIBILITIES = ["public", "hidden", "pending"] as const;
 
 /** 意見の公開の状態 */
 export type OpinionVisibility = (typeof OPINION_VISIBILITIES)[number];

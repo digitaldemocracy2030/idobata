@@ -44,7 +44,18 @@ const ThemeTable: FC<ThemeTableProps> = ({ themes, onDelete, onExport }) => {
           ) : (
             themes.map((theme) => (
               <tr key={theme._id} className="hover:bg-muted/50">
-                <td className="py-2 px-4 border-b">{theme.title}</td>
+                <td className="py-2 px-4 border-b">
+                  {theme.title}
+                  {(theme.pendingOpinionCount ?? 0) > 0 && (
+                    <Link
+                      to={`/themes/${theme._id}?tab=all-opinions`}
+                      className="ml-2 inline-block whitespace-nowrap rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 underline"
+                      aria-label={`「${theme.title}」の確認待ちの意見 ${theme.pendingOpinionCount} 件を確かめる`}
+                    >
+                      確認待ち {theme.pendingOpinionCount} 件
+                    </Link>
+                  )}
+                </td>
                 <td className="py-2 px-4 border-b">
                   <span
                     className={`inline-block px-2 py-1 rounded-full text-sm ${

@@ -36,6 +36,11 @@ const mocks = vi.hoisted(() => ({
   printReport: vi.fn(),
   copyText: vi.fn(async (_text: string) => true),
   saveMarkdownFile: vi.fn(),
+  opinionsChangedCallbacks: [] as Array<(event: { themeId: string }) => void>,
+  refetchTheme: vi.fn(),
+  opinionPublicationMode: undefined as string | undefined,
+  /** チャットが受け取った、管理者が確かめてから載せるテーマか */
+  isReviewedBeforePublication: undefined as boolean | undefined,
   /** チャット（FloatingChat）を描画したか */
   floatingChatRendered: false,
   /** レポートのカードが最後に受け取った props（カードの題名ごと） */
@@ -68,8 +73,10 @@ vi.mock("../hooks/useThemeDetail", () => ({
         title: "定例会議の在り方",
         status: "active",
         resultUsage: "総務課が、会議の減らし方を決める材料にします。",
+        opinionPublicationMode: mocks.opinionPublicationMode,
       },
     },
+    refetch: mocks.refetchTheme,
   }),
 }));
 vi.mock("../contexts/AuthContext", () => ({
@@ -92,11 +99,16 @@ vi.mock("../services/socket/socketClient", () => ({
       mocks.newExtractionCallbacks.push(callback);
       return () => {};
     },
+    onOpinionsChanged: (callback: (event: { themeId: string }) => void) => {
+      mocks.opinionsChangedCallbacks.push(callback);
+      return () => {};
+    },
   },
 }));
 vi.mock("../components/chat", () => ({
-  FloatingChat: () => {
+  FloatingChat: (props: { isReviewedBeforePublication?: boolean }) => {
     mocks.floatingChatRendered = true;
+    mocks.isReviewedBeforePublication = props.isReviewedBeforePublication;
     return null;
   },
 }));
@@ -159,6 +171,7 @@ vi.mock("../components/question/ThemePromptSection", () => ({
 }));
 
 import { MockProvider } from "../contexts/MockContext";
+import { OPINIONS_CHANGED_REFETCH_DELAY_MS } from "../lib/coalesceCalls";
 import QuestionDetail from "./QuestionDetail";
 
 const THEME_ID = "650000000000000000000001";
@@ -273,6 +286,34 @@ describe("QuestionDetail のほかの人の意見", () => {
     expect(container.textContent).toContain(
       "総務課が、会議の減らし方を決める材料にします。"
     );
+  });
+
+  it("管理者が確かめてから載せるテーマかを、入力欄に渡すこと（Issue #512）", () => {
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+    expect(mocks.isReviewedBeforePublication).toBe(false);
+
+    mocks.opinionPublicationMode = "after_review";
+    renderPage();
+    mocks.opinionPublicationMode = undefined;
+
+    expect(mocks.isReviewedBeforePublication).toBe(true);
+  });
+
+  it("管理者が意見の公開のしかたを変えた通知で、テーマの設定を取り直すこと（Issue #512）", () => {
+    vi.useFakeTimers();
+    mocks.opinionsChangedCallbacks.length = 0;
+    mocks.refetchTheme.mockReset();
+    mocks.questionDetail = buildDetail(["会議が長引いて結論が出ない"]);
+    renderPage();
+
+    for (const callback of mocks.opinionsChangedCallbacks) {
+      callback({ themeId: THEME_ID });
+    }
+    vi.advanceTimersByTime(OPINIONS_CHANGED_REFETCH_DELAY_MS);
+    vi.useRealTimers();
+
+    expect(mocks.refetchTheme).toHaveBeenCalledTimes(1);
   });
 
   it("詳細を取り直して紐付いた課題が増えたら、更新しなくても表示されること", () => {

@@ -18,6 +18,10 @@
 
 import { type Result, err, ok } from "neverthrow";
 import {
+  type OpinionPublicationMode,
+  isOpinionPublicationMode,
+} from "../constants/opinionPublicationModes.js";
+import {
   OPINION_VISIBILITIES,
   type OpinionHidingReason,
   type OpinionVisibility,
@@ -74,6 +78,8 @@ export interface ExportTheme {
    * 注意: この項目より前に書き出したファイルには無い。無い場合は生成方法を選んでいないテーマとして扱う
    */
   questionGenerationMethod?: QuestionGenerationMethod | null;
+  /** 抽出した意見の公開のしかた（Issue #512）。この項目より前に書き出したファイルには無い */
+  opinionPublicationMode?: OpinionPublicationMode | null;
   /**
    * 書き出した時点の、テーマごとの「透明性」の値（記録として出すだけ）。
    * 注意: 取り込みでは読まない。取り込んだテーマは、取り込む側のサイト設定に従う。
@@ -766,6 +772,17 @@ export function validateExportData(
         )
       );
     }
+  }
+
+  // 公開のしかた（Issue #512）が壊れたファイルは、確かめる前の意見が参加者に見えるおそれがあるため取り込まない
+  if (
+    theme.opinionPublicationMode !== undefined &&
+    theme.opinionPublicationMode !== null &&
+    !isOpinionPublicationMode(theme.opinionPublicationMode)
+  ) {
+    return err(
+      new ExportValidationError("theme.opinionPublicationMode が不正です")
+    );
   }
 
   // 重要論点の状態は DB の enum に入るため、取り込みで書き込みを始める前にここで検証する

@@ -26,6 +26,12 @@ vi.mock("../services/llmService.js", () => ({ callLLM: vi.fn() }));
 vi.mock("../services/pipelineConfigService.js", () => ({
   resolveStageConfig: vi.fn(),
 }));
+// 抽出した意見をすぐに公開するテーマとする（Issue #512）。確認待ちにするテーマは、本物の DB を使う
+// tests/integration/opinionReview.test.ts が確かめる
+vi.mock("../services/opinionReviewService.js", () => ({
+  notifyOpinionsChanged: vi.fn(),
+  requiresOpinionReview: vi.fn(async () => false),
+}));
 vi.mock("../services/socketService.js", () => ({
   emitNewExtraction: vi.fn(),
 }));

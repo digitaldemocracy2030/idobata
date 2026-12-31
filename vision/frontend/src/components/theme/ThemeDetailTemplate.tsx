@@ -67,6 +67,8 @@ interface ThemeDetailTemplateProps {
   withdrawnQuestions?: WithdrawnQuestion[];
   /** 管理者が非公開にした意見の件数（Issue #512）。0件のときは表示しない */
   hiddenOpinions?: HiddenOpinions;
+  /** 抜き出した意見を、管理者が確かめてから載せるテーマか（Issue #512） */
+  isReviewedBeforePublication?: boolean;
   disabled?: boolean;
   showClosedBanner?: boolean;
   /** チャットに、会話の始め方の案内を出してよいか（issue #204） */
@@ -93,6 +95,7 @@ const ThemeDetailTemplate = forwardRef<
       keyQuestions,
       issues,
       solutions,
+      isReviewedBeforePublication = false,
       disabled = false,
       showClosedBanner = false,
       showStarters = false,
@@ -284,6 +287,11 @@ const ThemeDetailTemplate = forwardRef<
 
           <div className="mb-12">
             <SectionHeading title="寄せられた意見" />
+            {isReviewedBeforePublication && (
+              <p className="text-sm text-muted-foreground mb-4">
+                このテーマでは、AIが抜き出した意見を、管理者が確かめてから載せます。
+              </p>
+            )}
             <HiddenOpinionsNote hiddenOpinions={hiddenOpinions} />
 
             <div className="flex border-b border-border mb-4">
@@ -352,6 +360,7 @@ const ThemeDetailTemplate = forwardRef<
             ref={chatRef}
             onSendMessage={handleSendMessageInternal}
             disabled={disabled}
+            isReviewedBeforePublication={isReviewedBeforePublication}
             showStarters={showStarters}
           />
         </div>

@@ -37,6 +37,10 @@ import Theme from "../models/Theme.js";
 import ThemeDocument from "../models/ThemeDocument.js";
 import { describeThemeModels } from "../services/modelSettingsService.js";
 import {
+  countPendingOpinions,
+  notifyOpinionsChanged,
+} from "../services/opinionReviewService.js";
+import {
   countHiddenOpinions,
   findOpinionIdsBlockingOutput,
   findOpinionIdsNotShown,
@@ -211,6 +215,12 @@ export const getAllThemes = async (req: Request, res: Response) => {
       threadAgg.map((x) => [String(x._id), x.count])
     );
 
+    // 確認待ちの意見の件数（Issue #512）は、管理画面の一覧にだけ返す
+    const pendingCounts =
+      isAdmin && req.query.includeInactive === "true"
+        ? await countPendingOpinions(themeIds)
+        : null;
+
     const enhancedThemes = themes.map((theme) => {
       const key = String(theme._id);
       return {
@@ -222,6 +232,9 @@ export const getAllThemes = async (req: Request, res: Response) => {
         createdAt: theme.createdAt,
         keyQuestionCount: questionCountMap.get(key) ?? 0,
         commentCount: threadCountMap.get(key) ?? 0,
+        ...(pendingCounts
+          ? { pendingOpinionCount: pendingCounts.get(key) ?? 0 }
+          : {}),
       };
     });
 
@@ -279,6 +292,7 @@ export const createTheme = async (req: Request, res: Response) => {
     pipelineConfig,
     embeddingModel,
     questionGenerationMethod,
+    opinionPublicationMode,
   } = parsedInput.value;
 
   if (!title) {
@@ -296,6 +310,7 @@ export const createTheme = async (req: Request, res: Response) => {
       pipelineConfig: pipelineConfig || {},
       embeddingModel: embeddingModel ?? undefined,
       questionGenerationMethod,
+      opinionPublicationMode,
     });
 
     const savedTheme = await theme.save();
@@ -334,6 +349,7 @@ export const updateTheme = async (req: Request, res: Response) => {
     pipelineConfig,
     embeddingModel,
     questionGenerationMethod,
+    opinionPublicationMode,
   } = parsedInput.value;
 
   try {
@@ -389,6 +405,12 @@ export const updateTheme = async (req: Request, res: Response) => {
       updateFields.questionGenerationMethod = questionGenerationMethod;
     }
 
+    // 抽出した意見の公開のしかた（Issue #512）は、意見募集中にも変えられる。
+    // 会の途中で問題のある意見が出たときに、確かめてから公開するように切り替えるため
+    if (opinionPublicationMode !== undefined) {
+      updateFields.opinionPublicationMode = opinionPublicationMode;
+    }
+
     // ロック中（draft 以外）は pipelineConfig/customPrompt を更新対象から除外する
     if (!isDraftOnlySettingLocked) {
       if (customPrompt !== undefined) {
@@ -403,6 +425,15 @@ export const updateTheme = async (req: Request, res: Response) => {
       returnDocument: "after",
       runValidators: true,
     });
+
+    // 参加者の画面は「管理者が確かめてから載ります」と案内している。公開のしかたを変えたら、
+    // 開いたままの画面が古い案内のまま書いてもらうことの無いよう、読み直してもらう（Issue #512）
+    if (
+      opinionPublicationMode !== undefined &&
+      opinionPublicationMode !== (theme.opinionPublicationMode ?? "automatic")
+    ) {
+      notifyOpinionsChanged(String(theme._id));
+    }
 
     return res.status(200).json(updatedTheme);
   } catch (error) {

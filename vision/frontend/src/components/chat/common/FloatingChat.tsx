@@ -15,6 +15,8 @@ interface FloatingChatProps {
   disabledMessage?: string;
   /** 会話の始め方の案内を出してよいか（issue #204）。詳しくは ChatSheet の showStarters */
   showStarters?: boolean;
+  /** 抜き出した意見を、管理者が確かめてから載せるテーマか（Issue #512）。入力欄の下の案内を変える */
+  isReviewedBeforePublication?: boolean;
 }
 
 export interface FloatingChatRef {
@@ -48,6 +50,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
       disabled = false,
       disabledMessage = "このテーマではコメントが無効化されています",
       showStarters = false,
+      isReviewedBeforePublication = false,
     },
     ref
   ) => {
@@ -130,6 +133,7 @@ const FloatingChatInner = forwardRef<FloatingChatRef, FloatingChatProps>(
               disabled={disabled}
               disabledMessage={disabledMessage}
               showStarters={showStarters}
+              isReviewedBeforePublication={isReviewedBeforePublication}
             />
           )}
         </div>

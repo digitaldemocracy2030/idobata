@@ -2,6 +2,7 @@ import { type Result, err, ok } from "neverthrow";
 import { ApiError, ApiErrorType } from "./apiError";
 import type {
   AdminUserListResponse,
+  ApprovedOpinionsResult,
   ChatThreadDetail,
   ChatThreadListResponse,
   ClusteringParams,
@@ -578,6 +579,38 @@ export class ApiClient {
       `/themes/${themeId}/opinions/${opinion.type}/${opinion._id}/hide`,
       { method: "POST", body: JSON.stringify({ reason }) }
     );
+  }
+
+  /**
+   * 確認待ちの意見をまとめて公開する（管理者用、Issue #512）。1回に200件まで
+   *
+   * 注意: 管理者が読んだ文の版を送る。その後に文が変わった意見は公開されず、skippedIds に入る
+   */
+  async approveOpinions(
+    themeId: string,
+    opinions: Pick<Opinion, "_id" | "type" | "version">[]
+  ): Promise<ApiResult<ApprovedOpinionsResult>> {
+    return this.request<ApprovedOpinionsResult>(
+      `/themes/${themeId}/opinions/approve`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          opinions: opinions.map(({ _id, type, version }) => ({
+            id: _id,
+            type,
+            version,
+          })),
+        }),
+      }
+    );
+  }
+
+  /** テーマの確認待ちの意見の件数を取得する（管理者用、Issue #512） */
+  async getPendingOpinionCount(themeId: string): Promise<ApiResult<number>> {
+    const result = await this.request<{ count: number }>(
+      `/themes/${themeId}/opinions/pending-count`
+    );
+    return result.map(({ count }) => count);
   }
 
   /**

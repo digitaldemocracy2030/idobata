@@ -6,6 +6,7 @@
  *       - 文での検索と、種類・公開の状態での絞り込みができ、件数が多いときはページに分けること
  *       - 理由を選ぶまで非公開にできず、参加者に見えるものと隠せないものを伝えること
  *       - 非公開にしたら、作り直しが要る生成物を案内し、元に戻したらその分を除くこと
+ *       - 確認待ちの意見は、読んで選んだものだけを、読んだ版とともに公開すること
  *       - 失敗したら、ダイアログを開いたままエラーを出すこと
  * 前提: apiClient はモックする。結果は neverthrow の Result で返す。
  */
@@ -29,6 +30,7 @@ vi.mock("../../services/api/apiClient", () => ({
     getOpinions: vi.fn(),
     hideOpinion: vi.fn(),
     restoreOpinion: vi.fn(),
+    approveOpinions: vi.fn(),
   },
 }));
 
@@ -39,6 +41,7 @@ const streetlight: Opinion = {
   type: "solution",
   statement: "LEDの街灯を増やす",
   createdAt: "2026-12-03T09:00:00.000Z",
+  version: 1,
   visibility: "public",
 };
 const darkStation: Opinion = {
@@ -46,6 +49,7 @@ const darkStation: Opinion = {
   type: "problem",
   statement: "夜は駅前が暗い",
   createdAt: "2026-12-02T09:00:00.000Z",
+  version: 1,
   visibility: "public",
 };
 const neighbour: Opinion = {
@@ -53,6 +57,7 @@ const neighbour: Opinion = {
   type: "problem",
   statement: "隣の山田さんがうるさい",
   createdAt: "2026-12-01T09:00:00.000Z",
+  version: 1,
   visibility: "hidden",
   hiding: { reason: "personal_info", hiddenAt: "2026-12-04T09:00:00.000Z" },
 };
@@ -362,6 +367,7 @@ describe("意見を非公開にする", () => {
       type: "problem",
       statement: "駅前が暗いのは私も怖い",
       createdAt: "2026-12-04T09:00:00.000Z",
+      version: 1,
       visibility: "public",
     };
     vi.mocked(apiClient.hideOpinion)
@@ -581,5 +587,187 @@ describe("意見を元に戻す", () => {
       "意見を元に戻せませんでした。"
     );
     expect(screen.queryByText(/E11000/)).not.toBeInTheDocument();
+  });
+});
+
+describe("確認待ちの意見", () => {
+  const pendingBench: Opinion = {
+    _id: "650000000000000000000021",
+    type: "problem",
+    statement: "駅前にベンチが無い",
+    createdAt: "2026-12-06T09:00:00.000Z",
+    version: 3,
+    visibility: "pending",
+  };
+  const pendingToilet: Opinion = {
+    _id: "650000000000000000000022",
+    type: "solution",
+    statement: "駅前にトイレを作る",
+    createdAt: "2026-12-05T09:00:00.000Z",
+    version: 1,
+    visibility: "pending",
+  };
+  const selectName = ({ statement }: Opinion) =>
+    `「${statement}」を公開する意見に選ぶ`;
+  const mockOpinions = (...opinions: Opinion[]) =>
+    vi.mocked(apiClient.getOpinions).mockResolvedValue(ok(opinions));
+
+  test("件数と印を出し、確認待ちだけに絞り込める", async () => {
+    const user = userEvent.setup();
+    mockOpinions(pendingBench, pendingToilet, darkStation, neighbour);
+    renderPanel();
+
+    expect(
+      await screen.findByText(/全 4 件（うち確認待ち 2 件、非公開 1 件）/)
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "確認待ちだけを表示" })
+    );
+
+    const rows = await findRows();
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(within(row).getByText("確認待ち")).toBeInTheDocument();
+    }
+  });
+
+  test("選んだ意見だけを、読んだ版とともに公開し、一覧に反映する", async () => {
+    const user = userEvent.setup();
+    const onVisibilityChanged = vi.fn();
+    mockOpinions(pendingBench, pendingToilet, darkStation);
+    vi.mocked(apiClient.approveOpinions).mockResolvedValue(
+      ok({ approvedIds: [pendingBench._id], skippedIds: [] })
+    );
+    renderPanel(onVisibilityChanged);
+
+    expect(
+      await screen.findByRole("button", { name: "選んだ 0 件を公開する" })
+    ).toBeDisabled();
+    await user.click(
+      screen.getByRole("checkbox", { name: selectName(pendingBench) })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "選んだ 1 件を公開する" })
+    );
+
+    expect(apiClient.approveOpinions).toHaveBeenCalledWith(THEME_ID, [
+      pendingBench,
+    ]);
+    expect(await screen.findByText("1 件を公開しました。")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: selectName(pendingBench) })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: selectName(pendingToilet) })
+    ).not.toBeChecked();
+    expect(onVisibilityChanged).toHaveBeenCalledTimes(1);
+  });
+
+  test("すべて選んでも、絞り込みで見えなくなった意見は公開しない", async () => {
+    const user = userEvent.setup();
+    mockOpinions(pendingBench, pendingToilet);
+    vi.mocked(apiClient.approveOpinions).mockResolvedValue(
+      ok({ approvedIds: [pendingToilet._id], skippedIds: [] })
+    );
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "このページの確認待ち 2 件をすべて選ぶ",
+      })
+    );
+    await user.selectOptions(screen.getByLabelText("種類"), "解決策");
+    await user.click(
+      screen.getByRole("button", { name: "選んだ 1 件を公開する" })
+    );
+
+    expect(apiClient.approveOpinions).toHaveBeenCalledWith(THEME_ID, [
+      pendingToilet,
+    ]);
+  });
+
+  test("読んだ後に文が変わった意見があれば、公開していないことを伝え、一覧を読み直す", async () => {
+    const user = userEvent.setup();
+    vi.mocked(apiClient.getOpinions)
+      .mockResolvedValueOnce(ok([pendingBench]))
+      .mockResolvedValue(
+        ok([{ ...pendingBench, statement: "書き換わった文", version: 4 }])
+      );
+    vi.mocked(apiClient.approveOpinions).mockResolvedValue(
+      ok({ approvedIds: [], skippedIds: [pendingBench._id] })
+    );
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("checkbox", { name: selectName(pendingBench) })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "選んだ 1 件を公開する" })
+    );
+
+    expect(await screen.findByText("書き換わった文")).toBeInTheDocument();
+    expect(
+      screen.getByText(/0 件を公開しました。1 件は、読んだ後に文が変わったか/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "選んだ 0 件を公開する" })
+    ).toBeDisabled();
+  });
+
+  test("公開に失敗したら、エラーを出し、選んだままにする", async () => {
+    const user = userEvent.setup();
+    mockOpinions(pendingBench);
+    vi.mocked(apiClient.approveOpinions).mockResolvedValue(
+      err(new ApiError(ApiErrorType.SERVER_ERROR, "Internal error", 500))
+    );
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("checkbox", { name: selectName(pendingBench) })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "選んだ 1 件を公開する" })
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "意見を公開できませんでした"
+    );
+    expect(
+      screen.getByRole("checkbox", { name: selectName(pendingBench) })
+    ).toBeChecked();
+  });
+
+  test("公開しないものは、まだ見えていないことを伝えて、非公開にする", async () => {
+    const user = userEvent.setup();
+    mockOpinions(pendingBench);
+    vi.mocked(apiClient.hideOpinion).mockResolvedValue(
+      ok({ ...asHidden(pendingBench), ...NOTHING_STALE })
+    );
+    renderPanel();
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: `「${pendingBench.statement}」を非公開にする`,
+      })
+    );
+    expect(screen.getByText(/まだ参加者に見えていません/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "中傷" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "非公開にする",
+      })
+    );
+
+    expect(await screen.findByText(/うち非公開 1 件/)).toBeInTheDocument();
+  });
+
+  test("確認待ちが無ければ、公開の操作を出さない", async () => {
+    mockOpinions(darkStation);
+    renderPanel();
+
+    await findRows();
+    expect(
+      screen.queryByRole("region", { name: "確認待ちの意見の公開" })
+    ).not.toBeInTheDocument();
   });
 });

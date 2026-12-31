@@ -152,6 +152,8 @@ const ThemeDetail = () => {
 
   // レンダーをまたいで安定した参照を維持するためuseCallbackで定義する
   const handleNewExtraction = useCallback((extraction: NewExtractionEvent) => {
+    // 管理者の確認を待つ意見（Issue #512）は、本人にもまだ一覧に出さない。載ったと取り違えないようにするため
+    if (extraction.awaitingReview) return;
     const { type, data, room } = extraction;
     receivedOpinionIdsRef.current.add(data._id);
     // スレッドのルームは持ち主だけが購読できるため、そこから届いた抽出は自分の発言から抽出されたもの
@@ -347,6 +349,8 @@ const ThemeDetail = () => {
             hostReply: themeDetail?.theme?.hostReply,
             hostReplyUpdatedAt: themeDetail?.theme?.hostReplyUpdatedAt,
           },
+          isReviewedBeforePublication:
+            themeDetail?.theme?.opinionPublicationMode === "after_review",
           otherOpinionGroups:
             themeDetail?.otherOpinions?.groups.map((group) => ({
               id: group._id,
