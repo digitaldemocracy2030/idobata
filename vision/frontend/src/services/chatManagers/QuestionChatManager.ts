@@ -1,386 +1,56 @@
+import type { OpinionOrigin } from "../../lib/opinionReaction";
+import { apiClient } from "../api/apiClient";
 import {
-  OPINION_REACTION_LABELS,
-  type OpinionOrigin,
-  formatOriginNotice,
-} from "../../lib/opinionReaction";
-import { type ChatSendResponse, apiClient } from "../../services/api/apiClient";
-import type { HttpResult } from "../../services/api/httpClient";
-import { socketClient } from "../../services/socket/socketClient";
-import type { NewExtractionEvent } from "../../services/socket/socketClient";
-import {
-  Message,
-  MessageType,
-  SystemMessage,
-  SystemNotification,
-  UserMessage,
-} from "../../types";
-import {
-  getChatSendErrorMessage,
-  isSafeToResend,
-} from "./chatSendErrorMessage";
-import { formatExtractionNotification } from "./formatExtractionNotification";
+  BaseChatManager,
+  type BaseChatManagerOptions,
+  type ChatHistory,
+} from "./BaseChatManager";
 
-export interface QuestionChatManagerOptions {
-  themeId: string;
+export interface QuestionChatManagerOptions extends BaseChatManagerOptions {
   questionId: string;
   questionText: string;
-  userId: string;
-  onNewMessage?: (message: Message) => void;
-  onNewExtraction?: (extraction: NewExtractionEvent) => void;
-  /**
-   * 最初の履歴の読み込みが終わったときに呼ぶ。保存された会話は、これより前に onNewMessage で渡し終えている
-   * 注意: 取得に失敗したときも呼ぶ（会話は始められるため）。cleanup の後は呼ばない
-   */
-  onHistoryLoaded?: () => void;
 }
 
-export class QuestionChatManager {
-  private themeId: string;
-  private questionId: string;
-  private questionText: string;
-  private messages: Message[] = [];
-  private onNewMessage?: (message: Message) => void;
-  private onNewExtraction?: (extraction: NewExtractionEvent) => void;
-  private threadId?: string;
-  private unsubscribeNewExtraction?: () => void;
-  private unsubscribeExtractionUpdate?: () => void;
-  private userId: string;
-  private hasShownNotification = false; // Flag to track if notification has been shown
-  /** 最初の履歴の読み込み。読み込み前に始めた対話が、履歴より上に表示されないよう待つために使う */
-  private initialHistoryLoad: Promise<void>;
-  /** cleanup 済みか。破棄後に届いた非同期処理の続きで、送信や購読をしないために使う */
-  private isDisposed = false;
+/** 論点チャット。会話は論点ごとのスレッドに入る */
+export class QuestionChatManager extends BaseChatManager {
+  private readonly questionId: string;
 
   constructor(options: QuestionChatManagerOptions) {
-    this.themeId = options.themeId;
+    super(options, options.questionText, "QuestionChatManager");
     this.questionId = options.questionId;
-    this.questionText = options.questionText;
-    this.onNewMessage = options.onNewMessage;
-    this.onNewExtraction = options.onNewExtraction;
-    this.userId = options.userId;
-
-    this.initialHistoryLoad = this.loadChatHistory();
-    this.initialHistoryLoad.then(() => {
-      if (this.isDisposed) return;
-      if (this.threadId) {
-        this.subscribeToExtraction();
-      }
-      options.onHistoryLoaded?.();
-    });
+    this.startInitialHistoryLoad();
   }
 
-  private showQuestionNotification(): void {
-    if (this.hasShownNotification) return; // Skip if notification already shown
-
-    const notification = new SystemNotification(
-      `「${this.questionText}」がチャット対象になりました。`
+  protected fetchHistory() {
+    return apiClient.getThreadByUserAndQuestion(
+      this.userId,
+      this.themeId,
+      this.questionId
     );
-    this.messages.push(notification);
-    this.onNewMessage?.(notification);
-
-    this.hasShownNotification = true; // Mark notification as shown
   }
 
-  /**
-   * メッセージを追加する。参加者の発言（user）は、サーバーに送る
-   * @returns 発言を送れず、同じ文を送り直してよいときだけ false
-   */
-  async addMessage(content: string, type: MessageType): Promise<boolean> {
-    switch (type) {
-      case "user": {
-        this.subscribeToExtraction();
-        const userMessage = new UserMessage(content);
-
-        this.messages.push(userMessage);
-        this.onNewMessage?.(userMessage);
-
-        return await this.sendMessageToBackend(content);
-      }
-      case "system": {
-        const systemMessage = new SystemMessage(content);
-        this.messages.push(systemMessage);
-        this.onNewMessage?.(systemMessage);
-        break;
-      }
-      case "system-message": {
-        const systemNotification = new SystemNotification(content);
-        this.messages.push(systemNotification);
-        this.onNewMessage?.(systemNotification);
-        break;
-      }
-      default: {
-        const defaultMessage = new SystemMessage(content);
-        this.messages.push(defaultMessage);
-        this.onNewMessage?.(defaultMessage);
-      }
-    }
-    return true;
+  protected postMessage(content: string) {
+    return apiClient.sendQuestionMessage(
+      this.userId,
+      content,
+      this.themeId,
+      this.questionId,
+      this.threadId
+    );
   }
 
-  /**
-   * 他の人の意見を起点に、この論点のスレッドで対話を始める（issue #177）
-   *
-   * @param origin 起点にした意見（種類・ID）と反応の種類
-   * @param opinionText 起点にした意見の文（チャットの通知に表示する）
-   * 注意: 新しいスレッドは作らず、この論点の既存スレッド（無ければ最初の送信で作られる）に続ける。
-   *       履歴の読み込み中に呼ばれた場合は、読み込みが終わるまで待ってから始める。
-   *       意見の文は通知として画面に出すだけで、参加者の発言としては送らない。
-   */
-  async startFromOpinion(
-    origin: OpinionOrigin,
-    opinionText: string
-  ): Promise<void> {
-    // 履歴を表示し終え、既存スレッドの threadId が分かってから始める
-    await this.initialHistoryLoad;
-    if (this.isDisposed) return;
-    this.subscribeToExtraction();
-
-    const notification = new SystemNotification(
-      formatOriginNotice(origin.type, opinionText)
-    );
-    this.messages.push(notification);
-    this.onNewMessage?.(notification);
-
-    const userMessage = new UserMessage(
-      OPINION_REACTION_LABELS[origin.reaction]
-    );
-    this.messages.push(userMessage);
-    this.onNewMessage?.(userMessage);
-
-    const result = await apiClient.startQuestionChatFromOpinion(
+  protected postOpinionStart(origin: OpinionOrigin) {
+    return apiClient.startQuestionChatFromOpinion(
       this.userId,
       this.themeId,
       this.questionId,
       origin,
       this.threadId
     );
-    this.handleSendResult(result);
   }
 
-  private async sendMessageToBackend(userMessage: string): Promise<boolean> {
-    const result = await apiClient.sendQuestionMessage(
-      this.userId,
-      userMessage,
-      this.themeId,
-      this.questionId,
-      this.threadId
-    );
-    this.handleSendResult(result);
-    // 待っている間にページを離れたら、戻す入力欄はもう無い
-    return this.isDisposed || result.isOk() || !isSafeToResend(result.error);
-  }
-
-  /**
-   * 送信結果を処理する。失敗ならエラーを表示し、成功なら threadId を保存して AI の応答を表示する
-   */
-  private handleSendResult(result: HttpResult<ChatSendResponse>): void {
-    // 応答が届く前に破棄された場合は、表示もスレッドの購読もしない
-    if (this.isDisposed) return;
-    if (!result.isOk()) {
-      const errorMessage = new SystemMessage(
-        getChatSendErrorMessage(result.error)
-      );
-      this.messages.push(errorMessage);
-      this.onNewMessage?.(errorMessage);
-      console.error("Error sending message:", result.error);
-      return;
-    }
-
-    const { response, threadId, referenceCitations } = result.value;
-
-    if (threadId && !this.threadId) {
-      this.setThreadId(threadId);
-    }
-
-    if (response) {
-      // 資料を検索して答えた応答は、引用した箇所を開けるよう引用を付ける（issue #273）
-      const systemResponse = new SystemMessage(
-        response,
-        new Date(),
-        false,
-        undefined,
-        referenceCitations
-      );
-      this.messages.push(systemResponse);
-      this.onNewMessage?.(systemResponse);
-    }
-  }
-
-  private subscribeToExtraction(): void {
-    console.log(
-      `[QuestionChatManager] Subscribing to theme: ${this.themeId} and question: ${this.questionId}`
-    );
-    socketClient.subscribeToTheme(this.themeId);
-    if (this.threadId) {
-      console.log(
-        `[QuestionChatManager] Subscribing to thread: ${this.threadId}`
-      );
-      socketClient.subscribeToThread(this.threadId);
-    }
-
-    if (this.unsubscribeNewExtraction) {
-      console.log(
-        "[QuestionChatManager] Unsubscribing from previous new-extraction"
-      );
-      this.unsubscribeNewExtraction();
-    }
-    if (this.unsubscribeExtractionUpdate) {
-      console.log(
-        "[QuestionChatManager] Unsubscribing from previous extraction-update"
-      );
-      this.unsubscribeExtractionUpdate();
-    }
-
-    console.log("[QuestionChatManager] Registering new-extraction handler");
-    this.unsubscribeNewExtraction = socketClient.onNewExtraction(
-      this.handleNewExtraction.bind(this)
-    );
-    console.log("[QuestionChatManager] Registering extraction-update handler");
-    this.unsubscribeExtractionUpdate = socketClient.onExtractionUpdate(
-      this.handleExtractionUpdate.bind(this)
-    );
-  }
-
-  private handleNewExtraction(event: NewExtractionEvent): void {
-    console.log(
-      "[QuestionChatManager] handleNewExtraction called with event:",
-      event
-    );
-
-    // チャットに通知するのは、自分の発言から抽出されたもの（スレッドのルームから届いたもの）だけ。
-    // テーマのルームから届いたもの（他の参加者の発言からの抽出）は、ページの一覧の更新にだけ使う。
-    if (event.room !== "thread") {
-      this.onNewExtraction?.(event);
-      return;
-    }
-
-    const { type, data } = event;
-    // 抽出された文章は長いため、チャットには短い1行だけを出し、全文は開いたときに読めるようにする
-    const { summary, detail } = formatExtractionNotification(
-      type,
-      data.statement
-    );
-
-    console.log(`[QuestionChatManager] Creating notification: ${summary}`);
-    const notification = new SystemNotification(
-      summary,
-      new Date(),
-      false,
-      undefined,
-      detail
-    );
-    this.messages.push(notification);
-
-    console.log("[QuestionChatManager] Calling onNewMessage callback");
-    this.onNewMessage?.(notification);
-
-    console.log("[QuestionChatManager] Calling onNewExtraction callback");
-    this.onNewExtraction?.(event);
-  }
-
-  private handleExtractionUpdate(event: NewExtractionEvent): void {
-    this.onNewExtraction?.(event);
-  }
-
-  setThreadId(threadId: string): void {
-    this.threadId = threadId;
-    socketClient.subscribeToThread(threadId);
-  }
-
-  cleanup(): void {
-    this.isDisposed = true;
-    if (this.unsubscribeNewExtraction) {
-      this.unsubscribeNewExtraction();
-    }
-    if (this.unsubscribeExtractionUpdate) {
-      this.unsubscribeExtractionUpdate();
-    }
-
-    socketClient.unsubscribeFromTheme(this.themeId);
-    if (this.threadId) {
-      socketClient.unsubscribeFromThread(this.threadId);
-    }
-  }
-
-  getMessages(): Message[] {
-    return [...this.messages];
-  }
-
-  clearMessages(): void {
-    this.messages = [];
-  }
-
-  private isLoadingChatHistory = false;
-
-  async loadChatHistory(): Promise<void> {
-    if (this.isLoadingChatHistory) {
-      console.log(
-        "[QuestionChatManager] loadChatHistory already in progress, skipping duplicate call"
-      );
-      return;
-    }
-
-    this.isLoadingChatHistory = true;
-
-    try {
-      if (!this.userId) {
-        console.log("No user ID available, cannot load chat history");
-        return;
-      }
-
-      const result = await apiClient.getThreadByUserAndQuestion(
-        this.userId,
-        this.themeId,
-        this.questionId
-      );
-      // 読み込み中にページを離れた場合は、履歴の表示も購読もしない
-      if (this.isDisposed) return;
-
-      if (!result.isOk()) {
-        console.error("Error loading chat history:", result.error);
-        return;
-      }
-
-      const { threadId, messages, themeId } = result.value;
-
-      // threadId が null のときはスレッド未作成。最初の送信後に保存して購読を始める
-      this.threadId = threadId ?? undefined;
-      this.themeId = themeId; // themeIdを更新
-
-      if (!messages || messages.length === 0) {
-        console.log("No chat history found");
-        this.showQuestionNotification();
-        return;
-      }
-
-      this.clearMessages();
-
-      this.showQuestionNotification();
-
-      for (const msg of messages) {
-        const { role, content } = msg;
-
-        if (role === "user") {
-          const userMessage = new UserMessage(content);
-          this.messages.push(userMessage);
-          this.onNewMessage?.(userMessage);
-        } else if (role === "assistant") {
-          const systemMessage = new SystemMessage(
-            content,
-            new Date(),
-            false,
-            undefined,
-            // 資料を検索して答えた発言は、保存された引用を付ける（issue #273）
-            msg.referenceCitations
-          );
-          this.messages.push(systemMessage);
-          this.onNewMessage?.(systemMessage);
-        }
-      }
-
-      console.log(`Loaded ${messages.length} messages from chat history`);
-    } finally {
-      this.isLoadingChatHistory = false;
-    }
+  protected applyHistory(history: ChatHistory): void {
+    this.themeId = history.themeId; // themeIdを更新
+    super.applyHistory(history);
   }
 }
