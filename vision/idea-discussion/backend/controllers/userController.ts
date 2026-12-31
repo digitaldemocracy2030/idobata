@@ -117,14 +117,14 @@ export const updateUserDisplayName = async (req: Request, res: Response) => {
  * プロフィール画像のアップロード
  *
  * 注意: 画像の形式は、送り手が申告する Content-Type やファイル名ではなく、ファイルの先頭のバイトで判定する。
- *       JPEG・PNG・GIF 以外は一時ファイルを消して 400 を返す。保存するファイルの拡張子も、判定した形式から決める
+ *       JPEG・PNG・GIF 以外は 400 を返す。保存するファイルの拡張子も、判定した形式から決める
  *       （HTML を画像と申告して上げ、同じオリジンから配信させる stored XSS を防ぐため。本家 GHSA-p8gm-fmm7-r62w）。
+ *       multer がディスクに置いた一時ファイルは、途中で失敗しても残さない。
  */
 export const uploadProfileImage = async (req: Request, res: Response) => {
+  const { file } = req as Request & { file?: MulterFile };
   try {
     const { userId } = req.params;
-    const multerReq = req as Request & { file?: MulterFile };
-    const file = multerReq.file;
 
     if (!file) {
       return res.status(400).json({
@@ -134,7 +134,6 @@ export const uploadProfileImage = async (req: Request, res: Response) => {
 
     const imageType = await detectImageFileType(file.path);
     if (!imageType) {
-      await fs.rm(file.path, { force: true });
       return res.status(400).json({
         error: INVALID_IMAGE_TYPE_MESSAGE,
       });
@@ -166,5 +165,12 @@ export const uploadProfileImage = async (req: Request, res: Response) => {
     return res.status(500).json({
       error: "Failed to upload profile image",
     });
+  } finally {
+    // 保存できたときは、保存先へ写した後に消えている（force なので、無くてもエラーにならない）
+    if (file) {
+      await fs.rm(file.path, { force: true }).catch((error) => {
+        console.error("Error deleting temporary upload:", error);
+      });
+    }
   }
 };
