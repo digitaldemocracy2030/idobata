@@ -51,7 +51,6 @@ vi.mock("../hooks/useQuestionDetail", () => ({
 vi.mock("../hooks/useMediaQuery", () => ({ useMediaQuery: () => true }));
 vi.mock("../contexts/AuthContext", () => ({ useAuth: () => mocks.user }));
 
-import { MockProvider } from "../contexts/MockContext";
 import QuestionDetail from "./QuestionDetail";
 import ThemeDetail from "./ThemeDetail";
 
@@ -111,15 +110,13 @@ describe.each([
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={[path]}>
-          <MockProvider>
-            <Routes>
-              <Route path="/themes/:themeId" element={<ThemeDetail />} />
-              <Route
-                path="/themes/:themeId/questions/:qId"
-                element={<QuestionDetail />}
-              />
-            </Routes>
-          </MockProvider>
+          <Routes>
+            <Route path="/themes/:themeId" element={<ThemeDetail />} />
+            <Route
+              path="/themes/:themeId/questions/:qId"
+              element={<QuestionDetail />}
+            />
+          </Routes>
         </MemoryRouter>
       );
     });

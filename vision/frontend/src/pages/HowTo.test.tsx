@@ -4,14 +4,13 @@
  * 目的: 「レポートを見る」の案内が、設問詳細ページのダウンロードボタンの実際の動きと一致していることを検証する。
  *       ダウンロードボタンはブラウザの印刷画面を開き、利用者が「PDFとして保存」を選んで保存する。
  *       画像としては保存できないため、画像として保存できるとは案内しない。
- * 前提: ページはルーターとモックモードの文脈の中で描画する（内部リンクと共通レイアウトがあるため）。
+ * 前提: ページはルーターの文脈の中で描画する（内部リンクと共通レイアウトがあるため）。
  *       jsdom には matchMedia がないため、画面幅の判定に使う部分を広い画面として固定する。
  */
 import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MockProvider } from "../contexts/MockContext";
 import HowTo from "./HowTo";
 
 describe("HowTo の「レポートを見る」", () => {
@@ -44,9 +43,7 @@ describe("HowTo の「レポートを見る」", () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <MockProvider>
-            <HowTo />
-          </MockProvider>
+          <HowTo />
         </MemoryRouter>
       );
     });
@@ -61,9 +58,7 @@ describe("HowTo の「レポートを見る」", () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <MockProvider>
-            <HowTo />
-          </MockProvider>
+          <HowTo />
         </MemoryRouter>
       );
     });

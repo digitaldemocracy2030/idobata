@@ -8,7 +8,6 @@ import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MockProvider } from "../../contexts/MockContext";
 import TopPageTemplate, { type TopPageTemplateProps } from "./TopPageTemplate";
 
 /** 子の部品が受け取った論点の一覧 */
@@ -62,9 +61,7 @@ describe("TopPageTemplate の抽出意見数", () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <MockProvider>
-            <TopPageTemplate latestQuestions={latestQuestions} />
-          </MockProvider>
+          <TopPageTemplate latestQuestions={latestQuestions} />
         </MemoryRouter>
       );
     });

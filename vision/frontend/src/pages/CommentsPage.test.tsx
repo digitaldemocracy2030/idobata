@@ -10,7 +10,6 @@ import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MockProvider } from "../contexts/MockContext";
 import CommentsPage from "./CommentsPage";
 
 const mocks = vi.hoisted(() => ({ question: {} as object }));
@@ -76,14 +75,12 @@ const renderBreadcrumb = (question: object) => {
   act(() => {
     root.render(
       <MemoryRouter initialEntries={["/themes/t1/questions/q1/comments"]}>
-        <MockProvider>
-          <Routes>
-            <Route
-              path="/themes/:themeId/questions/:qId/comments"
-              element={<CommentsPage />}
-            />
-          </Routes>
-        </MockProvider>
+        <Routes>
+          <Route
+            path="/themes/:themeId/questions/:qId/comments"
+            element={<CommentsPage />}
+          />
+        </Routes>
       </MemoryRouter>
     );
   });

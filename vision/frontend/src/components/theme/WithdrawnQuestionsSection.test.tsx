@@ -14,7 +14,6 @@ import { act } from "react";
 import { type Root, createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MockProvider } from "../../contexts/MockContext";
 import type { WithdrawnQuestion } from "../../types";
 import WithdrawnQuestionsSection from "./WithdrawnQuestionsSection";
 
@@ -56,12 +55,7 @@ describe("WithdrawnQuestionsSection", () => {
     act(() => {
       root.render(
         <MemoryRouter>
-          <MockProvider>
-            <WithdrawnQuestionsSection
-              themeId={themeId}
-              questions={questions}
-            />
-          </MockProvider>
+          <WithdrawnQuestionsSection themeId={themeId} questions={questions} />
         </MemoryRouter>
       );
     });

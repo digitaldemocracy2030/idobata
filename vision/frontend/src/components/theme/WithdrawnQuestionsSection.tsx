@@ -9,7 +9,7 @@
  * 取り下げた論点が無いとき（テーマが見せない設定のときを含む）は何も表示しない。
  */
 import { Ban, ChevronDown } from "lucide-react";
-import { Link } from "../../contexts/MockContext";
+import { Link } from "react-router-dom";
 import {
   REDACTED_QUESTION_TEXT,
   formatWithdrawalDate,

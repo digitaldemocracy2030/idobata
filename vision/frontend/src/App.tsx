@@ -2,7 +2,6 @@ import { Navigate, Outlet, createBrowserRouter } from "react-router-dom";
 import SiteLoginGate from "./components/auth/SiteLoginGate";
 import PageLayout from "./components/layout/PageLayout";
 import { AuthProvider } from "./contexts/AuthContext";
-import { MockProvider } from "./contexts/MockContext";
 import About from "./pages/About";
 import CommentsPage from "./pages/CommentsPage";
 import HowTo from "./pages/HowTo";
@@ -24,9 +23,7 @@ export const router = createBrowserRouter([
     element: (
       <SiteLoginGate>
         <AuthProvider>
-          <MockProvider>
-            <App />
-          </MockProvider>
+          <App />
         </AuthProvider>
       </SiteLoginGate>
     ),

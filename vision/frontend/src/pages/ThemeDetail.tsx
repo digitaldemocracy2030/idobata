@@ -3,7 +3,6 @@ import { useParams } from "react-router-dom";
 import { type FloatingChatRef } from "../components/chat";
 import ThemeDetailTemplate from "../components/theme/ThemeDetailTemplate";
 import { useAuth } from "../contexts/AuthContext";
-import { useMock } from "../contexts/MockContext";
 import { useThemeDetail } from "../hooks/useThemeDetail";
 import {
   OPINIONS_CHANGED_REFETCH_DELAY_MS,
@@ -24,7 +23,6 @@ type OpinionItem = { id: string; text: string; isMine: boolean };
 
 const ThemeDetail = () => {
   const { themeId } = useParams<{ themeId: string }>();
-  const { isMockMode } = useMock();
   const { user } = useAuth();
   const floatingChatRef = useRef<FloatingChatRef>(null);
   const [chatManager, setChatManager] = useState<ThemeDetailChatManager | null>(
@@ -34,13 +32,11 @@ const ThemeDetail = () => {
   const [isHistoryLoaded, setIsHistoryLoaded] = useState(false);
 
   const {
-    themeDetail: apiThemeDetail,
-    isLoading: apiIsLoading,
-    error: apiError,
+    themeDetail,
+    isLoading,
+    error,
     refetch: refetchThemeDetail,
   } = useThemeDetail(themeId || "");
-
-  const themeDetail = isMockMode ? null : apiThemeDetail;
 
   const [opinions, setOpinions] = useState<{
     issues: OpinionItem[];
@@ -51,78 +47,8 @@ const ThemeDetail = () => {
    * 詳細を取り直したとき、これに無い意見は残さない（管理者が非公開にした意見を消すため。Issue #512）
    */
   const receivedOpinionIdsRef = useRef(new Set<string>());
-  const isLoading = isMockMode ? false : apiIsLoading;
-  const error = isMockMode ? null : apiError;
 
-  const isCommentDisabled = isMockMode
-    ? false
-    : themeDetail?.theme?.status === "closed";
-
-  const mockThemeData: {
-    _id: string;
-    title: string;
-    description: string;
-    tags: string[];
-  } = {
-    _id: themeId || "",
-    title: "若者の雇用とキャリア支援",
-    description:
-      "若者の雇用不安や将来への不安を解消し、安心してキャリアを築ける社会の実現について議論します。新卒一括採用や終身雇用の変化、フリーランスの増加など、働き方の多様化に対応した支援策を考えます。",
-    tags: [],
-  };
-
-  const mockKeyQuestions = [
-    {
-      id: 1,
-      question:
-        "どうすれば若者が安心して多様な働き方を選択できる社会になるか？",
-      tagLine: "多様な働き方の選択肢",
-      tags: ["雇用", "キャリア", "選択"],
-      voteCount: 42,
-      issueCount: 15,
-      solutionCount: 23,
-    },
-    {
-      id: 2,
-      question: "新卒一括採用に代わる、若者の能力を活かせる採用の仕組みとは？",
-      tagLine: "能力重視の採用へ",
-      tags: ["採用", "新卒", "能力"],
-      voteCount: 38,
-      issueCount: 12,
-      solutionCount: 18,
-    },
-    {
-      id: 3,
-      question: "若者のキャリア教育はどのように改善すべきか？",
-      tagLine: "キャリア教育の改革",
-      tags: ["教育", "キャリア"],
-      voteCount: 35,
-      issueCount: 10,
-      solutionCount: 16,
-    },
-  ].sort((a, b) => b.voteCount - a.voteCount);
-
-  const mockIssues = [
-    {
-      id: 1,
-      text: "新卒一括採用の仕組みが、若者のキャリア選択の幅を狭めている",
-    },
-    { id: 2, text: "大学教育と実社会で求められるスキルにギャップがある" },
-    { id: 3, text: "若者の非正規雇用が増加し、将来設計が立てにくい" },
-    {
-      id: 4,
-      text: "キャリア教育が不十分で、自分に合った仕事を見つけられない若者が多い",
-    },
-    { id: 5, text: "地方の若者は都市部に比べて就職機会が限られている" },
-  ];
-
-  const mockSolutions = [
-    { id: 1, text: "インターンシップ制度の拡充と単位認定の推進" },
-    { id: 2, text: "職業体験プログラムを中高生から段階的に導入する" },
-    { id: 3, text: "若者向けのキャリアカウンセリングサービスの無料提供" },
-    { id: 4, text: "リモートワークの推進による地方在住若者の就業機会拡大" },
-    { id: 5, text: "若者の起業支援と失敗しても再チャレンジできる制度の整備" },
-  ];
+  const isCommentDisabled = themeDetail?.theme?.status === "closed";
 
   const handleNewMessage = (message: Message) => {
     if (floatingChatRef.current) {
@@ -187,9 +113,7 @@ const ThemeDetail = () => {
   useEffect(() => {
     if (!themeId) return;
 
-    const themeName = isMockMode
-      ? mockThemeData.title
-      : (themeDetail?.theme?.title ?? "");
+    const themeName = themeDetail?.theme?.title ?? "";
 
     if (themeName && user.id) {
       const manager = new ThemeDetailChatManager({
@@ -208,13 +132,7 @@ const ThemeDetail = () => {
         setIsHistoryLoaded(false);
       };
     }
-  }, [
-    themeId,
-    isMockMode,
-    themeDetail?.theme?.title,
-    user?.id,
-    handleNewExtraction,
-  ]);
+  }, [themeId, themeDetail?.theme?.title, user?.id, handleNewExtraction]);
 
   // テーマ切り替え時にopinionsをリセットする
   useEffect(() => {
@@ -269,7 +187,7 @@ const ThemeDetail = () => {
 
   // ページレベルでWebSocket購読を設定し、新しい抽出データをopinions stateに反映する
   useEffect(() => {
-    if (!themeId || isMockMode) return;
+    if (!themeId) return;
 
     socketClient.subscribeToTheme(themeId);
     const unsubscribeNewExtraction =
@@ -294,7 +212,7 @@ const ThemeDetail = () => {
       unsubscribeNewExtraction();
       socketClient.unsubscribeFromTheme(themeId);
     };
-  }, [themeId, isMockMode, handleNewExtraction, refetchThemeDetail]);
+  }, [themeId, handleNewExtraction, refetchThemeDetail]);
 
   /**
    * 「寄せられた意見」への反応から、その意見を起点にテーマ全体のチャットで対話を始める（issue #177）
@@ -307,7 +225,7 @@ const ThemeDetail = () => {
   const handleSendMessage = async (message: string): Promise<boolean> =>
     chatManager ? chatManager.addMessage(message, "user") : false;
 
-  if (!isMockMode && isLoading) {
+  if (isLoading) {
     return (
       <div className="container mx-auto px-4 py-8 xl:max-w-none">
         <div className="text-center py-8">
@@ -317,7 +235,7 @@ const ThemeDetail = () => {
     );
   }
 
-  if (!isMockMode && error) {
+  if (error) {
     return (
       <div className="container mx-auto px-4 py-8 xl:max-w-none">
         <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
@@ -327,47 +245,40 @@ const ThemeDetail = () => {
     );
   }
 
-  if (isMockMode || themeDetail) {
-    const templateProps = isMockMode
-      ? {
-          theme: mockThemeData,
-          keyQuestions: mockKeyQuestions,
-          issues: mockIssues,
-          solutions: mockSolutions,
-        }
-      : {
-          theme: {
-            _id: themeDetail?.theme?._id ?? "",
-            title: themeDetail?.theme?.title ?? "",
-            description: themeDetail?.theme?.description ?? "",
-            tags: themeDetail?.theme?.tags ?? [],
-            status: themeDetail?.theme?.status,
-            resultUsage: themeDetail?.theme?.resultUsage,
-            resultUsageUpdatedAt: themeDetail?.theme?.resultUsageUpdatedAt,
-            hostReply: themeDetail?.theme?.hostReply,
-            hostReplyUpdatedAt: themeDetail?.theme?.hostReplyUpdatedAt,
-          },
-          otherOpinionGroups:
-            themeDetail?.otherOpinions?.groups.map((group) => ({
-              id: group._id,
-              summary: group.summary,
-            })) ?? [],
-          keyQuestions:
-            themeDetail?.keyQuestions?.map((q) => ({
-              id: q._id ?? "",
-              question: q.questionText ?? "",
-              tagLine: q.tagLine ?? "",
-              tags: q.tags ?? [],
-              voteCount: q.voteCount ?? 0,
-              issueCount: q.issueCount ?? 0,
-              solutionCount: q.solutionCount ?? 0,
-            })) ?? [],
-          issues: opinions.issues,
-          solutions: opinions.solutions,
-          // 管理者が取り下げた論点（issue #272）。テーマが見せない設定なら空配列が届く
-          withdrawnQuestions: themeDetail?.withdrawnQuestions ?? [],
-          hiddenOpinions: themeDetail?.hiddenOpinions,
-        };
+  if (themeDetail) {
+    const templateProps = {
+      theme: {
+        _id: themeDetail.theme?._id ?? "",
+        title: themeDetail.theme?.title ?? "",
+        description: themeDetail.theme?.description ?? "",
+        tags: themeDetail.theme?.tags ?? [],
+        status: themeDetail.theme?.status,
+        resultUsage: themeDetail.theme?.resultUsage,
+        resultUsageUpdatedAt: themeDetail.theme?.resultUsageUpdatedAt,
+        hostReply: themeDetail.theme?.hostReply,
+        hostReplyUpdatedAt: themeDetail.theme?.hostReplyUpdatedAt,
+      },
+      otherOpinionGroups:
+        themeDetail.otherOpinions?.groups.map((group) => ({
+          id: group._id,
+          summary: group.summary,
+        })) ?? [],
+      keyQuestions:
+        themeDetail.keyQuestions?.map((q) => ({
+          id: q._id ?? "",
+          question: q.questionText ?? "",
+          tagLine: q.tagLine ?? "",
+          tags: q.tags ?? [],
+          voteCount: q.voteCount ?? 0,
+          issueCount: q.issueCount ?? 0,
+          solutionCount: q.solutionCount ?? 0,
+        })) ?? [],
+      issues: opinions.issues,
+      solutions: opinions.solutions,
+      // 管理者が取り下げた論点（issue #272）。テーマが見せない設定なら空配列が届く
+      withdrawnQuestions: themeDetail.withdrawnQuestions ?? [],
+      hiddenOpinions: themeDetail.hiddenOpinions,
+    };
 
     return (
       <ThemeDetailTemplate
