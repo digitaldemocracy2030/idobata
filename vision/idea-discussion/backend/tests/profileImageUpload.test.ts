@@ -40,6 +40,7 @@ vi.mock("../models/User.js", () => ({
   },
 }));
 
+const { default: User } = await import("../models/User.js");
 const { default: userRoutes } = await import("../routes/userRoutes.js");
 
 const PNG = Buffer.from([
@@ -117,6 +118,26 @@ describe("POST /api/users/:userId/profile-image", () => {
       path.join(workDir, "uploads", "profile-images", files[0])
     );
     expect(res.body.profileImageUrl).toMatch(/\.png$/);
+  });
+
+  it("DB を読めずに失敗したら、画像の一時ファイルを残さない", async () => {
+    // multer の一時ファイルのパスは、消すときの引数で知る
+    const rm = vi.spyOn(fs, "rm");
+    vi.mocked(User.findOne).mockRejectedValueOnce(new Error("読めない"));
+
+    const res = await request(await listenOnLoopback(createApp()))
+      .post(uploadPath)
+      .attach("profileImage", PNG, {
+        filename: "face.png",
+        contentType: "image/png",
+      });
+
+    expect(res.status).toBe(500);
+    expect(await savedFiles()).toEqual([]);
+    expect(rm).toHaveBeenCalledTimes(1);
+    // 応答を返した後に消すので、終わるのを待つ
+    await rm.mock.results[0].value;
+    await expect(fs.access(String(rm.mock.calls[0][0]))).rejects.toThrow();
   });
 
   it("5MB を超えるファイルは 400 を返す", async () => {

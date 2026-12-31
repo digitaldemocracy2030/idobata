@@ -75,7 +75,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     if (result.isErr()) {
       console.error("Failed to update display name:", result.error);
-      setError("表示名の更新に失敗しました");
       return false;
     }
 

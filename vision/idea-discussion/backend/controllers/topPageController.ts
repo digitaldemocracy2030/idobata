@@ -130,7 +130,8 @@ export const getTopPageData = async (req: Request, res: Response) => {
         let authorName = ANONYMOUS_AUTHOR_NAME;
         // 企業研修用のインスタンスでは、少人数の参加者が表示名から特定されないよう名前を出さない
         if (!anonymizeAuthorNames && chatThread?.userId) {
-          const user = await getUser(chatThread.userId);
+          // 書き手の名前を読めなくても、意見の一覧は返す
+          const user = await getUser(chatThread.userId).catch(() => null);
           if (user?.displayName) {
             authorName = user.displayName;
           }
