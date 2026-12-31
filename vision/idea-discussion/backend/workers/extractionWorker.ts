@@ -26,6 +26,7 @@ import { callLLM } from "../services/llmService.js";
 import { findActiveOrigin } from "../services/opinionOrigin.js";
 import { resolveStageConfig } from "../services/pipelineConfigService.js";
 import { emitNewExtraction } from "../services/socketService.js";
+import { isThemeConfirmedDeleted } from "../services/themeExistence.js";
 import type { IChatMessage, IOpinionOriginRef } from "../types/index.js";
 import { contentForLog } from "../utils/llmContentLog.js";
 import { linkItemToQuestions } from "./linkingWorker.js";
@@ -286,6 +287,7 @@ interface SavedDocument {
  *
  * @param originOpinion 他の人の意見を起点に始めた対話から抽出した場合の、起点の意見への参照（issue #177）。
  *                      起点のない対話・自分の意見を直す・足す対話・インポートでは undefined
+ * @returns 保存した課題・解決策。保存した時点でテーマが削除されていた場合は、保存したものを消して null
  */
 async function saveAndLinkItem(
   itemData: ExtractionItem,
@@ -326,6 +328,22 @@ async function saveAndLinkItem(
     console.log(
       `[ExtractionWorker] Added Solution: ${savedItem._id} from ${sourceType} ${sourceOriginId} for theme ${themeId}`
     );
+  }
+
+  // LLM の応答を待つ間に、管理者がテーマを削除していることがある。そのまま残すと、削除したテーマの
+  // 意見が DB に残る。テーマの削除は、テーマ本体を消した後にもう一度関連データを消すので
+  // （services/themeDeletionService.ts）、ここではテーマ本体が無くなった後に保存したものを消す
+  if (savedItem && (await isThemeConfirmedDeleted(themeId))) {
+    const filter = { _id: savedItem._id as Types.ObjectId };
+    if (itemData.type === "problem") {
+      await Problem.deleteOne(filter);
+    } else {
+      await Solution.deleteOne(filter);
+    }
+    console.log(
+      `[ExtractionWorker] Theme ${themeId} has been deleted. Removed the ${itemData.type} extracted from ${sourceType} ${sourceOriginId}`
+    );
+    return null;
   }
 
   if (savedItem) {
