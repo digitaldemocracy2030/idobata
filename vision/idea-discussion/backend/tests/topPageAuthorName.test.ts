@@ -85,6 +85,7 @@ vi.mock("../controllers/userController.js", () => ({
 }));
 
 import { getTopPageData } from "../controllers/topPageController.js";
+import { getUser } from "../controllers/userController.js";
 
 /** getTopPageData を呼び、最初の意見の投稿者名とレスポンス全体の JSON 文字列を返す */
 const fetchFirstOpinion = async () => {
@@ -123,5 +124,14 @@ describe("getTopPageData の意見の投稿者名", () => {
 
     expect(authorName).toBe("匿名ユーザー");
     expect(raw).not.toContain("佐藤 花子");
+  });
+
+  test("書き手の表示名を読めなくても、「匿名ユーザー」として意見を返す", async () => {
+    vi.stubEnv("ANONYMIZE_AUTHOR_NAMES", "");
+    vi.mocked(getUser).mockRejectedValueOnce(new Error("DB を読めない"));
+
+    const { authorName } = await fetchFirstOpinion();
+
+    expect(authorName).toBe("匿名ユーザー");
   });
 });

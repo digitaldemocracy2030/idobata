@@ -3,6 +3,9 @@ import BreadcrumbView from "../components/common/BreadcrumbView";
 import { Button } from "../components/ui/button";
 import { useAuth } from "../contexts/AuthContext";
 
+/** 表示名の上限の文字数。バックエンドの上限（userController.ts の MAX_DISPLAY_NAME_LENGTH）と同じにする */
+const MAX_DISPLAY_NAME_LENGTH = 50;
+
 const MyPage: React.FC = () => {
   const { user, setDisplayName, uploadProfileImage, loading, error } =
     useAuth();
@@ -19,9 +22,19 @@ const MyPage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSaving(true);
     setSaveError(null);
     setSaveSuccess(false);
+    if (!newDisplayName.trim()) {
+      setSaveError("表示名を入力してください。");
+      return;
+    }
+    if (newDisplayName.length > MAX_DISPLAY_NAME_LENGTH) {
+      setSaveError(
+        `表示名は${MAX_DISPLAY_NAME_LENGTH}字以内で入力してください。`
+      );
+      return;
+    }
+    setIsSaving(true);
 
     const success = await setDisplayName(newDisplayName);
     if (success) {

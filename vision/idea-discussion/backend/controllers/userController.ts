@@ -2,7 +2,7 @@
  * ユーザーコントローラー
  *
  * 目的: ユーザー情報取得・表示名更新・プロフィール画像アップロードAPIを提供する。
- * 注意: MongoDB 接続失敗時はインメモリストアへフォールバックする。
+ * 注意: DB を読めない・保存できないときは、成功を返さず 503 を返す。
  */
 
 import fs from "node:fs/promises";
@@ -24,68 +24,34 @@ const storageService = createStorageService("local", {
   baseUrl: process.env.API_BASE_URL || `http://localhost:${fallbackPort}`,
 });
 
-const inMemoryUsers = new Map<
-  string,
-  {
-    userId: string;
-    displayName: string | null;
-    profileImagePath: string | null;
-    save?: () => Promise<unknown>;
-  }
->();
+/** MongoDB の一意制約違反のエラーコード */
+const MONGO_DUPLICATE_KEY_ERROR_CODE = 11000;
+
+/** 表示名の上限の文字数。利用者画面（pages/MyPage.tsx）の MAX_DISPLAY_NAME_LENGTH と同じにする */
+const MAX_DISPLAY_NAME_LENGTH = 50;
 
 /**
- * ユーザーを DB またはインメモリストアから取得する。
- * 存在しない場合はデフォルト表示名で新規作成する。
+ * ユーザーを DB から取得する。存在しない場合はデフォルト表示名で新規作成する。
+ *
+ * @throws DB を読めない・新しいユーザーを保存できない場合
  */
 export const getUser = async (userId: string) => {
-  try {
-    let user = await User.findOne({ userId });
-    if (user) return user;
+  const user = await User.findOne({ userId });
+  if (user) return user;
 
-    const defaultDisplayName = generateRandomDisplayName();
-    user = new User({
+  try {
+    return await User.create({
       userId,
-      displayName: defaultDisplayName,
+      displayName: generateRandomDisplayName(),
       profileImagePath: null,
     });
-    await user.save();
-    return user;
   } catch (error) {
-    console.warn("MongoDB not available, using in-memory store");
-  }
-
-  if (!inMemoryUsers.has(userId)) {
-    const defaultDisplayName = generateRandomDisplayName();
-    inMemoryUsers.set(userId, {
-      userId,
-      displayName: defaultDisplayName,
-      profileImagePath: null,
-    });
-  }
-
-  return inMemoryUsers.get(userId);
-};
-
-/**
- * ユーザーを DB またはインメモリストアへ保存する。
- */
-const saveUser = async (user: {
-  userId: string;
-  displayName: string | null;
-  profileImagePath: string | null;
-  save?: () => Promise<unknown>;
-}) => {
-  try {
-    if (user.save) {
-      await user.save();
-      return;
+    // 同じ userId の最初の要求が重なると、後から保存した方が一意制約に違反する。先に保存された方を返す
+    if ((error as { code?: number }).code === MONGO_DUPLICATE_KEY_ERROR_CODE) {
+      return await User.findOne({ userId }).orFail();
     }
-  } catch (error) {
-    console.warn("MongoDB not available, using in-memory store");
+    throw error;
   }
-
-  inMemoryUsers.set(user.userId, user);
 };
 
 /**
@@ -97,14 +63,14 @@ export const getUserInfo = async (req: Request, res: Response) => {
     const user = await getUser(userId);
 
     return res.status(200).json({
-      displayName: user?.displayName,
-      profileImagePath: user?.profileImagePath
+      displayName: user.displayName,
+      profileImagePath: user.profileImagePath
         ? storageService.getFileUrl(user.profileImagePath)
         : null,
     });
   } catch (error) {
     console.error("Error getting user info:", error);
-    return res.status(500).json({
+    return res.status(503).json({
       error: "Failed to get user information",
     });
   }
@@ -118,17 +84,22 @@ export const updateUserDisplayName = async (req: Request, res: Response) => {
     const { userId } = req.params;
     const { displayName } = req.body;
 
-    if (!displayName) {
+    // 表示名は、空でない文字列で受け取る。配列やオブジェクトは保存できない
+    if (typeof displayName !== "string" || !displayName.trim()) {
       return res.status(400).json({
         error: "Display name is required",
       });
     }
 
-    const user = await getUser(userId);
-    if (user) {
-      user.displayName = displayName;
-      await saveUser(user);
+    if (displayName.length > MAX_DISPLAY_NAME_LENGTH) {
+      return res.status(400).json({
+        error: `Display name must be at most ${MAX_DISPLAY_NAME_LENGTH} characters`,
+      });
     }
+
+    const user = await getUser(userId);
+    user.displayName = displayName;
+    await user.save();
 
     return res.status(200).json({
       success: true,
@@ -136,7 +107,7 @@ export const updateUserDisplayName = async (req: Request, res: Response) => {
     });
   } catch (error) {
     console.error("Error updating display name:", error);
-    return res.status(500).json({
+    return res.status(503).json({
       error: "Failed to update display name",
     });
   }
@@ -171,7 +142,7 @@ export const uploadProfileImage = async (req: Request, res: Response) => {
 
     const user = await getUser(userId);
 
-    if (user?.profileImagePath) {
+    if (user.profileImagePath) {
       await storageService.deleteFile(user.profileImagePath);
     }
 
@@ -182,10 +153,8 @@ export const uploadProfileImage = async (req: Request, res: Response) => {
       imageType.ext
     );
 
-    if (user) {
-      user.profileImagePath = filePath;
-      await saveUser(user);
-    }
+    user.profileImagePath = filePath;
+    await user.save();
 
     return res.status(200).json({
       success: true,
