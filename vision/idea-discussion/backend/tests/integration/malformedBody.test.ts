@@ -81,6 +81,15 @@ it("本文の無いサイト設定の更新は、500 でなく 400 で断るこ�
   expect(res.body).toEqual({ message: "title は必須です" });
 });
 
+it("本文の無いシステム設定の更新は、何も保存せずに成功を返さず、400 で断ること", async () => {
+  const res = await (await api(app))
+    .put("/api/system-config")
+    .set("Authorization", auth);
+
+  expect(res.status).toBe(400);
+  expect(res.body).toEqual({ message: "変更する設定がありません。" });
+});
+
 it("本文があるのに Content-Type が JSON でない要求の本文は、空として扱わないこと", async () => {
   // システム設定の更新は、本文がオブジェクトでなければ 400 で断る。読まれなかった本文を
   // 空のオブジェクトにそろえると、何も保存していないのに 200 を返してしまう

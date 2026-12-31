@@ -125,6 +125,10 @@ const parseSettingsUpdate = (body: unknown): LlmSettingsUpdate => {
   if (body.embedding !== undefined) {
     update.embedding = parseEmbeddingInput(body.embedding);
   }
+  // 本文の無い要求は空のオブジェクトで届く（middleware/jsonParser.ts）。何も保存しないのに成功を返さない
+  if (Object.keys(update).length === 0) {
+    throw new LlmSettingsValidationError("変更する設定がありません。");
+  }
   return update;
 };
 
