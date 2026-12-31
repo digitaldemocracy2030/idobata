@@ -6,11 +6,15 @@
  *       initSocketService() を呼び出す前に emit 系関数を使用すると例外が発生する。
  *       スレッドのルームは、スレッドの持ち主の userId を示したときだけ購読できる
  *       （authorizeThreadSubscription を socketHandlers.ts の subscribe-thread で使う）。
+ *       テーマのルームは、参加者に見せているテーマだけ購読できる
+ *       （isThemeOpenToSubscription を socketHandlers.ts の subscribe-theme で使う）。
  */
 
 import mongoose from "mongoose";
 import type { Server } from "socket.io";
+import { isHiddenFromParticipants } from "../constants/themeStatuses.js";
 import ChatThread from "../models/ChatThread.js";
+import Theme from "../models/Theme.js";
 
 /** 注入された Socket.IO の io インスタンス */
 let _io: Server | null = null;
@@ -110,6 +114,23 @@ export async function emitExtractionUpdate(
  */
 export function emitOpinionsChanged(themeId: string): void {
   getIo().to(`theme:${themeId}`).emit("opinions-changed", { themeId });
+}
+
+/**
+ * テーマのルームを、購読させてよいかを返す
+ *
+ * @param themeId - テーマの ID（形式は呼び出し元で確かめておく）
+ * @returns 参加者に見せているテーマ（公開中・受付終了）なら true。準備中・アーカイブ済み・存在しないテーマは false
+ * 注意: テーマのルームには、ほかの参加者の発言や、管理者の取り込みから抽出した意見の文が届く。
+ *       REST API は、準備中・アーカイブ済みのテーマを参加者に 404 で返す（middleware/themeVisibilityGuard.ts）。
+ *       ルームも同じ規則にする。
+ *       Socket.IO の接続は管理者かどうかを確かめないので、管理者にも購読させない（管理画面はルームを使わない）。
+ */
+export async function isThemeOpenToSubscription(
+  themeId: string
+): Promise<boolean> {
+  const theme = await Theme.findById(themeId).select("status").lean();
+  return theme !== null && !isHiddenFromParticipants(theme.status);
 }
 
 /**

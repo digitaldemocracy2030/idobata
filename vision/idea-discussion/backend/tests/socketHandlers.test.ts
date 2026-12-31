@@ -4,7 +4,9 @@
  * 目的: 購読・購読の解除に、文字列の ID 以外の値が送られてもサーバーが動き続けることと、
  *       正しい値ならルームへの出入りができることを検証する。
  * 前提: 本物の Socket.IO のサーバーを 127.0.0.1 で動かし、本物のクライアントでつなぐ。
- *       スレッドの持ち主の確認（authorizeThreadSubscription）が読む ChatThread モデルだけをモックする。
+ *       スレッドの持ち主の確認（authorizeThreadSubscription）が読む ChatThread モデルと、
+ *       テーマの公開状態の確認（isThemeOpenToSubscription）が読む Theme モデルだけをモックする。
+ *       公開状態ごとの購読の可否は、本物の DB で tests/integration/socketThemeRoomVisibility.test.ts が確かめる。
  */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,8 +15,10 @@ import { type Socket as ClientSocket, io as connect } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("../models/ChatThread.js", () => ({ default: { findById: vi.fn() } }));
+vi.mock("../models/Theme.js", () => ({ default: { findById: vi.fn() } }));
 
 import ChatThread from "../models/ChatThread.js";
+import Theme from "../models/Theme.js";
 import { registerSocketHandlers } from "../services/socketHandlers.js";
 
 const themeId = "650000000000000000000001";
@@ -35,6 +39,12 @@ beforeEach(async () => {
   vi.mocked(ChatThread.findById).mockReturnValue({
     select: () => ({
       lean: vi.fn().mockResolvedValue({ _id: threadId, userId: ownerUserId }),
+    }),
+  } as never);
+  // テーマは公開中（参加者に見せている）
+  vi.mocked(Theme.findById).mockReturnValue({
+    select: () => ({
+      lean: vi.fn().mockResolvedValue({ _id: themeId, status: "active" }),
     }),
   } as never);
   const httpServer = createServer();
