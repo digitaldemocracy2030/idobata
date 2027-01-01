@@ -11,7 +11,6 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "migrate-themes": "node scripts/migrateToThemes.js",
     "test:mutation": "stryker run"
   },
   "keywords": [],
